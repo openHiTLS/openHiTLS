@@ -850,7 +850,7 @@ void SDV_HITLS_CUSTOM_EXTENSION_FUNCTION_TC001(void)
     ASSERT_EQ(clientArg.addedContext[0], HITLS_EX_TYPE_CLIENT_HELLO);
     ASSERT_EQ(clientArg.addedContext[1], HITLS_EX_TYPE_TLS1_3_CERTIFICATE);
     ASSERT_EQ(clientArg.addedContext[2], HITLS_EX_TYPE_TLS1_3_CERTIFICATE);
-    ASSERT_EQ(clientArg.parsedContext[0], HITLS_EX_TYPE_TLS1_2_SERVER_HELLO | HITLS_EX_TYPE_TLS1_3_SERVER_HELLO | HITLS_EX_TYPE_HELLO_RETRY_REQUEST);
+    ASSERT_EQ(clientArg.parsedContext[0], HITLS_EX_TYPE_TLS1_3_SERVER_HELLO);
     ASSERT_EQ(clientArg.parsedContext[1], HITLS_EX_TYPE_ENCRYPTED_EXTENSIONS);
     ASSERT_EQ(clientArg.parsedContext[2], HITLS_EX_TYPE_TLS1_3_CERTIFICATE_REQUEST);
     ASSERT_EQ(clientArg.parsedContext[3], HITLS_EX_TYPE_TLS1_3_CERTIFICATE);
@@ -971,7 +971,7 @@ void SDV_HITLS_CUSTOM_EXTENSION_FUNCTION_TC003()
     ASSERT_EQ(clientArg.addedContextCount, 1);
     ASSERT_EQ(clientArg.parsedContextCount, 1);
     ASSERT_EQ(clientArg.addedContext[0], HITLS_EX_TYPE_CLIENT_HELLO);
-    ASSERT_EQ(clientArg.parsedContext[0], HITLS_EX_TYPE_TLS1_2_SERVER_HELLO | HITLS_EX_TYPE_TLS1_3_SERVER_HELLO | HITLS_EX_TYPE_HELLO_RETRY_REQUEST);
+    ASSERT_EQ(clientArg.parsedContext[0], HITLS_EX_TYPE_TLS1_3_SERVER_HELLO);
 
     ASSERT_EQ(serverArg.addedContextCount, 1);
     ASSERT_EQ(serverArg.parsedContextCount, 1);
@@ -1081,8 +1081,8 @@ void SDV_TLS12_CLIENT_HELLO_GET_EXTENSIONS_PRESENT_MASS_CUSTOM_EXT_TC001(void)
     ASSERT_TRUE(client != NULL);
     ASSERT_TRUE(server != NULL);
 
-    ASSERT_EQ(FRAME_CreateConnection(client, server, false, TRY_RECV_CLIENT_HELLO), HITLS_SUCCESS);
-    ASSERT_EQ(server->ssl->hsCtx->state, TRY_RECV_CLIENT_HELLO);
+    ASSERT_EQ(HITLS_Connect(client->ssl), HITLS_REC_NORMAL_RECV_BUF_EMPTY);
+    ASSERT_EQ(FRAME_TrasferMsgBetweenLink(client, server), HITLS_SUCCESS);
 
     ioUserData = BSL_UIO_GetUserData(server->io);
     ASSERT_TRUE(ioUserData != NULL);
@@ -1090,12 +1090,11 @@ void SDV_TLS12_CLIENT_HELLO_GET_EXTENSIONS_PRESENT_MASS_CUSTOM_EXT_TC001(void)
     ASSERT_TRUE(AppendEmptyCustomExtensionsToClientHello(ioUserData->recMsg.msg, &ioUserData->recMsg.len,
         sizeof(ioUserData->recMsg.msg)) == true);
 
-    CONN_Deinit(server->ssl);
-    HS_Init(server->ssl);
+    ASSERT_EQ(HITLS_SetEndPoint(server->ssl, false), HITLS_SUCCESS);
+    ASSERT_EQ(CONN_Init(server->ssl), HITLS_SUCCESS);
     ASSERT_EQ(ParserTotalRecord(server, &frameMsg, ioUserData->recMsg.msg, ioUserData->recMsg.len, &parseLen), HITLS_SUCCESS);
     ASSERT_EQ(frameMsg.body.handshakeMsg.type, CLIENT_HELLO);
     server->ssl->hsCtx->hsMsg = &frameMsg.body.handshakeMsg;
-    CONN_Init(server->ssl);
     ASSERT_EQ(ServerRecvClientHelloProcess(server->ssl, &frameMsg.body.handshakeMsg, true), HITLS_SUCCESS);
 
     ASSERT_TRUE(g_clientHelloCbCalled);

@@ -50,6 +50,10 @@
 #ifdef HITLS_TLS_FEATURE_QUIC_TLS
 #include "quic_tls_internal.h"
 #endif
+#ifdef HITLS_TLS_FEATURE_CUSTOM_EXTENSION
+#include "custom_extensions.h"
+#include "parse_extensions.h"
+#endif
 
 typedef int32_t (*CheckExtFunc)(TLS_Ctx *ctx, const ServerHelloMsg *serverHello);
 
@@ -570,6 +574,42 @@ static int32_t ClientCheckCipherSuite(TLS_Ctx *ctx, const ServerHelloMsg *server
     return HITLS_SUCCESS;
 }
 
+#ifdef HITLS_TLS_FEATURE_CUSTOM_EXTENSION
+static int32_t ProcessSavedCustomExtensions(TLS_Ctx *ctx, const ServerHelloMsg *msg, uint32_t exContext)
+{
+    if (msg->extensionsRawBuf == NULL || msg->extensionsRawBufLen == 0) {
+        return HITLS_SUCCESS;
+    }
+
+    const uint8_t *buf = msg->extensionsRawBuf;
+    uint32_t bufLen = msg->extensionsRawBufLen;
+    uint32_t offset = 0;
+
+    while (offset + HS_EX_HEADER_LEN <= bufLen) {
+        uint16_t extType = 0;
+        uint32_t extLen = 0;
+        int32_t ret = ParseExHeader(ctx, &buf[offset], bufLen - offset, &extType, &extLen);
+        if (ret != HITLS_SUCCESS) {
+            return ret;
+        }
+        offset += HS_EX_HEADER_LEN;
+
+        if (HS_GetExtensionTypeId(extType) == HS_EX_TYPE_ID_UNRECOGNIZED) {
+            if (!IsParseNeedCustomExtensions(CUSTOM_EXT_FROM_CTX(ctx), extType, exContext)) {
+                return ParseErrorProcess(ctx, HITLS_PARSE_UNSUPPORTED_EXTENSION, BINLOG_ID15205,
+                    BINGLOG_STR("custom extension not registered for this context"), ALERT_UNSUPPORTED_EXTENSION);
+            }
+            ret = ParseCustomExtensions(ctx, &buf[offset], extType, extLen, exContext, NULL, 0);
+            if (ret != HITLS_SUCCESS) {
+                return ret;
+            }
+        }
+        offset += extLen;
+    }
+    return HITLS_SUCCESS;
+}
+#endif /* HITLS_TLS_FEATURE_CUSTOM_EXTENSION */
+
 #if defined(HITLS_TLS_PROTO_TLS_BASIC) || defined(HITLS_TLS_PROTO_DTLS12)
 static int32_t ClientCheckVersion(TLS_Ctx *ctx, const ServerHelloMsg *serverHello)
 {
@@ -771,6 +811,13 @@ static int32_t ClientCheckServerHello(TLS_Ctx *ctx, const ServerHelloMsg *server
     if (ret != HITLS_SUCCESS) {
         return ret;
     }
+
+#ifdef HITLS_TLS_FEATURE_CUSTOM_EXTENSION
+    ret = ProcessSavedCustomExtensions(ctx, serverHello, HITLS_EX_TYPE_TLS1_2_SERVER_HELLO);
+    if (ret != HITLS_SUCCESS) {
+        return ret;
+    }
+#endif
 
     return ClientCheckExtensionsFlag(ctx, serverHello);
 }
@@ -1014,6 +1061,12 @@ static int32_t Tls13ClientCheckHrrExtension(TLS_Ctx *ctx, const ServerHelloMsg *
         return ret;
     }
 
+#ifdef HITLS_TLS_FEATURE_CUSTOM_EXTENSION
+    ret = ProcessSavedCustomExtensions(ctx, helloRetryRequest, HITLS_EX_TYPE_HELLO_RETRY_REQUEST);
+    if (ret != HITLS_SUCCESS) {
+        return ret;
+    }
+#endif
 
     /* Check the key share extension */
     ret = ClientCheckHrrCookieExtension(ctx, helloRetryRequest);
@@ -1292,6 +1345,13 @@ static int32_t Tls13ProcessServerHelloExtension(TLS_Ctx *ctx, const ServerHelloM
     if (ret != HITLS_SUCCESS) {
         return ret;
     }
+
+#ifdef HITLS_TLS_FEATURE_CUSTOM_EXTENSION
+    ret = ProcessSavedCustomExtensions(ctx, serverHello, HITLS_EX_TYPE_TLS1_3_SERVER_HELLO);
+    if (ret != HITLS_SUCCESS) {
+        return ret;
+    }
+#endif
 
     /* Check whether the extension that is not sent is received */
     ret = ClientCheckExtensionsFlag(ctx, serverHello);

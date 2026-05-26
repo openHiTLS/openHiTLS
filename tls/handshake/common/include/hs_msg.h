@@ -230,6 +230,10 @@ typedef struct {
     uint8_t pointFormatsSize;
     uint8_t secRenegoInfoSize; /* Length of the security renegotiation information */
     uint8_t connectionIdLen;   /* Length of the DTLS connection_id extension value */
+#ifdef HITLS_TLS_FEATURE_CUSTOM_EXTENSION
+    uint8_t *extensionsRawBuf;    /* raw ServerHello extension list: [type:2][len:2][body] ... */
+    uint32_t extensionsRawBufLen; /* total bytes written into extensionsRawBuf */
+#endif
     uint64_t extensionTypeMask;
     bool havePointFormats;
     bool haveExtendedMasterSecret;

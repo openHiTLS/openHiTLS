@@ -415,55 +415,66 @@ static int32_t ParseServerExBody(TLS_Ctx *ctx, uint16_t extMsgType, const uint8_
         default:
             break;
     }
-#ifdef HITLS_TLS_FEATURE_CUSTOM_EXTENSION
-    if (IsParseNeedCustomExtensions(CUSTOM_EXT_FROM_CTX(ctx), extMsgType,
-        HITLS_EX_TYPE_TLS1_2_SERVER_HELLO | HITLS_EX_TYPE_TLS1_3_SERVER_HELLO | HITLS_EX_TYPE_HELLO_RETRY_REQUEST)) {
-        return ParseCustomExtensions(pkt.ctx, pkt.buf + *pkt.bufOffset, extMsgType, extMsgLen,
-            HITLS_EX_TYPE_TLS1_2_SERVER_HELLO | HITLS_EX_TYPE_TLS1_3_SERVER_HELLO | HITLS_EX_TYPE_HELLO_RETRY_REQUEST,
-            NULL, 0);
-    }
-#endif /* HITLS_TLS_FEATURE_CUSTOM_EXTENSION */
     // You need to send an alert when an unknown extended field is encountered
     BSL_LOG_BINLOG_FIXLEN(BINLOG_ID15205, BSL_LOG_LEVEL_ERR, BSL_LOG_BINLOG_TYPE_RUN,
         "unknown extension message type:%d len:%lu in server hello message.", extMsgType, extMsgLen, 0, 0);
     return ParseErrorProcess(pkt.ctx, HITLS_PARSE_UNSUPPORTED_EXTENSION, 0, NULL, ALERT_UNSUPPORTED_EXTENSION);
 }
 
-int32_t ParseServerExtension(TLS_Ctx *ctx, const uint8_t *buf, uint32_t bufLen, ServerHelloMsg *msg)
+static int32_t ParseServerExtEntry(ParsePacket *pkt, ServerHelloMsg *msg,
+    uint16_t *extMsgType, uint32_t *extMsgLen, uint32_t *customExtSeenMask)
 {
-    /* Initialize the message parsing length */
-    uint32_t bufOffset = 0u;
+    uint32_t extensionId = 0;
+    int32_t ret = CheckForDuplicateExtension(pkt, extMsgType, extMsgLen, &extensionId, msg->extensionTypeMask);
+    if (ret != HITLS_SUCCESS) {
+        return ret;
+    }
 #ifdef HITLS_TLS_FEATURE_CUSTOM_EXTENSION
-    uint32_t customExtSeenMask = 0;
-#endif
-    ParsePacket pkt = {.ctx = ctx, .buf = buf, .bufLen = bufLen, .bufOffset = &bufOffset};
-
-    /* Parse the extended message from server */
-    while (bufOffset < bufLen) {
-        uint32_t extMsgLen = 0u;
-        uint16_t extMsgType = HS_EX_TYPE_END;
-        uint32_t extensionId = 0;
-        int32_t ret = CheckForDuplicateExtension(&pkt, &extMsgType, &extMsgLen, &extensionId, msg->extensionTypeMask);
+    if (extensionId == HS_EX_TYPE_ID_UNRECOGNIZED) {
+        bool isCustomExt = false;
+        ret = CheckForDuplicateCustomExtension(pkt->ctx, *extMsgType,
+            HITLS_EX_TYPE_TLS1_2_SERVER_HELLO | HITLS_EX_TYPE_TLS1_3_SERVER_HELLO | HITLS_EX_TYPE_HELLO_RETRY_REQUEST,
+            customExtSeenMask, &isCustomExt);
         if (ret != HITLS_SUCCESS) {
             return ret;
         }
-#ifdef HITLS_TLS_FEATURE_CUSTOM_EXTENSION
-        if (extensionId == HS_EX_TYPE_ID_UNRECOGNIZED) {
-            ret = CheckForDuplicateCustomExtension(ctx, extMsgType,
-                HITLS_EX_TYPE_TLS1_2_SERVER_HELLO | HITLS_EX_TYPE_TLS1_3_SERVER_HELLO |
-                HITLS_EX_TYPE_HELLO_RETRY_REQUEST, &customExtSeenMask, NULL);
-            if (ret != HITLS_SUCCESS) {
-                return ret;
+        if (isCustomExt) {
+            if (msg->extensionsRawBuf == NULL) {
+                msg->extensionsRawBuf = BSL_SAL_Dump(pkt->buf, pkt->bufLen);
+                if (msg->extensionsRawBuf == NULL) {
+                    return ParseErrorProcess(pkt->ctx, HITLS_MEMALLOC_FAIL, 0, NULL, ALERT_INTERNAL_ERROR);
+                }
+                msg->extensionsRawBufLen = pkt->bufLen;
             }
+            *pkt->bufOffset += *extMsgLen;
+            /* UINT32_MAX signals that this extension was cached; the caller skips body parsing. */
+            *extMsgLen = UINT32_MAX;
         }
-#endif /* HITLS_TLS_FEATURE_CUSTOM_EXTENSION */
-        if (extensionId != HS_EX_TYPE_ID_UNRECOGNIZED
-#ifdef HITLS_TLS_FEATURE_CUSTOM_EXTENSION
-            || !IsParseNeedCustomExtensions(CUSTOM_EXT_FROM_CTX(ctx), extMsgType,
-                HITLS_EX_TYPE_TLS1_2_SERVER_HELLO | HITLS_EX_TYPE_TLS1_3_SERVER_HELLO |
-                HITLS_EX_TYPE_HELLO_RETRY_REQUEST)
-#endif /* HITLS_TLS_FEATURE_CUSTOM_EXTENSION */
-        ) {
+    }
+#else
+    (void)customExtSeenMask;
+#endif
+    return HITLS_SUCCESS;
+}
+
+int32_t ParseServerExtension(TLS_Ctx *ctx, const uint8_t *buf, uint32_t bufLen, ServerHelloMsg *msg)
+{
+    uint32_t bufOffset = 0u;
+    uint32_t customExtSeenMask = 0;
+    ParsePacket pkt = {.ctx = ctx, .buf = buf, .bufLen = bufLen, .bufOffset = &bufOffset};
+
+    while (bufOffset < bufLen) {
+        uint32_t extMsgLen = 0u;
+        uint16_t extMsgType = HS_EX_TYPE_END;
+        int32_t ret = ParseServerExtEntry(&pkt, msg, &extMsgType, &extMsgLen, &customExtSeenMask);
+        if (ret != HITLS_SUCCESS) {
+            return ret;
+        }
+        if (extMsgLen == UINT32_MAX) { /* cached custom extension, skip body parsing */
+            continue;
+        }
+        uint32_t extensionId = HS_GetExtensionTypeId(extMsgType);
+        if (extensionId != HS_EX_TYPE_ID_UNRECOGNIZED) {
             if (!GetExtensionFlagValue(ctx, extensionId)) {
                 BSL_ERR_PUSH_ERROR(HITLS_MSG_HANDLE_UNSUPPORT_EXTENSION_TYPE);
                 BSL_LOG_BINLOG_FIXLEN(BINLOG_ID17330, BSL_LOG_LEVEL_ERR, BSL_LOG_BINLOG_TYPE_RUN,
@@ -481,7 +492,6 @@ int32_t ParseServerExtension(TLS_Ctx *ctx, const uint8_t *buf, uint32_t bufLen, 
         bufOffset += extMsgLen;
     }
 
-    // The extended content is the last field of the serverHello message. No other data should follow.
     if (bufOffset != bufLen) {
         return ParseErrorProcess(ctx, HITLS_PARSE_INVALID_MSG_LEN, BINLOG_ID15201,
             BINGLOG_STR("parse extension failed."), ALERT_DECODE_ERROR);
@@ -508,5 +518,9 @@ void CleanServerHelloExtension(ServerHelloMsg *msg)
     BSL_SAL_FREE(msg->connectionId);
     BSL_SAL_FREE(msg->keyShare.keyExchange);
 #endif /* HITLS_TLS_PROTO_TLS13_FAMILY */
+#ifdef HITLS_TLS_FEATURE_CUSTOM_EXTENSION
+    BSL_SAL_FREE(msg->extensionsRawBuf);
+    msg->extensionsRawBufLen = 0;
+#endif
 }
 #endif /* HITLS_TLS_HOST_CLIENT */
