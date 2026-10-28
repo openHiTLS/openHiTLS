@@ -28,12 +28,6 @@
 #include "frame_async.h"
 #include "sim_prov_ctrl.h"
 #include "crypt_errno.h"
-#if defined(HITLS_BSL_SAL_LINUX)
-#include <sys/epoll.h>
-#include <sys/eventfd.h>
-#else
-#include <poll.h>
-#endif
 #include <poll.h>
 #include <unistd.h>
 #include <errno.h>
@@ -391,15 +385,15 @@ static bool UserNewTls12PairOpt(CRYPT_EAL_LibCtx *libCtx, HITLS_Config **cfgC, H
 
 /**
  * @test   SDV_TLS_ASYNC_TC001
- * @title  Case 1: fd-mode user integration loop (handshake driven by an epoll event loop)
+ * @title  Case 1: fd-mode user integration loop (handshake driven by a poll event loop)
  * @precon Setup: simulated slow signing card (SIGN hit1 PAUSE once), INLINE device;
  *         user side: TLS1.2/ECDHE_RSA, async mode on, no callback registered (fd path).
  * @brief
  *    1. Manually drive the pair to the server ServerKeyExchange signature pause and verify
  *       the pause triple.
- *    2. Query the eventfd with the two-phase GetAllAsyncNotifyHandles; the capacity-0
+ *    2. Query the notify handle with the two-phase GetAllAsyncNotifyHandles; the capacity-0
  *       misuse must return SMALL_BUFFER without writing the array (sentinel 0xAA).
- *    3. Plug in the user's own event loop: epoll_ctl registration -> epoll_wait -> read.
+ *    3. Plug in the user's own event loop: poll registration -> poll wait -> read.
  *    4. Resume by re-calling the same API with the same params and drive to completion;
  *       PAUSED exactly once and no second notification on the handle (read EAGAIN).
  *    5. GetAsyncStatus / GetAllAsyncNotifyHandles both report NOT_PAUSED afterwards.
@@ -408,8 +402,8 @@ static bool UserNewTls12PairOpt(CRYPT_EAL_LibCtx *libCtx, HITLS_Config **cfgC, H
  *       HITLS_WANT_ASYNC and the rwstate is HITLS_ASYNC_PAUSED.
  *    2. The counting query reports numHandles == 1; the capacity-0 call returns
  *       HITLS_ASYNC_ERR_SMALL_BUFFER and the sentinel 0xAA survives untouched.
- *    3. epoll_wait reports exactly one event and reading the handle yields a positive
- *       counter.
+ *    3. poll reports exactly one readable event and reading the handle yields a positive
+ *       result.
  *    4. The resumed drive returns HITLS_SUCCESS with pausedCount == 1; the follow-up read
  *       returns -1 with errno EAGAIN.
  *    5. Both queries return HITLS_ASYNC_ERR_NOT_PAUSED.
@@ -478,28 +472,23 @@ void SDV_TLS_ASYNC_TC001(void)
     ASSERT_EQ(HITLS_GetAllAsyncNotifyHandles(sctx, &small), HITLS_ASYNC_ERR_SMALL_BUFFER);
     ASSERT_EQ(sent[0], (BSL_ASYNC_NotifyHandle)0xAA);
 
-    /* step 5: the user's own event loop: epoll + read */
-    int ep = epoll_create1(0);
-    ASSERT_TRUE(ep >= 0);
-    struct epoll_event ev = {.events = EPOLLIN, .data.fd = (int)hd[0]};
-    ASSERT_EQ(epoll_ctl(ep, EPOLL_CTL_ADD, (int)hd[0], &ev), 0);
-    struct epoll_event out[2];
-    int nev = epoll_wait(ep, out, 2, 1000);
-    ASSERT_EQ(nev, 1);
+    /* step 5: the user's own event loop: poll + read (portable: the notify
+     * object is an eventfd on Linux and a pipe elsewhere) */
+    struct pollfd pfd = {.fd = (int)hd[0], .events = POLLIN, .revents = 0};
+    ASSERT_EQ(poll(&pfd, 1, 1000), 1);
+    ASSERT_TRUE((pfd.revents & POLLIN) != 0);
     uint64_t cnt = 0;
     ssize_t rn = read((int)hd[0], &cnt, sizeof(cnt));
-    ASSERT_EQ(rn, (ssize_t)sizeof(cnt));
-    ASSERT_TRUE(cnt > 0);
+    ASSERT_TRUE(rn > 0); /* eventfd: 8-byte counter; pipe: >= 1 byte */
 
     /* step 6: same-param resume, drive to completion; PAUSED exactly once */
     ret = UserDrivePair(cl, sl, &ds);
     ASSERT_EQ(ret, HITLS_SUCCESS);
     ASSERT_EQ(ds.pausedCount, 1u);
-    /* no second notification: the eventfd is drained (EAGAIN) */
+    /* no second notification: the notify object is drained (EAGAIN) */
     rn = read((int)hd[0], &cnt, sizeof(cnt));
     ASSERT_EQ(rn, -1);
     ASSERT_EQ(errno, EAGAIN);
-    (void)close(ep);
 
     /* step 7: no residue */
     BSL_ASYNC_NotifyHandleList l3 = {0};
@@ -627,9 +616,9 @@ EXIT:
  *    1. Connection A (no callback installed): after the pause the status is UNSUPPORTED and
  *       numHandles == 1 (fd fallback).
  *    2. Connection C round 1 (driven as a whole by Handshake, with internal pause and
- *       resume, having registered eventfd_1).
+ *       resume, having registered handle_1).
  *    3. Connection C round 2 (re-handshake after Clear, manually driven to the pause that
- *       registers eventfd_2): the GetChanged delta contains only this round's handle and
+ *       registers handle_2): the GetChanged delta contains only this round's handle and
  *       GetAll numHandles == 1 (no accumulation).
  * @expect
  *    1. Connection A pauses with BSL_ASYNC_NOTIFY_STATUS_UNSUPPORTED and exactly one
@@ -718,7 +707,7 @@ void SDV_TLS_ASYNC_TC003(void)
     ASSERT_EQ(FRAME_ASYNC_AttachLink(sl, &server), FRAME_ASYNC_SUCCESS);
     ASSERT_EQ(FRAME_ASYNC_Handshake(client, server, 10000), FRAME_ASYNC_SUCCESS);
     ASSERT_EQ(FRAME_ASYNC_GetStats(&now), FRAME_ASYNC_SUCCESS);
-    ASSERT_TRUE(now.pauses - base.pauses >= 1); /* round 1 paused (registered eventfd_1) */
+    ASSERT_TRUE(now.pauses - base.pauses >= 1); /* round 1 paused (registered handle_1) */
 
     /* round 2: re-SET the same scenario (resets hit counters, requires
      * outstanding == 0), clear both ends, re-handshake to the sign pause.
@@ -847,7 +836,7 @@ void SDV_TLS_ASYNC_TC004(void)
         ASSERT_EQ(HITLS_GetAllAsyncNotifyHandles(scx[i], &l2), HITLS_SUCCESS);
     }
 
-    /* The engine shares ONE eventfd across connections, so per-connection
+    /* The engine shares ONE notify object across connections, so per-connection
      * readiness order is not observable through the handles. Wait for all
      * three device completions (notifications += 3), then resume in the
      * documented order C2 -> C3 -> C1 (by waitNs: 100/200/300ms). */
@@ -1215,7 +1204,7 @@ EXIT:
  *       NOT_PAUSED - the task of this network wait has already been recycled.
  *    2. After the server produces its ServerHello, the client's next Connect pauses at the
  *       client ECDH (KEYEXCH hit #2, hitIndex=2).
- *    3. Read the eventfd and manually resume to completion.
+ *    3. Read the notify handle and manually resume to completion.
  * @expect
  *    1. The first Connect returns HITLS_REC_NORMAL_RECV_BUF_EMPTY, GetError maps it to
  *       HITLS_WANT_READ and both async queries report HITLS_ASYNC_ERR_NOT_PAUSED.
@@ -1300,7 +1289,7 @@ void SDV_TLS_ASYNC_TC007(void)
     BSL_ASYNC_NotifyHandleList l3 = {.handles = hd, .capacity = 1};
     ASSERT_EQ(HITLS_GetAllAsyncNotifyHandles(cc, &l3), HITLS_SUCCESS);
     uint64_t cnt = 0;
-    ASSERT_EQ(read((int)hd[0], &cnt, sizeof(cnt)), (ssize_t)sizeof(cnt));
+    ASSERT_TRUE(read((int)hd[0], &cnt, sizeof(cnt)) > 0); /* drain the signal */
     ret = UserDrivePair(cl, sl, NULL);
     ASSERT_EQ(ret, HITLS_SUCCESS);
 
@@ -2279,7 +2268,7 @@ EXIT:
  *    1. Connection 1: drive to the pause (INLINE already completed, the callback already
  *       fired), re-call with the same params to collect the failure and record retA; the
  *       failures delta == 1; GetAsyncStatus reports NOT_PAUSED.
- *    2. Connection 2: drive the same way (fd path; read the eventfd to confirm
+ *    2. Connection 2: drive the same way (fd path; read the notify handle to confirm
  *       readability, then re-call) and record retB.
  *    3. retA == retB (both notification paths share the same failure semantics).
  * @expect
@@ -2379,7 +2368,7 @@ void SDV_TLS_ASYNC_TC015(void)
     BSL_ASYNC_NotifyHandleList list2 = {.handles = hd, .capacity = 1};
     ASSERT_EQ(HITLS_GetAllAsyncNotifyHandles(sctx, &list2), HITLS_SUCCESS);
     uint64_t cnt = 0;
-    ASSERT_EQ(read((int)hd[0], &cnt, sizeof(cnt)), (ssize_t)sizeof(cnt));
+    ASSERT_TRUE(read((int)hd[0], &cnt, sizeof(cnt)) > 0); /* drain the signal */
 
     ret = UserDrivePair(cl, sl, NULL);
     ASSERT_TRUE(ret != HITLS_SUCCESS);
@@ -2904,7 +2893,7 @@ EXIT:
  *       default initialization internally (the StartTask first-start path: no pool limit,
  *       nothing pre-created); drive to the server signature pause and verify the pause
  *       triple, GetAsyncStatus == UNSUPPORTED (fd fallback) and one handle from the
- *       two-phase query; read the eventfd, then resume with the same params to
+ *       two-phase query; read the notify handle, then resume with the same params to
  *       completion; submits delta == 1 and the handle is drained (EAGAIN).
  *    2. Probe: re-enter InitThread(0, 0, 16K) with a mismatching stack size and expect
  *       STATE_CONFLICT (a non-destructive rejection), proving that the default
@@ -3004,7 +2993,8 @@ void SDV_TLS_ASYNC_TC020(void)
     BSL_ASYNC_NotifyHandleList list2 = {.handles = hd, .capacity = 1};
     ASSERT_EQ(HITLS_GetAllAsyncNotifyHandles(sctx, &list2), HITLS_SUCCESS);
     uint64_t cnt = 0;
-    ASSERT_EQ(read((int)hd[0], &cnt, sizeof(cnt)), (ssize_t)sizeof(cnt));
+    ssize_t rn = read((int)hd[0], &cnt, sizeof(cnt));
+    ASSERT_TRUE(rn > 0);
     ASSERT_TRUE(cnt > 0);
 
     ret = UserDrivePair(cl, sl, &ds);
@@ -3118,7 +3108,7 @@ EXIT:
  *       CertificateVerify sign and every verification including both certificate
  *       chains), KEYEXCH x2 (both shared secrets) and DECODER x4 (in-handshake
  *       public-key decodes) - and equals the drive's pausedCount.
- *    2. variant 0: one read of the shared eventfd returns a counter equal to the pauses
+ *    2. variant 0: draining the shared notify object yields exactly one signal per pause
  *       delta and a follow-up read returns EAGAIN; variant 1: the callback count equals
  *       the pauses delta.
  *    3. submits == pauses, inlineDone == pauses, cryptoCalls == pauses,
@@ -3157,7 +3147,6 @@ void SDV_TLS_ASYNC_TC021(int variant)
     uint32_t len = 0;
     uint32_t stc = 0;
     uint32_t sts = 0;
-    uint64_t cnt = 0;
     uint64_t pauses = 0;
     uint32_t guard = 0;
     int32_t ret = 0;
@@ -3203,8 +3192,8 @@ void SDV_TLS_ASYNC_TC021(int variant)
         ret = UserDrivePairPull(cl, sl, &ds);
         if (ret == HITLS_ASYNC_ERR_PAUSED && !isCb && hd[0] == 0) {
             /* fd path: capture the engine's shared handle at the first pause
-             * (it may sit on either end); the eventfd counter accumulates one
-             * per completion and is read once at the end */
+             * (it may sit on either end); the notify object accumulates one
+             * signal per completion and is drained once at the end */
             pausedCtx = cctx;
             if (HITLS_GetAllAsyncNotifyHandles(cctx, &probe) != HITLS_SUCCESS ||
                 probe.numHandles != 1u) {
@@ -3244,12 +3233,25 @@ void SDV_TLS_ASYNC_TC021(int variant)
          * before the pause returns) */
         ASSERT_EQ(q.count, pauses);
     } else {
-        /* fd path: the shared eventfd accumulated one count per completion -
-         * a single read returns the total; a follow-up read finds it drained */
-        ASSERT_EQ(read((int)hd[0], &cnt, sizeof(cnt)), (ssize_t)sizeof(cnt));
-        ASSERT_EQ(cnt, pauses);
-        ASSERT_EQ(read((int)hd[0], &cnt, sizeof(cnt)), -1);
-        ASSERT_EQ(errno, EAGAIN);
+        /* fd path: the shared notify object accumulated one signal per
+         * completion (eventfd: the counter value; pipe: one byte each).
+         * Drain it completely and cross-check the signal count; a
+         * follow-up read must find it drained */
+        uint64_t signals = 0;
+        for (;;) {
+            uint64_t val = 0;
+            ssize_t rn = read((int)hd[0], &val, sizeof(val));
+            if (rn < 0) {
+                ASSERT_EQ(errno, EAGAIN);
+                break;
+            }
+#ifdef __linux__
+            signals += val; /* an eventfd read returns the whole pending count */
+#else
+            signals += (uint64_t)rn; /* a pipe delivers one byte per signal */
+#endif
+        }
+        ASSERT_EQ(signals, pauses);
         /* no residue on either connection */
         ASSERT_EQ(HITLS_GetAsyncStatus(cctx, &(int32_t){0}), HITLS_ASYNC_ERR_NOT_PAUSED);
         ASSERT_EQ(HITLS_GetAsyncStatus(sctx, &(int32_t){0}), HITLS_ASYNC_ERR_NOT_PAUSED);
