@@ -23,6 +23,8 @@
 #include "tls_binlog_id.h"
 #include "rec.h"
 #include "record.h"
+#include "tls.h"
+#include "indicator.h"
 
 #ifdef HITLS_TLS_PROTO_DTLS13
 #define DTLS13_GET_ACK_LIST(recCtx, type) \
@@ -176,6 +178,12 @@ static int32_t Dtls13SendAckBatch(TLS_Ctx *ctx, const Dtls13AckList *list, uint3
     BSL_Uint16ToByte((uint16_t)ackDataLen, buf);
     Dtls13EncodeAckItems(list, start, count, buf, sizeof(uint16_t));
     int32_t ret = REC_Write(ctx, REC_TYPE_ACK, buf, dataLen);
+#ifdef HITLS_TLS_FEATURE_INDICATOR
+    if (ret == HITLS_SUCCESS) {
+        INDICATOR_MessageIndicate(1, GET_VERSION_FROM_CTX(ctx), REC_TYPE_ACK, buf, dataLen,
+            ctx, ctx->config.tlsConfig.msgArg);
+    }
+#endif
     BSL_SAL_FREE(buf);
     if (ret == HITLS_SUCCESS) {
         ret = Dtls13FlushAckRecord(ctx);

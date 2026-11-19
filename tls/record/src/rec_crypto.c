@@ -91,7 +91,18 @@ static int32_t DefaultDecryptPostProcess(TLS_Ctx *ctx, RecConnSuitInfo *suiteInf
 #if defined(HITLS_TLS_PROTO_TLS13_FAMILY)
     /* If the version is tls1.3 and encryption is required, you need to create a TLSInnerPlaintext message */
     if (IS_TLS13_FAMILY_CTX(ctx) && suiteInfo != NULL) {
-        return RecParseInnerPlaintext(ctx, data, dataLen, &encryptedMsg->type);
+        int32_t ret = RecParseInnerPlaintext(ctx, data, dataLen, &encryptedMsg->type);
+        if (ret != HITLS_SUCCESS) {
+            return ret;
+        }
+#ifdef HITLS_TLS_FEATURE_INDICATOR
+        INDICATOR_MessageIndicate(0, GET_VERSION_FROM_CTX(ctx), RECORD_INNER_CONTENT_TYPE, &encryptedMsg->type, 1, ctx,
+            ctx->config.tlsConfig.msgArg);
+        if (encryptedMsg->type == REC_TYPE_ACK) {
+            INDICATOR_MessageIndicate(0, GET_VERSION_FROM_CTX(ctx), REC_TYPE_ACK, data, *dataLen, ctx,
+                ctx->config.tlsConfig.msgArg);
+        }
+#endif
     }
 #endif
     return HITLS_SUCCESS;
@@ -137,10 +148,6 @@ static int32_t DefaultEncryptPreProcess(TLS_Ctx *ctx, uint8_t recordType, const 
     if (recPaddingLength < minPaddingLength) {
         recPaddingLength = (uint16_t)minPaddingLength;
     }
-#ifdef HITLS_TLS_FEATURE_INDICATOR
-    INDICATOR_MessageIndicate(
-        0, GET_VERSION_FROM_CTX(ctx), RECORD_INNER_CONTENT_TYPE, &recordType, 1, ctx, ctx->config.tlsConfig.msgArg);
-#endif
 
     /* TlsInnerPlaintext see rfc 8446 section 5.2 */
 

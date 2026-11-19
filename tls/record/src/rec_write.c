@@ -404,8 +404,15 @@ int32_t DtlsRecordWrite(TLS_Ctx *ctx, REC_Type recordType, const uint8_t *data, 
     OutbufUpdate(&recordCtx->outBuf->start, 0, &recordCtx->outBuf->end, outBufLen);
 
 #ifdef HITLS_TLS_FEATURE_INDICATOR
-    INDICATOR_MessageIndicate(1, 0, RECORD_HEADER, outBuf, headerLen,
+    INDICATOR_MessageIndicate(1, plainMsg.version, RECORD_HEADER, outBuf, headerLen,
                               ctx, ctx->config.tlsConfig.msgArg);
+#ifdef HITLS_TLS_PROTO_TLS13_FAMILY
+    if (recPlaintext.isTlsInnerPlaintext) {
+        uint8_t innerType = (uint8_t)recordType;
+        INDICATOR_MessageIndicate(1, plainMsg.version, RECORD_INNER_CONTENT_TYPE, &innerType, 1, ctx,
+                                  ctx->config.tlsConfig.msgArg);
+    }
+#endif
 #endif
 
     return DtlsTrySendMessage(ctx, recordCtx, recordType, state, epochSeq);
@@ -608,9 +615,7 @@ int32_t TlsRecordWrite(TLS_Ctx *ctx, REC_Type recordType, const uint8_t *data, u
     const RecCryptoFunc *funcs = RecGetCryptoFuncs(state->suiteInfo);
     ret = funcs->encryptPreProcess(ctx, recordType, data, num, &recPlaintext);
     if (ret != HITLS_SUCCESS) {
-        BSL_LOG_BINLOG_FIXLEN(BINLOG_ID17281, BSL_LOG_LEVEL_ERR, BSL_LOG_BINLOG_TYPE_RUN,
-            "encryptPreProcess fail", 0, 0, 0, 0);
-        return ret;
+        return RETURN_ERROR_NUMBER_PROCESS(ret, BINLOG_ID17281, "encryptPreProcess fail");
     }
 
     uint32_t ciphertextLen = funcs->calCiphertextLen(ctx, state->suiteInfo, recPlaintext.plainLen, false);
@@ -637,6 +642,13 @@ int32_t TlsRecordWrite(TLS_Ctx *ctx, REC_Type recordType, const uint8_t *data, u
 #ifdef HITLS_TLS_FEATURE_INDICATOR
     INDICATOR_MessageIndicate(1, plainMsg.version, RECORD_HEADER, writeBuf->buf, REC_TLS_RECORD_HEADER_LEN, ctx,
                               ctx->config.tlsConfig.msgArg);
+#ifdef HITLS_TLS_PROTO_TLS13_FAMILY
+    if (recPlaintext.isTlsInnerPlaintext) {
+        uint8_t innerType = (uint8_t)recordType;
+        INDICATOR_MessageIndicate(1, plainMsg.version, RECORD_INNER_CONTENT_TYPE,
+            &innerType, 1, ctx, ctx->config.tlsConfig.msgArg);
+    }
+#endif
 #endif
     OutbufUpdate(&writeBuf->start, 0, &writeBuf->end, outBufLen);
 

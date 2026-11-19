@@ -1060,7 +1060,7 @@ static int32_t TryReadOneDtlsRecord(TLS_Ctx *ctx, uint8_t **recordBody, RecHdr *
     }
 
 #ifdef HITLS_TLS_FEATURE_INDICATOR
-    INDICATOR_MessageIndicate(0, 0, RECORD_HEADER, msg, hdr->headerLen, ctx,
+    INDICATOR_MessageIndicate(0, hdr->version, RECORD_HEADER, msg, hdr->headerLen, ctx,
                               ctx->config.tlsConfig.msgArg);
 #endif
 

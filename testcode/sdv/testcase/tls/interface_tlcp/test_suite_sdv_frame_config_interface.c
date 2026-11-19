@@ -42,6 +42,7 @@
 #include "frame_tls.h"
 #include "cert_callback.h"
 #include "hitls_config.h"
+#include "hitls_session.h"
 #include "hitls_error.h"
 #include "bsl_errno.h"
 #include "bsl_uio.h"
@@ -1282,7 +1283,7 @@ void UT_TLS_CFG_SET_GROUPS_FUNC_TC001(int version)
     ASSERT_TRUE(testInfo.server != NULL);
     ASSERT_EQ(FRAME_CreateConnection(testInfo.client, testInfo.server, testInfo.isClient, HS_STATE_BUTT),
         HITLS_MSG_HANDLE_ILLEGAL_SELECTED_GROUP);
- 
+
 EXIT:
     HITLS_CFG_FreeConfig(testInfo.config);
     FRAME_FreeLink(testInfo.client);
@@ -1453,6 +1454,472 @@ EXIT:
 }
 /* END_CASE */
 
+/* Max number of msg callback invocations recorded in one test case */
+#define MSG_CB_SEQ_MAX_NUM 128
+/* CCS message body is fixed to 0x01 in TLS1.3 middlebox compatibility mode (RFC 8446 5.) */
+#define MSG_CB_CCS_BODY 0x01
+
+typedef struct {
+    int32_t writePoint;
+    int32_t version;
+    int32_t contentType;
+    uint8_t msgType; /* first byte of msg when msg is not empty */
+} MsgCbSeqItem;
+
+typedef struct {
+    uint32_t num;
+    MsgCbSeqItem items[MSG_CB_SEQ_MAX_NUM];
+} MsgCbSeqRecorder;
+
+static void UT_MsgCbSeqCb(int32_t writePoint, int32_t tlsVersion, int32_t contentType,
+    const void *msg, uint32_t msgLen, HITLS_Ctx *ctx, void *arg)
+{
+    (void)ctx;
+    MsgCbSeqRecorder *recorder = (MsgCbSeqRecorder *)arg;
+    if (recorder == NULL || recorder->num >= MSG_CB_SEQ_MAX_NUM) {
+        return;
+    }
+    MsgCbSeqItem *item = &recorder->items[recorder->num];
+    item->writePoint = writePoint;
+    item->version = tlsVersion;
+    item->contentType = contentType;
+    item->msgType = (msg != NULL && msgLen > 0) ? ((const uint8_t *)msg)[0] : 0;
+    recorder->num++;
+}
+
+/* Expected callback row. msgType is the expected first byte of msg and is ignored when it is 0 */
+typedef struct {
+    int32_t writePoint;
+    int32_t version;
+    int32_t contentType;
+    uint8_t msgType;
+} MsgCbExpectItem;
+
+/* Check recorder->items[idx] against one expected row */
+static bool UT_MsgCbMatchRow(const MsgCbSeqRecorder *recorder, uint32_t idx, const MsgCbExpectItem *expect)
+{
+    if (recorder == NULL || expect == NULL || idx >= recorder->num) {
+        return false;
+    }
+    const MsgCbSeqItem *item = &recorder->items[idx];
+    return item->writePoint == expect->writePoint && item->version == expect->version &&
+        item->contentType == expect->contentType &&
+        (expect->msgType == 0 || item->msgType == expect->msgType);
+}
+
+static void UT_MsgCbPrintRow(const char *tag, uint32_t idx, int32_t writePoint, int32_t version,
+    int32_t contentType, uint8_t msgType)
+{
+    printf("%s row %u: (w=%d, v=0x%04x, ct=%d, type=0x%02x)\n", tag, idx, writePoint, version,
+        contentType, msgType);
+}
+
+/* Check the recorded callback sequence against the expected table, print both rows on mismatch */
+static bool UT_MsgCbCheckTable(const MsgCbSeqRecorder *recorder, const MsgCbExpectItem *table, uint32_t tableLen)
+{
+    for (uint32_t i = 0; i < tableLen; i++) {
+        if (!UT_MsgCbMatchRow(recorder, i, &table[i])) {
+            UT_MsgCbPrintRow("expect", i, table[i].writePoint, table[i].version,
+                table[i].contentType, table[i].msgType);
+            if (i < recorder->num) {
+                UT_MsgCbPrintRow("actual", i, recorder->items[i].writePoint, recorder->items[i].version,
+                    recorder->items[i].contentType, recorder->items[i].msgType);
+            } else {
+                printf("actual row %u: none\n", i);
+            }
+            return false;
+        }
+    }
+    return true;
+}
+
+/* writePoint of the separator row that ends the client section of g_msgCbExpectTable */
+#define MSG_CB_TABLE_SPLIT (-1)
+
+#define MSG_CB_DTLS13_UNI_HEADER_E2 0x2e
+#define MSG_CB_DTLS13_UNI_HEADER_E3 0x2f
+
+/*
+ * The one and only expected table of UT_TLS_CFG_SetMsgCb_FUNC_TC001. It lists every msg callback
+ * of a TLS1.3 connection on both ends, so the handshake read/write messages and the application
+ * data phase are fully covered by one table. Each record reports RECORD_HEADER first, encrypted
+ * records report RECORD_INNER_CONTENT_TYPE next, and the message payload is reported last.
+ * The rows before the separator row are the callbacks of the client, and the rows after it are
+ * the callbacks of the server. The two sections are independent, so the driving order of the
+ * two ends does not matter. Per RFC 8446 5.1, the outer record type of every encrypted record
+ * is REC_TYPE_APP (0x17), while the inner content type callback reports the real record type.
+ */
+static const MsgCbExpectItem g_msgCbExpectTable[] = {
+    /* ==== client section: every record the client writes and reads ==== */
+    /* Client writes ClientHello: record header (legacy version TLS1.0), then the handshake message */
+    {1, HITLS_VERSION_TLS10, RECORD_HEADER, REC_TYPE_HANDSHAKE},
+    {1, HITLS_VERSION_TLS13, REC_TYPE_HANDSHAKE, CLIENT_HELLO},
+    /* Client reads ServerHello */
+    {0, HITLS_VERSION_TLS12, RECORD_HEADER, REC_TYPE_HANDSHAKE},
+    {0, HITLS_VERSION_TLS13, REC_TYPE_HANDSHAKE, SERVER_HELLO},
+    /* Client reads the CCS record of the server for middlebox compatibility */
+    {0, HITLS_VERSION_TLS12, RECORD_HEADER, REC_TYPE_CHANGE_CIPHER_SPEC},
+    {0, HITLS_VERSION_TLS13, REC_TYPE_CHANGE_CIPHER_SPEC, MSG_CB_CCS_BODY},
+    /* Client reads the encrypted server flight: EncryptedExtensions | Certificate | CertificateVerify | Finished */
+    {0, HITLS_VERSION_TLS12, RECORD_HEADER, REC_TYPE_APP},
+    {0, HITLS_VERSION_TLS13, RECORD_INNER_CONTENT_TYPE, REC_TYPE_HANDSHAKE},
+    {0, HITLS_VERSION_TLS13, REC_TYPE_HANDSHAKE, ENCRYPTED_EXTENSIONS},
+    {0, HITLS_VERSION_TLS12, RECORD_HEADER, REC_TYPE_APP},
+    {0, HITLS_VERSION_TLS13, RECORD_INNER_CONTENT_TYPE, REC_TYPE_HANDSHAKE},
+    {0, HITLS_VERSION_TLS13, REC_TYPE_HANDSHAKE, CERTIFICATE},
+    {0, HITLS_VERSION_TLS12, RECORD_HEADER, REC_TYPE_APP},
+    {0, HITLS_VERSION_TLS13, RECORD_INNER_CONTENT_TYPE, REC_TYPE_HANDSHAKE},
+    {0, HITLS_VERSION_TLS13, REC_TYPE_HANDSHAKE, CERTIFICATE_VERIFY},
+    {0, HITLS_VERSION_TLS12, RECORD_HEADER, REC_TYPE_APP},
+    {0, HITLS_VERSION_TLS13, RECORD_INNER_CONTENT_TYPE, REC_TYPE_HANDSHAKE},
+    {0, HITLS_VERSION_TLS13, REC_TYPE_HANDSHAKE, FINISHED},
+    /* Client writes the CCS record for middlebox compatibility */
+    {1, HITLS_VERSION_TLS12, RECORD_HEADER, REC_TYPE_CHANGE_CIPHER_SPEC},
+    {1, HITLS_VERSION_TLS13, REC_TYPE_CHANGE_CIPHER_SPEC, MSG_CB_CCS_BODY},
+    /* Client writes Finished: record header, inner content type, then the handshake message */
+    {1, HITLS_VERSION_TLS12, RECORD_HEADER, REC_TYPE_APP},
+    {1, HITLS_VERSION_TLS12, RECORD_INNER_CONTENT_TYPE, REC_TYPE_HANDSHAKE},
+    {1, HITLS_VERSION_TLS13, REC_TYPE_HANDSHAKE, FINISHED},
+    /* Client writes application data: record header, then inner content type */
+    {1, HITLS_VERSION_TLS12, RECORD_HEADER, REC_TYPE_APP},
+    {1, HITLS_VERSION_TLS12, RECORD_INNER_CONTENT_TYPE, REC_TYPE_APP},
+    /* Separator row between the client rows and the server rows, never matched */
+    {MSG_CB_TABLE_SPLIT, 0, 0, 0},
+    /* ==== server section: every record the server writes and reads ==== */
+    /* Server reads ClientHello: record header (legacy version TLS1.0), then the handshake message */
+    {0, HITLS_VERSION_TLS10, RECORD_HEADER, REC_TYPE_HANDSHAKE},
+    {0, HITLS_VERSION_TLS13, REC_TYPE_HANDSHAKE, CLIENT_HELLO},
+    /* Server writes ServerHello */
+    {1, HITLS_VERSION_TLS12, RECORD_HEADER, REC_TYPE_HANDSHAKE},
+    {1, HITLS_VERSION_TLS13, REC_TYPE_HANDSHAKE, SERVER_HELLO},
+    /* Server writes the CCS record for middlebox compatibility */
+    {1, HITLS_VERSION_TLS12, RECORD_HEADER, REC_TYPE_CHANGE_CIPHER_SPEC},
+    {1, HITLS_VERSION_TLS13, REC_TYPE_CHANGE_CIPHER_SPEC, MSG_CB_CCS_BODY},
+    /* Server writes the encrypted flight: EncryptedExtensions | Certificate | CertificateVerify | Finished */
+    {1, HITLS_VERSION_TLS12, RECORD_HEADER, REC_TYPE_APP},
+    {1, HITLS_VERSION_TLS12, RECORD_INNER_CONTENT_TYPE, REC_TYPE_HANDSHAKE},
+    {1, HITLS_VERSION_TLS13, REC_TYPE_HANDSHAKE, ENCRYPTED_EXTENSIONS},
+    {1, HITLS_VERSION_TLS12, RECORD_HEADER, REC_TYPE_APP},
+    {1, HITLS_VERSION_TLS12, RECORD_INNER_CONTENT_TYPE, REC_TYPE_HANDSHAKE},
+    {1, HITLS_VERSION_TLS13, REC_TYPE_HANDSHAKE, CERTIFICATE},
+    {1, HITLS_VERSION_TLS12, RECORD_HEADER, REC_TYPE_APP},
+    {1, HITLS_VERSION_TLS12, RECORD_INNER_CONTENT_TYPE, REC_TYPE_HANDSHAKE},
+    {1, HITLS_VERSION_TLS13, REC_TYPE_HANDSHAKE, CERTIFICATE_VERIFY},
+    {1, HITLS_VERSION_TLS12, RECORD_HEADER, REC_TYPE_APP},
+    {1, HITLS_VERSION_TLS12, RECORD_INNER_CONTENT_TYPE, REC_TYPE_HANDSHAKE},
+    {1, HITLS_VERSION_TLS13, REC_TYPE_HANDSHAKE, FINISHED},
+    /* Server reads the CCS record of the client for middlebox compatibility */
+    {0, HITLS_VERSION_TLS12, RECORD_HEADER, REC_TYPE_CHANGE_CIPHER_SPEC},
+    {0, HITLS_VERSION_TLS13, REC_TYPE_CHANGE_CIPHER_SPEC, MSG_CB_CCS_BODY},
+    /* Server reads the client Finished: record header, inner content type, then the handshake message */
+    {0, HITLS_VERSION_TLS12, RECORD_HEADER, REC_TYPE_APP},
+    {0, HITLS_VERSION_TLS13, RECORD_INNER_CONTENT_TYPE, REC_TYPE_HANDSHAKE},
+    {0, HITLS_VERSION_TLS13, REC_TYPE_HANDSHAKE, FINISHED},
+    /* Server reads application data: record header, then inner content type */
+    {0, HITLS_VERSION_TLS12, RECORD_HEADER, REC_TYPE_APP},
+    {0, HITLS_VERSION_TLS13, RECORD_INNER_CONTENT_TYPE, REC_TYPE_APP},
+};
+
+/* Number of client rows at the head of g_msgCbExpectTable, i.e. the position of the separator row */
+static uint32_t UT_MsgCbClientRowNum(void)
+{
+    const uint32_t tableRowNum = (uint32_t)(sizeof(g_msgCbExpectTable) / sizeof(MsgCbExpectItem));
+    for (uint32_t i = 0; i < tableRowNum; i++) {
+        if (g_msgCbExpectTable[i].writePoint == MSG_CB_TABLE_SPLIT) {
+            return i;
+        }
+    }
+    return tableRowNum;
+}
+
+/**
+ * @test  UT_TLS_CFG_SetMsgCb_FUNC_TC001
+ * @title  Check the complete msg callback sequence of the TLS1.3 handshake read/write messages and
+ *         the application data phase on both ends: each record reports RECORD_HEADER first,
+ *         encrypted records report RECORD_INNER_CONTENT_TYPE next, and the message payload is
+ *         reported last.
+ * @precon  nan
+ * @brief
+ * 1. Create TLS1.3 client and server configs, stop the server from sending NewSessionTicket so the
+ *    sequence is deterministic, and set msg callback and arg on both ends. (Expected result 1)
+ * 2. Establish a TLS1.3 connection, so every handshake record written and read by both ends is
+ *    reported by the callbacks. (Expected result 2)
+ * 3. Client writes application data and server reads it. (Expected result 3)
+ * 4. Check both recorders against the single expected table: the client rows list every record the
+ *    client writes and reads, the server rows list the server side. (Expected result 4)
+ * @expect
+ * 1. HITLS_CFG_SetMsgCb and HITLS_CFG_SetMsgCbArg return HITLS_SUCCESS
+ * 2. FRAME_CreateConnection returns HITLS_SUCCESS
+ * 3. HITLS_Write and HITLS_Read return HITLS_SUCCESS and the application data matches
+ * 4. Each recorder matches its section of the table row by row, with no extra callback
+ */
+/* BEGIN_CASE */
+void UT_TLS_CFG_SetMsgCb_FUNC_TC001(void)
+{
+    FRAME_Init();
+    HITLS_Config *clientConfig = NULL;
+    HITLS_Config *serverConfig = NULL;
+    FRAME_LinkObj *client = NULL;
+    FRAME_LinkObj *server = NULL;
+    MsgCbSeqRecorder clientRecorder = {0, {{0, 0, 0, 0}}};
+    MsgCbSeqRecorder serverRecorder = {0, {{0, 0, 0, 0}}};
+    const uint8_t appMsg[] = "msg cb app data";
+    uint32_t written = 0;
+    uint32_t readLen = 0;
+    uint8_t readBuf[sizeof(appMsg)] = {0};
+    const uint32_t tableRowNum = (uint32_t)(sizeof(g_msgCbExpectTable) / sizeof(MsgCbExpectItem));
+    const uint32_t clientRowNum = UT_MsgCbClientRowNum();
+    const uint32_t serverRowNum = tableRowNum - clientRowNum - 1; /* -1: separator row */
+
+    clientConfig = HITLS_CFG_NewTLS13Config();
+    serverConfig = HITLS_CFG_NewTLS13Config();
+    ASSERT_TRUE(clientConfig != NULL);
+    ASSERT_TRUE(serverConfig != NULL);
+
+    /* Stop the server from sending NewSessionTicket so the recorded sequence is deterministic */
+    ASSERT_EQ(HITLS_CFG_SetTicketNums(serverConfig, 0), HITLS_SUCCESS);
+
+    ASSERT_EQ(HITLS_CFG_SetMsgCb(clientConfig, UT_MsgCbSeqCb), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_CFG_SetMsgCbArg(clientConfig, &clientRecorder), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_CFG_SetMsgCb(serverConfig, UT_MsgCbSeqCb), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_CFG_SetMsgCbArg(serverConfig, &serverRecorder), HITLS_SUCCESS);
+
+    client = FRAME_CreateLink(clientConfig, BSL_UIO_TCP);
+    ASSERT_TRUE(client != NULL);
+    server = FRAME_CreateLink(serverConfig, BSL_UIO_TCP);
+    ASSERT_TRUE(server != NULL);
+
+    ASSERT_EQ(FRAME_CreateConnection(client, server, true, HS_STATE_BUTT), HITLS_SUCCESS);
+
+    /* Client writes application data, server reads it */
+    ASSERT_EQ(HITLS_Write(client->ssl, appMsg, sizeof(appMsg) - 1, &written), HITLS_SUCCESS);
+    ASSERT_EQ(written, sizeof(appMsg) - 1);
+    FRAME_TrasferMsgBetweenLink(client, server);
+    ASSERT_EQ(HITLS_Read(server->ssl, readBuf, sizeof(readBuf), &readLen), HITLS_SUCCESS);
+    ASSERT_EQ(readLen, sizeof(appMsg) - 1);
+    ASSERT_TRUE(memcmp(readBuf, appMsg, readLen) == 0);
+
+    /* Both recorders must match their section of the single expected table exactly. The row
+     * counts make sure that no callback, e.g. NewSessionTicket, is left unverified. */
+    ASSERT_EQ(clientRecorder.num, clientRowNum);
+    ASSERT_TRUE(UT_MsgCbCheckTable(&clientRecorder, g_msgCbExpectTable, clientRowNum));
+    ASSERT_EQ(serverRecorder.num, serverRowNum);
+    ASSERT_TRUE(UT_MsgCbCheckTable(&serverRecorder, &g_msgCbExpectTable[clientRowNum + 1], serverRowNum));
+
+    ASSERT_TRUE(TestIsErrStackEmpty());
+
+EXIT:
+    HITLS_CFG_FreeConfig(clientConfig);
+    HITLS_CFG_FreeConfig(serverConfig);
+    FRAME_FreeLink(client);
+    FRAME_FreeLink(server);
+}
+/* END_CASE */
+
+/* Position of the separator row of one expected table */
+static uint32_t UT_MsgCbFindTableSplit(const MsgCbExpectItem *table, uint32_t tableRowNum)
+{
+    for (uint32_t i = 0; i < tableRowNum; i++) {
+        if (table[i].writePoint == MSG_CB_TABLE_SPLIT) {
+            return i;
+        }
+    }
+    return tableRowNum;
+}
+
+/*
+ * The one and only expected table of UT_TLS_CFG_SetMsgCb_FUNC_TC002. It lists every msg callback
+ * of a DTLS1.3 connection on both ends, so the handshake records, the deferred-send repeats of
+ * the server flight, the ACK record and the application data phase are fully covered by one table.
+ * Version semantics (RFC 9147 4):
+ *   - read RECORD_HEADER callbacks report the record layer version: legacy headers carry
+ *     DTLS1.2 (0xFEFD) on the wire, and the 5-byte unified header has no version field at
+ *     all, so the layer marks it with the DTLS1.3 version (0xFEFC);
+ *   - read content callbacks (inner content types and message payloads) report the negotiated
+ *     DTLS1.3 version, and so do write message payloads and the ACK record body; write header
+ *     and inner content callbacks report the legacy DTLS1.2 version the record carries
+ *     (0xFEFD), whatever the header style is;
+ *   - encrypted records (epoch > 0) use the 5-byte unified header and report
+ *     RECORD_INNER_CONTENT_TYPE between the header and the payload.
+ * Each record of the encrypted server flight is reported twice by the write-side callbacks: the
+ * record layer serializes the record and hands it to the IO, but the send makes no progress while
+ * the peer has not taken over the previous record yet, so the handshake layer re-sends the same
+ * handshake message and the record layer serializes it again with the same record number (the
+ * record number advances only after a successful send). The re-sent record is the one that goes
+ * out, so the peer reports every received record exactly once. The handshake payload callback
+ * fires once per handshake-layer send, right after the transmitted record is serialized.
+ */
+static const MsgCbExpectItem g_msgCbDtls13ExpectTable[] = {
+    /* ==== client section: every record the client writes and reads ==== */
+    /* Client writes ClientHello: record header (legacy version DTLS1.2), then the handshake message */
+    {1, HITLS_VERSION_DTLS12, RECORD_HEADER, REC_TYPE_HANDSHAKE},
+    {1, HITLS_VERSION_DTLS13, REC_TYPE_HANDSHAKE, CLIENT_HELLO},
+    /* Client reads ServerHello */
+    {0, HITLS_VERSION_DTLS12, RECORD_HEADER, REC_TYPE_HANDSHAKE},
+    {0, HITLS_VERSION_DTLS13, REC_TYPE_HANDSHAKE, SERVER_HELLO},
+    /* Client reads the encrypted server flight: EncryptedExtensions | Certificate |
+     * CertificateVerify | Finished, each with a unified header, an inner content type and
+     * the handshake message */
+    {0, HITLS_VERSION_DTLS13, RECORD_HEADER, MSG_CB_DTLS13_UNI_HEADER_E2},
+    {0, HITLS_VERSION_DTLS13, RECORD_INNER_CONTENT_TYPE, REC_TYPE_HANDSHAKE},
+    {0, HITLS_VERSION_DTLS13, REC_TYPE_HANDSHAKE, ENCRYPTED_EXTENSIONS},
+    {0, HITLS_VERSION_DTLS13, RECORD_HEADER, MSG_CB_DTLS13_UNI_HEADER_E2},
+    {0, HITLS_VERSION_DTLS13, RECORD_INNER_CONTENT_TYPE, REC_TYPE_HANDSHAKE},
+    {0, HITLS_VERSION_DTLS13, REC_TYPE_HANDSHAKE, CERTIFICATE},
+    {0, HITLS_VERSION_DTLS13, RECORD_HEADER, MSG_CB_DTLS13_UNI_HEADER_E2},
+    {0, HITLS_VERSION_DTLS13, RECORD_INNER_CONTENT_TYPE, REC_TYPE_HANDSHAKE},
+    {0, HITLS_VERSION_DTLS13, REC_TYPE_HANDSHAKE, CERTIFICATE_VERIFY},
+    {0, HITLS_VERSION_DTLS13, RECORD_HEADER, MSG_CB_DTLS13_UNI_HEADER_E2},
+    {0, HITLS_VERSION_DTLS13, RECORD_INNER_CONTENT_TYPE, REC_TYPE_HANDSHAKE},
+    {0, HITLS_VERSION_DTLS13, REC_TYPE_HANDSHAKE, FINISHED},
+    /* Client writes Finished: unified header, inner content type (legacy version), then the
+     * handshake message (negotiated version) */
+    {1, HITLS_VERSION_DTLS12, RECORD_HEADER, MSG_CB_DTLS13_UNI_HEADER_E2},
+    {1, HITLS_VERSION_DTLS12, RECORD_INNER_CONTENT_TYPE, REC_TYPE_HANDSHAKE},
+    {1, HITLS_VERSION_DTLS13, REC_TYPE_HANDSHAKE, FINISHED},
+    /* Client reads the ACK record the server sent after processing the client Finished:
+     * unified header, inner content type, then the ACK record body with the negotiated
+     * version, like the server's own write ACK rows below */
+    {0, HITLS_VERSION_DTLS13, RECORD_HEADER, MSG_CB_DTLS13_UNI_HEADER_E3},
+    {0, HITLS_VERSION_DTLS13, RECORD_INNER_CONTENT_TYPE, REC_TYPE_ACK},
+    {0, HITLS_VERSION_DTLS13, REC_TYPE_ACK, 0},
+    /* Client writes application data: unified header, then inner content type */
+    {1, HITLS_VERSION_DTLS12, RECORD_HEADER, MSG_CB_DTLS13_UNI_HEADER_E3},
+    {1, HITLS_VERSION_DTLS12, RECORD_INNER_CONTENT_TYPE, REC_TYPE_APP},
+    /* Separator row between the client rows and the server rows, never matched */
+    {MSG_CB_TABLE_SPLIT, 0, 0, 0},
+    /* ==== server section: every record the server writes and reads ==== */
+    /* Server reads ClientHello: record header (legacy version DTLS1.2), then the handshake message */
+    {0, HITLS_VERSION_DTLS12, RECORD_HEADER, REC_TYPE_HANDSHAKE},
+    {0, HITLS_VERSION_DTLS13, REC_TYPE_HANDSHAKE, CLIENT_HELLO},
+    /* Server writes ServerHello */
+    {1, HITLS_VERSION_DTLS12, RECORD_HEADER, REC_TYPE_HANDSHAKE},
+    {1, HITLS_VERSION_DTLS13, REC_TYPE_HANDSHAKE, SERVER_HELLO},
+    /* Server writes the encrypted flight EE | Certificate | CertificateVerify | Finished. Every
+     * record is serialized twice (see the table comment above): the first send is deferred while
+     * the peer has not taken over the previous record, the re-sent record with the same record
+     * number is transmitted, and the handshake payload callback fires once after it. */
+    {1, HITLS_VERSION_DTLS12, RECORD_HEADER, MSG_CB_DTLS13_UNI_HEADER_E2},
+    {1, HITLS_VERSION_DTLS12, RECORD_INNER_CONTENT_TYPE, REC_TYPE_HANDSHAKE},
+    {1, HITLS_VERSION_DTLS12, RECORD_HEADER, MSG_CB_DTLS13_UNI_HEADER_E2},
+    {1, HITLS_VERSION_DTLS12, RECORD_INNER_CONTENT_TYPE, REC_TYPE_HANDSHAKE},
+    {1, HITLS_VERSION_DTLS13, REC_TYPE_HANDSHAKE, ENCRYPTED_EXTENSIONS},
+    {1, HITLS_VERSION_DTLS12, RECORD_HEADER, MSG_CB_DTLS13_UNI_HEADER_E2},
+    {1, HITLS_VERSION_DTLS12, RECORD_INNER_CONTENT_TYPE, REC_TYPE_HANDSHAKE},
+    {1, HITLS_VERSION_DTLS12, RECORD_HEADER, MSG_CB_DTLS13_UNI_HEADER_E2},
+    {1, HITLS_VERSION_DTLS12, RECORD_INNER_CONTENT_TYPE, REC_TYPE_HANDSHAKE},
+    {1, HITLS_VERSION_DTLS13, REC_TYPE_HANDSHAKE, CERTIFICATE},
+    {1, HITLS_VERSION_DTLS12, RECORD_HEADER, MSG_CB_DTLS13_UNI_HEADER_E2},
+    {1, HITLS_VERSION_DTLS12, RECORD_INNER_CONTENT_TYPE, REC_TYPE_HANDSHAKE},
+    {1, HITLS_VERSION_DTLS12, RECORD_HEADER, MSG_CB_DTLS13_UNI_HEADER_E2},
+    {1, HITLS_VERSION_DTLS12, RECORD_INNER_CONTENT_TYPE, REC_TYPE_HANDSHAKE},
+    {1, HITLS_VERSION_DTLS13, REC_TYPE_HANDSHAKE, CERTIFICATE_VERIFY},
+    {1, HITLS_VERSION_DTLS12, RECORD_HEADER, MSG_CB_DTLS13_UNI_HEADER_E2},
+    {1, HITLS_VERSION_DTLS12, RECORD_INNER_CONTENT_TYPE, REC_TYPE_HANDSHAKE},
+    {1, HITLS_VERSION_DTLS12, RECORD_HEADER, MSG_CB_DTLS13_UNI_HEADER_E2},
+    {1, HITLS_VERSION_DTLS12, RECORD_INNER_CONTENT_TYPE, REC_TYPE_HANDSHAKE},
+    {1, HITLS_VERSION_DTLS13, REC_TYPE_HANDSHAKE, FINISHED},
+    /* Server reads the client Finished */
+    {0, HITLS_VERSION_DTLS13, RECORD_HEADER, MSG_CB_DTLS13_UNI_HEADER_E2},
+    {0, HITLS_VERSION_DTLS13, RECORD_INNER_CONTENT_TYPE, REC_TYPE_HANDSHAKE},
+    {0, HITLS_VERSION_DTLS13, REC_TYPE_HANDSHAKE, FINISHED},
+    /* Server writes the ACK record: unified header, inner content type, then the ACK record
+     * body with the negotiated version */
+    {1, HITLS_VERSION_DTLS12, RECORD_HEADER, MSG_CB_DTLS13_UNI_HEADER_E3},
+    {1, HITLS_VERSION_DTLS12, RECORD_INNER_CONTENT_TYPE, REC_TYPE_ACK},
+    {1, HITLS_VERSION_DTLS13, REC_TYPE_ACK, 0},
+    /* Server reads application data: unified header, then inner content type */
+    {0, HITLS_VERSION_DTLS13, RECORD_HEADER, MSG_CB_DTLS13_UNI_HEADER_E3},
+    {0, HITLS_VERSION_DTLS13, RECORD_INNER_CONTENT_TYPE, REC_TYPE_APP},
+};
+
+/**
+ * @test  UT_TLS_CFG_SetMsgCb_FUNC_TC002
+ * @title  Check the complete msg callback sequence of the DTLS1.3 handshake, the ACK record and
+ *         the application data phase on both ends: read RECORD_HEADER callbacks report the
+ *         record layer version (legacy headers carry DTLS1.2 on the wire, the unified header
+ *         has no version field and is marked DTLS1.3), read content callbacks report the
+ *         negotiated DTLS1.3 version, write header and inner callbacks report the legacy
+ *         version, and write message payloads and the ACK record body report the negotiated
+ *         version.
+ * @precon  nan
+ * @brief
+ * 1. Create DTLS1.3 client and server configs, stop the server from sending NewSessionTicket so
+ *    the sequence is deterministic, and set msg callback and arg on both ends. (Expected result 1)
+ * 2. Establish a DTLS1.3 connection over UDP, so every handshake record written and read by both
+ *    ends is reported by the callbacks. (Expected result 2)
+ * 3. Client writes application data and server reads it. (Expected result 3)
+ * 4. Check both recorders against the single expected table: the client rows list every record
+ *    the client writes and reads, the server rows list the server side. (Expected result 4)
+ * @expect
+ * 1. HITLS_CFG_SetMsgCb and HITLS_CFG_SetMsgCbArg return HITLS_SUCCESS
+ * 2. FRAME_CreateConnection returns HITLS_SUCCESS
+ * 3. HITLS_Write and HITLS_Read return HITLS_SUCCESS and the application data matches
+ * 4. Each recorder matches its section of the table row by row, with no extra callback
+ */
+/* BEGIN_CASE */
+void UT_TLS_CFG_SetMsgCb_FUNC_TC002(void)
+{
+    FRAME_Init();
+    HITLS_Config *clientConfig = NULL;
+    HITLS_Config *serverConfig = NULL;
+    FRAME_LinkObj *client = NULL;
+    FRAME_LinkObj *server = NULL;
+    MsgCbSeqRecorder clientRecorder = {0, {{0, 0, 0, 0}}};
+    MsgCbSeqRecorder serverRecorder = {0, {{0, 0, 0, 0}}};
+    const uint8_t appMsg[] = "msg cb dtls13 app data";
+    uint32_t written = 0;
+    uint32_t readLen = 0;
+    uint8_t readBuf[sizeof(appMsg)] = {0};
+    const uint32_t tableRowNum = (uint32_t)(sizeof(g_msgCbDtls13ExpectTable) / sizeof(MsgCbExpectItem));
+    const uint32_t clientRowNum = UT_MsgCbFindTableSplit(g_msgCbDtls13ExpectTable, tableRowNum);
+    const uint32_t serverRowNum = tableRowNum - clientRowNum - 1; /* -1: separator row */
+
+    clientConfig = HITLS_CFG_NewDTLS13Config();
+    serverConfig = HITLS_CFG_NewDTLS13Config();
+    ASSERT_TRUE(clientConfig != NULL);
+    ASSERT_TRUE(serverConfig != NULL);
+
+    /* Stop the server from sending NewSessionTicket so the recorded sequence is deterministic */
+    ASSERT_EQ(HITLS_CFG_SetTicketNums(serverConfig, 0), HITLS_SUCCESS);
+
+    ASSERT_EQ(HITLS_CFG_SetMsgCb(clientConfig, UT_MsgCbSeqCb), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_CFG_SetMsgCbArg(clientConfig, &clientRecorder), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_CFG_SetMsgCb(serverConfig, UT_MsgCbSeqCb), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_CFG_SetMsgCbArg(serverConfig, &serverRecorder), HITLS_SUCCESS);
+
+    client = FRAME_CreateLink(clientConfig, BSL_UIO_UDP);
+    ASSERT_TRUE(client != NULL);
+    server = FRAME_CreateLink(serverConfig, BSL_UIO_UDP);
+    ASSERT_TRUE(server != NULL);
+
+    ASSERT_EQ(FRAME_CreateConnection(client, server, true, HS_STATE_BUTT), HITLS_SUCCESS);
+
+    /* Client writes application data, server reads it */
+    ASSERT_EQ(HITLS_Write(client->ssl, appMsg, sizeof(appMsg) - 1, &written), HITLS_SUCCESS);
+    ASSERT_EQ(written, sizeof(appMsg) - 1);
+    FRAME_TrasferMsgBetweenLink(client, server);
+    ASSERT_EQ(HITLS_Read(server->ssl, readBuf, sizeof(readBuf), &readLen), HITLS_SUCCESS);
+    ASSERT_EQ(readLen, sizeof(appMsg) - 1);
+    ASSERT_TRUE(memcmp(readBuf, appMsg, readLen) == 0);
+
+    /* Both recorders must match their section of the single expected table exactly. The row
+     * counts make sure that no callback, e.g. NewSessionTicket or ACK, is left unverified. */
+    ASSERT_EQ(clientRecorder.num, clientRowNum);
+    ASSERT_TRUE(UT_MsgCbCheckTable(&clientRecorder, g_msgCbDtls13ExpectTable, clientRowNum));
+    ASSERT_EQ(serverRecorder.num, serverRowNum);
+    ASSERT_TRUE(UT_MsgCbCheckTable(&serverRecorder, &g_msgCbDtls13ExpectTable[clientRowNum + 1], serverRowNum));
+
+    ASSERT_TRUE(TestIsErrStackEmpty());
+
+EXIT:
+    HITLS_CFG_FreeConfig(clientConfig);
+    HITLS_CFG_FreeConfig(serverConfig);
+    FRAME_FreeLink(client);
+    FRAME_FreeLink(server);
+}
+/* END_CASE */
+
 /* @
 * @test  UT_TLS_CFG_SETTMPDH_FUNC_TC001
 * @title  Set tmpdhkey. The link setup status varies according to the security level.
@@ -1551,7 +2018,7 @@ void UT_TLS_CFG_SET_POSTHANDSHAKEAUTHSUPPORT_API_TC001(int tlsVersion)
     int ret = HITLS_SetPostHandshakeAuthSupport(ctx, true);
     ASSERT_TRUE(ret == HITLS_SUCCESS);
     ASSERT_TRUE(ctx->config.tlsConfig.isSupportPostHandshakeAuth == true);
-    
+
     ASSERT_TRUE(TestIsErrStackEmpty());
 
 EXIT:
@@ -1678,7 +2145,7 @@ void SDV_HiTLS_LIST_ADD_CERT_FAIL_TC001(void)
         strlen(certeeFile) + 1, TLS_PARSE_TYPE_FILE, TLS_PARSE_FORMAT_ASN1);
     ASSERT_TRUE(certChain != NULL);
     ASSERT_TRUE(certee != NULL);
-    
+
     ASSERT_TRUE(HITLS_CFG_SetCertificate(config, certee, false) == HITLS_SUCCESS);
     ASSERT_TRUE(HITLS_CFG_AddChainCert(config, certChain, false) == HITLS_SUCCESS);
 
@@ -1694,6 +2161,7 @@ void SDV_HiTLS_LIST_ADD_CERT_FAIL_TC001(void)
     ASSERT_TRUE(ret == HITLS_CERT_ERR_VERIFY_CERT_CHAIN);
 
 EXIT:
+    STUB_RESTORE(BSL_LIST_AddElement);
     HITLS_CFG_FreeConfig(config);
     HITLS_Free(ctx);
 }
