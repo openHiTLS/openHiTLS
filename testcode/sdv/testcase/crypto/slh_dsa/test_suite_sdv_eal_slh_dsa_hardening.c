@@ -929,3 +929,32 @@ EXIT:
     return;
 }
 /* END_CASE */
+
+/* BEGIN_CASE */
+void SDV_CRYPTO_SLH_DSA_REJECT_WEAK_HASH_TC001(void)
+{
+    TestMemInit();
+    CRYPT_EAL_PkeyCtx *pkey = NULL;
+    ASSERT_EQ(TestRandInit(), CRYPT_SUCCESS);
+    pkey = CRYPT_EAL_PkeyNewCtx(CRYPT_PKEY_SLH_DSA);
+    ASSERT_TRUE(pkey != NULL);
+    ASSERT_EQ(CRYPT_EAL_PkeySetParaById(pkey, CRYPT_SLH_DSA_SHA2_128S), CRYPT_SUCCESS);
+    ASSERT_EQ(CRYPT_EAL_PkeyGen(pkey), CRYPT_SUCCESS);
+
+    int32_t prehash = 1;
+    ASSERT_EQ(CRYPT_EAL_PkeyCtrl(pkey, CRYPT_CTRL_SET_PREHASH_MODE, &prehash, sizeof(prehash)), CRYPT_SUCCESS);
+
+    uint8_t msg[] = "REJ WeakHash";
+    uint8_t sig[50000] = { 0 };
+    uint32_t sigLen = sizeof(sig);
+    // weak hash should be rejected
+    ASSERT_EQ(CRYPT_EAL_PkeySign(pkey, CRYPT_MD_MD5, msg, sizeof(msg), sig, &sigLen), CRYPT_SLHDSA_ERR_PREHASH_ID_NOT_SUPPORTED);
+    ASSERT_EQ(CRYPT_EAL_PkeySign(pkey, CRYPT_MD_SHA1, msg, sizeof(msg), sig, &sigLen), CRYPT_SLHDSA_ERR_PREHASH_ID_NOT_SUPPORTED);
+    ASSERT_EQ(CRYPT_EAL_PkeySign(pkey, CRYPT_MD_SHA256, msg, sizeof(msg), sig, &sigLen), CRYPT_SUCCESS);
+
+EXIT:
+    CRYPT_EAL_PkeyFreeCtx(pkey);
+    TestRandDeInit();
+    return;
+}
+/* END_CASE */

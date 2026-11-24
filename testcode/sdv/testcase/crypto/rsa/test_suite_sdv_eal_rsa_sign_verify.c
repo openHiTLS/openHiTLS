@@ -2281,3 +2281,76 @@ EXIT:
     BSL_SAL_Free(sigTamper);
 }
 /* END_CASE */
+
+/* BEGIN_CASE */
+void SDV_CRYPTO_RSA_BSSA_BLINDING_RESET_TC001(int mdId, Hex *n, Hex *e, Hex *d, Hex *msg, int saltLen, int isProvider)
+{
+#ifndef HITLS_CRYPTO_RSA_BSSA
+    SKIP_TEST();
+#endif
+#if !defined(HITLS_CRYPTO_RSA_SIGN) || !defined(HITLS_CRYPTO_RSA_VERIFY)
+    SKIP_TEST();
+#endif
+    if (IsMdAlgDisabled(mdId)) {
+        SKIP_TEST();
+    }
+    TestMemInit();
+    uint8_t sign[MAX_CIPHERTEXT_LEN] = { 0 };
+    uint32_t signLen = MAX_CIPHERTEXT_LEN;
+    uint8_t blindMsg[MAX_CIPHERTEXT_LEN] = { 0 };
+    uint32_t blindMsgLen = MAX_CIPHERTEXT_LEN;
+    uint8_t unBlindSig[MAX_CIPHERTEXT_LEN] = { 0 };
+    uint32_t unBlindSigLen = MAX_CIPHERTEXT_LEN;
+    CRYPT_MD_AlgId pssMdId = (CRYPT_MD_AlgId)mdId;
+    BSL_Param pssParam[4] = {
+        {CRYPT_PARAM_RSA_MD_ID, BSL_PARAM_TYPE_INT32, &pssMdId, sizeof(pssMdId), 0},
+        {CRYPT_PARAM_RSA_MGF1_ID, BSL_PARAM_TYPE_INT32, &pssMdId, sizeof(pssMdId), 0},
+        {CRYPT_PARAM_RSA_SALTLEN, BSL_PARAM_TYPE_INT32, &saltLen, sizeof(saltLen), 0},
+        BSL_PARAM_END};
+    CRYPT_EAL_PkeyPub pubKey = { 0 };
+    CRYPT_EAL_PkeyPrv prvKey = { 0 };
+    CRYPT_EAL_PkeyCtx *pkey = NULL;
+    SetRsaPubKey(&pubKey, n->x, n->len, e->x, e->len);
+    SetRsaPrvKeyEx(&prvKey, n->x, n->len, d->x, d->len, e->x, e->len);
+
+    pkey = TestPkeyNewCtx(NULL, CRYPT_PKEY_RSA, CRYPT_EAL_PKEY_SIGN_OPERATE, "provider=default", isProvider);
+    ASSERT_TRUE(pkey != NULL);
+#ifdef HITLS_CRYPTO_DRBG
+    if (isProvider) {
+        ASSERT_EQ(TestRandInitSelfCheck(), CRYPT_SUCCESS);
+    } else {
+        ASSERT_EQ(TestRandInit(), CRYPT_SUCCESS);
+    }
+#endif
+    ASSERT_EQ(CRYPT_EAL_PkeySetPub(pkey, &pubKey), CRYPT_SUCCESS);
+    ASSERT_EQ(CRYPT_EAL_PkeySetPrv(pkey, &prvKey), CRYPT_SUCCESS);
+    ASSERT_EQ(CRYPT_EAL_PkeyCtrl(pkey, CRYPT_CTRL_SET_RSA_EMSA_PSS, pssParam, 0), CRYPT_SUCCESS);
+    uint32_t flag = CRYPT_RSA_BSSA;
+    ASSERT_EQ(CRYPT_EAL_PkeyCtrl(pkey, CRYPT_CTRL_SET_RSA_FLAG, (void *)&flag, sizeof(uint32_t)), CRYPT_SUCCESS);
+
+    /* Blind and sign once, so the context holds a valid blind parameter. */
+    ASSERT_EQ(CRYPT_EAL_PkeyBlind(pkey, mdId, msg->x, msg->len, blindMsg, &blindMsgLen), CRYPT_SUCCESS);
+    ASSERT_EQ(CRYPT_EAL_PkeySignData(pkey, blindMsg, blindMsgLen, sign, &signLen), CRYPT_SUCCESS);
+
+    /* Re-setting the private key must drop the previous blind parameter. */
+    ASSERT_EQ(CRYPT_EAL_PkeySetPrv(pkey, &prvKey), CRYPT_SUCCESS);
+    ASSERT_EQ(CRYPT_EAL_PkeyCtrl(pkey, CRYPT_CTRL_SET_RSA_EMSA_PSS, pssParam, 0), CRYPT_SUCCESS);
+    ASSERT_EQ(CRYPT_EAL_PkeyUnBlind(pkey, sign, signLen, unBlindSig, &unBlindSigLen), CRYPT_RSA_ERR_NO_BLIND_INFO);
+    TestErrClear();
+
+    /* The context is still usable for a fresh blind signature flow. */
+    blindMsgLen = MAX_CIPHERTEXT_LEN;
+    signLen = MAX_CIPHERTEXT_LEN;
+    unBlindSigLen = MAX_CIPHERTEXT_LEN;
+    ASSERT_EQ(CRYPT_EAL_PkeyBlind(pkey, mdId, msg->x, msg->len, blindMsg, &blindMsgLen), CRYPT_SUCCESS);
+    ASSERT_EQ(CRYPT_EAL_PkeySignData(pkey, blindMsg, blindMsgLen, sign, &signLen), CRYPT_SUCCESS);
+    ASSERT_EQ(CRYPT_EAL_PkeyUnBlind(pkey, sign, signLen, unBlindSig, &unBlindSigLen), CRYPT_SUCCESS);
+    ASSERT_EQ(CRYPT_EAL_PkeyVerify(pkey, mdId, msg->x, msg->len, unBlindSig, unBlindSigLen), CRYPT_SUCCESS);
+    ASSERT_TRUE(TestIsErrStackEmpty());
+EXIT:
+#ifdef HITLS_CRYPTO_DRBG
+    TestRandDeInit();
+#endif
+    CRYPT_EAL_PkeyFreeCtx(pkey);
+}
+/* END_CASE */
