@@ -34,6 +34,9 @@
 #include "decode_local.h"
 #include "test.h"
 #include "stub_utils.h"
+#include "crypt_decoder.h"
+#include "crypt_params_key.h"
+#include "eal_pkey.h"
 /* END_HEADER */
 
 /* ============================================================================
@@ -47,6 +50,143 @@ void *malloc_fail(uint32_t size)
     (void)size;
     return NULL;
 }
+
+#if defined(HITLS_CRYPTO_KEY_DECODE_CHAIN) && defined(HITLS_CRYPTO_PROVIDER) && defined(HITLS_CRYPTO_RSA)
+STUB_DEFINE_RET4(int32_t, CRYPT_EAL_GetPkeyAlgInfo, CRYPT_EAL_LibCtx *, int32_t, const char *,
+    CRYPT_EAL_PkeyMgmtInfo *);
+STUB_DEFINE_RET2(void *, BSL_SAL_Calloc, uint32_t, uint32_t);
+
+static CRYPT_EAL_PkeyMgmtInfo g_lowKeyInfo;
+static int g_lowKeyObject;
+static int g_lowKeySourceFrees;
+static int g_lowKeyTargetFrees;
+static int g_lowKeyImports;
+static int g_lowKeyCopies;
+static int g_lowKeyAllocFailures;
+
+static void *LowKeyCallocFail(uint32_t num, uint32_t size)
+{
+    (void)num;
+    (void)size;
+    g_lowKeyAllocFailures++;
+    STUB_RESTORE(BSL_SAL_Calloc);
+    return NULL;
+}
+
+static void *LowKeyNew(void *provCtx, int32_t algId)
+{
+    (void)provCtx;
+    (void)algId;
+    return &g_lowKeyObject;
+}
+
+static int32_t LowKeyImport(void *ctx, const BSL_Param *params)
+{
+    (void)ctx;
+    (void)params;
+    g_lowKeyImports++;
+    STUB_REPLACE(BSL_SAL_Calloc, LowKeyCallocFail);
+    return CRYPT_SUCCESS;
+}
+
+static int32_t LowKeyExport(const void *ctx, BSL_Param *params)
+{
+    (void)ctx;
+    const BSL_Param *func = BSL_PARAM_FindConstParam(params, CRYPT_PARAM_PKEY_PROCESS_FUNC);
+    const BSL_Param *args = BSL_PARAM_FindConstParam(params, CRYPT_PARAM_PKEY_PROCESS_ARGS);
+    int32_t (*process)(const BSL_Param *, void *) = (int32_t (*)(const BSL_Param *, void *))func->value;
+    BSL_Param exported[] = {BSL_PARAM_END};
+    return process(exported, args->value);
+}
+
+static void *LowKeyDup(const void *ctx)
+{
+    (void)ctx;
+    g_lowKeyCopies++;
+    STUB_REPLACE(BSL_SAL_Calloc, LowKeyCallocFail);
+    return &g_lowKeyObject;
+}
+
+static void LowKeySourceFree(void *ctx)
+{
+    if (ctx == &g_lowKeyObject) {
+        g_lowKeySourceFrees++;
+    }
+}
+
+static void LowKeyTargetFree(void *ctx)
+{
+    if (ctx == &g_lowKeyObject) {
+        g_lowKeyTargetFrees++;
+    }
+}
+
+static int32_t LowKeyGetInfo(CRYPT_EAL_LibCtx *libCtx, int32_t algId, const char *attrName,
+    CRYPT_EAL_PkeyMgmtInfo *info)
+{
+    (void)libCtx;
+    (void)algId;
+    (void)attrName;
+    *info = g_lowKeyInfo;
+    return CRYPT_SUCCESS;
+}
+#endif
+
+/**
+ * @test SDV_CRYPT_DECODE_LOWKEY_CLEANUP_TC001
+ * @brief Check that wrapper allocation failure releases an imported or duplicated key with its owning callback.
+ * @expect The owning callback runs once and the other callback is not called.
+ * @precon nan
+ */
+/* BEGIN_CASE */
+void SDV_CRYPT_DECODE_LOWKEY_CLEANUP_TC001(int crossProvider)
+{
+#if !defined(HITLS_CRYPTO_KEY_DECODE_CHAIN) || !defined(HITLS_CRYPTO_PROVIDER) || !defined(HITLS_CRYPTO_RSA)
+    (void)crossProvider;
+    SKIP_TEST();
+#else
+    void *decoder = NULL;
+    BSL_Param *out = NULL;
+    int32_t algId = CRYPT_PKEY_RSA;
+    int sourceKey = 0;
+    TestMemInit();
+    g_lowKeySourceFrees = 0;
+    g_lowKeyTargetFrees = 0;
+    g_lowKeyImports = 0;
+    g_lowKeyCopies = 0;
+    g_lowKeyAllocFailures = 0;
+    ASSERT_EQ(CRYPT_EAL_GetPkeyAlgInfo(NULL, algId, "provider=default", &g_lowKeyInfo), CRYPT_SUCCESS);
+    g_lowKeyInfo.keyMgmtMethod.provNewCtx = LowKeyNew;
+    g_lowKeyInfo.keyMgmtMethod.import = LowKeyImport;
+    g_lowKeyInfo.keyMgmtMethod.freeCtx = LowKeyTargetFree;
+    decoder = DECODER_LowKeyObject2PkeyObjectNewCtx(NULL);
+    ASSERT_TRUE(decoder != NULL);
+    BSL_Param input[] = {
+        {CRYPT_PARAM_DECODE_OBJECT_DATA, BSL_PARAM_TYPE_CTX_PTR, &sourceKey, 0, 0},
+        {CRYPT_PARAM_DECODE_OBJECT_TYPE, BSL_PARAM_TYPE_INT32, &algId, sizeof(algId), 0},
+        {CRYPT_PARAM_DECODE_PKEY_EXPORT_METHOD_FUNC, BSL_PARAM_TYPE_FUNC_PTR, LowKeyExport, 0, 0},
+        {CRYPT_PARAM_DECODE_PKEY_DUP_METHOD_FUNC, BSL_PARAM_TYPE_FUNC_PTR, LowKeyDup, 0, 0},
+        {CRYPT_PARAM_DECODE_PKEY_FREE_METHOD_FUNC, BSL_PARAM_TYPE_FUNC_PTR, LowKeySourceFree, 0, 0},
+        {CRYPT_PARAM_DECODE_PROVIDER_CTX, BSL_PARAM_TYPE_CTX_PTR,
+            crossProvider ? NULL : g_lowKeyInfo.mgrCtx, 0, 0},
+        BSL_PARAM_END
+    };
+    STUB_REPLACE(CRYPT_EAL_GetPkeyAlgInfo, LowKeyGetInfo);
+    ASSERT_EQ(DECODER_LowKeyObject2PkeyObjectDecode(decoder, input, &out), CRYPT_MEM_ALLOC_FAIL);
+    STUB_RESTORE(BSL_SAL_Calloc);
+    ASSERT_TRUE(out == NULL);
+    ASSERT_EQ(g_lowKeyAllocFailures, 1);
+    ASSERT_EQ(g_lowKeyImports, crossProvider);
+    ASSERT_EQ(g_lowKeyCopies, !crossProvider);
+    ASSERT_EQ(g_lowKeyTargetFrees, crossProvider);
+    ASSERT_EQ(g_lowKeySourceFrees, !crossProvider);
+EXIT:
+    STUB_RESTORE(BSL_SAL_Calloc);
+    STUB_RESTORE(CRYPT_EAL_GetPkeyAlgInfo);
+    DECODER_LowKeyObject2PkeyObjectFreeCtx(decoder);
+#endif
+}
+/* END_CASE */
 
 /**
  * @test SDV_CRYPT_DECODE_PROVIDER_NEW_CTX_API_TC001

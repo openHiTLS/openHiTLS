@@ -2464,12 +2464,18 @@ static void Set_DH_Pub(CRYPT_EAL_PkeyPub *pub, uint8_t *key, uint32_t keyLen)
 /* BEGIN_CASE */
 void SDV_PKCS8_ERROR_ENCDEC_TC001()
 {
-#if defined(HITLS_CRYPTO_PROVIDER) && (defined(HITLS_CRYPTO_DSA) && defined(HITLS_CRYPTO_DH))
+#if defined(HITLS_CRYPTO_PROVIDER) && defined(HITLS_CRYPTO_DSA) && defined(HITLS_CRYPTO_DH) && \
+    defined(HITLS_CRYPTO_DSA_GEN_PARA)
+    CRYPT_EAL_PkeyCtx *dsakey = NULL;
+    CRYPT_EAL_PkeyCtx *dhkey = NULL;
+    BSL_Buffer encDSAAsn1 = {0};
+    BSL_Buffer encDHAsn1 = {0};
+
     CRYPT_EAL_Init(CRYPT_EAL_INIT_CPU|CRYPT_EAL_INIT_PROVIDER|CRYPT_EAL_INIT_PROVIDER_RAND);
     CRYPT_RandRegist(RandFunc);
     CRYPT_RandRegistEx(RandFuncEx);
 
-    CRYPT_EAL_PkeyCtx *dsakey = CRYPT_EAL_ProviderPkeyNewCtx(NULL, BSL_CID_DSA, 0, NULL);
+    dsakey = CRYPT_EAL_ProviderPkeyNewCtx(NULL, BSL_CID_DSA, 0, NULL);
     ASSERT_NE(dsakey, NULL);
     int32_t algId = CRYPT_MD_SHA256;
     uint32_t L = 2048;
@@ -2489,7 +2495,6 @@ void SDV_PKCS8_ERROR_ENCDEC_TC001()
     ASSERT_EQ(CRYPT_EAL_PkeyCtrl(dsakey, CRYPT_CTRL_SET_GEN_FLAG, &genFlag, sizeof(genFlag)), CRYPT_SUCCESS);
     ASSERT_EQ(CRYPT_EAL_PkeyGen(dsakey), CRYPT_SUCCESS);
 
-    BSL_Buffer encDSAAsn1 = {0};
     ASSERT_EQ(CRYPT_EAL_EncodeBuffKey(dsakey, NULL, BSL_FORMAT_ASN1, CRYPT_PRIKEY_PKCS8_UNENCRYPT, &encDSAAsn1),
                 CRYPT_SUCCESS);
     BSL_SAL_FREE(encDSAAsn1.data);
@@ -2517,11 +2522,11 @@ void SDV_PKCS8_ERROR_ENCDEC_TC001()
     ASSERT_EQ(CRYPT_EAL_EncodeBuffKey(dsakey, NULL, BSL_FORMAT_ASN1, CRYPT_PUBKEY_SUBKEY, &encDSAAsn1), CRYPT_SUCCESS);
 
     // DH
-    CRYPT_EAL_PkeyCtx *dhkey = CRYPT_EAL_ProviderPkeyNewCtx(NULL, BSL_CID_DH, 0, NULL);
+    dhkey = CRYPT_EAL_ProviderPkeyNewCtx(NULL, BSL_CID_DH, 0, NULL);
+    ASSERT_NE(dhkey, NULL);
     ASSERT_TRUE(CRYPT_EAL_PkeySetParaById(dhkey, CRYPT_DH_RFC3526_2048) == CRYPT_SUCCESS);
     ASSERT_EQ(CRYPT_EAL_PkeyGen(dhkey), 0);
 
-    BSL_Buffer encDHAsn1 = {0};
     ASSERT_EQ(
         CRYPT_EAL_EncodeBuffKey(dhkey, NULL, BSL_FORMAT_ASN1, CRYPT_PRIKEY_PKCS8_UNENCRYPT, &encDHAsn1), CRYPT_SUCCESS);
     BSL_SAL_FREE(encDHAsn1.data);
