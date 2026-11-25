@@ -33,3 +33,9 @@ SDV_CRYPT_DECODE_POOL_CTRL_API_TC001:
 
 SDV_CRYPT_DECODE_POOL_CTRL_API_TC002
 SDV_CRYPT_DECODE_POOL_CTRL_API_TC002:
+
+Low-key wrapper allocation failure after cross-provider import
+SDV_CRYPT_DECODE_LOWKEY_CLEANUP_TC001:1
+
+Low-key wrapper allocation failure after same-provider duplication
+SDV_CRYPT_DECODE_LOWKEY_CLEANUP_TC001:0

@@ -267,18 +267,19 @@ int32_t DECODER_LowKeyObject2PkeyObjectDecode(void *ctx, const BSL_Param *inPara
     RETURN_RET_IF_ERR(GetProviderInfo(inParam, &lastDecoderProviderCtx), ret);
     RETURN_RET_IF_ERR(CRYPT_EAL_GetPkeyAlgInfo(decoderCtx->libCtx, lowObjectRefType, decoderCtx->targetAttrName,
         &pkeyAlgInfo), ret);
+    CRYPT_EAL_ImplPkeyMgmtFreeCtx targetFreeCtx = method.freeCtx;
     if (pkeyAlgInfo.mgrCtx != lastDecoderProviderCtx) {
+        targetFreeCtx = pkeyAlgInfo.keyMgmtMethod.freeCtx;
         ret = TransLowKeyToTargetLowKey(&pkeyAlgInfo, &method, lowObjectRef, &targetKeyRef);
     } else {
         ret = DupLowKey(&method, lowObjectRef, &targetKeyRef);
     }
     if (ret != CRYPT_SUCCESS) {
-        goto EXIT;
+        return ret;
     }
     CRYPT_EAL_PkeyCtx *ealPKey = CRYPT_EAL_MakeKeyByPkeyAlgInfo(&pkeyAlgInfo, targetKeyRef);
     if (ealPKey == NULL) {
         ret = CRYPT_MEM_ALLOC_FAIL;
-        BSL_ERR_PUSH_ERROR(CRYPT_MEM_ALLOC_FAIL);
         goto EXIT;
     }
     ret = ConstructOutObjectParam(outParam, ealPKey);
@@ -290,7 +291,7 @@ int32_t DECODER_LowKeyObject2PkeyObjectDecode(void *ctx, const BSL_Param *inPara
 
 EXIT:
     if (targetKeyRef != NULL) {
-        method.freeCtx(targetKeyRef);
+        targetFreeCtx(targetKeyRef);
     }
     return ret;
 }
