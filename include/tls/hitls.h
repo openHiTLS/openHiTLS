@@ -831,6 +831,15 @@ int32_t HITLS_SetNoQueryMtu(HITLS_Ctx *ctx, bool noQueryMtu);
 
 /**
  * @ingroup tls
+ * @brief   Get the connection's DTLS MTU query setting.
+ * @param   ctx [IN] TLS connection handle.
+ * @param   noQueryMtu [OUT] True if automatic MTU queries are disabled.
+ * @retval  HITLS_SUCCESS on success, HITLS_NULL_INPUT for a null argument.
+ */
+int32_t HITLS_GetNoQueryMtu(const HITLS_Ctx *ctx, bool *noQueryMtu);
+
+/**
+ * @ingroup tls
  * @brief   Querying whether the EMSGSIZE error occur and mtu need be modified
  *
  * @param   ctx [IN] TLS connection handle.

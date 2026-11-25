@@ -238,6 +238,7 @@ static void ShallowCopy(HITLS_Ctx *ctx, const HITLS_Config *srcConfig)
 #ifdef HITLS_TLS_FEATURE_FLIGHT
     destConfig->isFlightTransmitEnable = srcConfig->isFlightTransmitEnable;
 #endif
+    destConfig->noQueryMtu = srcConfig->noQueryMtu;
 #ifdef HITLS_TLS_FEATURE_RECORD_SIZE_LIMIT
     destConfig->recordSizeLimit = srcConfig->recordSizeLimit;
 #endif

@@ -146,6 +146,9 @@ typedef enum {
     BSL_UIO_SET_BIND_MODE,
     BSL_UIO_GET_BIND_MODE,
     BSL_UIO_APPEND,
+    /* Both commands take sizeof(uint32_t) and a pointer to the UDP payload MTU in bytes. */
+    BSL_UIO_UDP_SET_MTU,
+    BSL_UIO_UDP_GET_MTU,
 
     /* SCTP uses 0x3XX */
     BSL_UIO_SCTP_CHECK_PEER_AUTH = 0x300,     /**< SCTP Check whether the peer supports authentication */

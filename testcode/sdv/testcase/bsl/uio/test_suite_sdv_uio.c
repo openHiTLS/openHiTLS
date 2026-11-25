@@ -1120,6 +1120,43 @@ EXIT:
 /* END_CASE */
 
 /**
+ * @test SDV_BSL_UIO_UDP_MTU_TC001
+ * @brief Set and read the UDP payload MTU.
+ * @precon UDP and MTU query support are enabled.
+ * @expect The MTU starts at zero and only changes after a successful set.
+ */
+/* BEGIN_CASE */
+void SDV_BSL_UIO_UDP_MTU_TC001(void)
+{
+#if !defined(HITLS_BSL_UIO_UDP) || !defined(HITLS_BSL_UIO_MTU_QUERY)
+    SKIP_TEST();
+#else
+    BSL_UIO *uio = BSL_UIO_New(BSL_UIO_UdpMethod());
+    ASSERT_TRUE(uio != NULL);
+    uint32_t mtu = 1200;
+    uint32_t actual = 1;
+    ASSERT_EQ(BSL_UIO_Ctrl(uio, BSL_UIO_UDP_GET_MTU, sizeof(actual), &actual), BSL_SUCCESS);
+    ASSERT_EQ(actual, 0);
+    ASSERT_EQ(BSL_UIO_Ctrl(uio, BSL_UIO_UDP_SET_MTU, sizeof(mtu), &mtu), BSL_SUCCESS);
+
+    mtu = 0;
+    ASSERT_EQ(BSL_UIO_Ctrl(uio, BSL_UIO_UDP_SET_MTU, 0, &mtu), BSL_INVALID_ARG);
+    ASSERT_EQ(BSL_UIO_Ctrl(uio, BSL_UIO_UDP_SET_MTU, sizeof(mtu), NULL), BSL_NULL_INPUT);
+    ASSERT_EQ(BSL_UIO_Ctrl(uio, BSL_UIO_UDP_GET_MTU, 0, &actual), BSL_INVALID_ARG);
+    ASSERT_EQ(actual, 0);
+    ASSERT_EQ(BSL_UIO_Ctrl(uio, BSL_UIO_UDP_GET_MTU, sizeof(actual), NULL), BSL_NULL_INPUT);
+    ASSERT_EQ(BSL_UIO_Ctrl(uio, BSL_UIO_UDP_GET_MTU, sizeof(actual), &actual), BSL_SUCCESS);
+    ASSERT_EQ(actual, 1200);
+    ASSERT_EQ(BSL_UIO_Ctrl(uio, BSL_UIO_UDP_SET_MTU, sizeof(mtu), &mtu), BSL_SUCCESS);
+    ASSERT_EQ(BSL_UIO_Ctrl(uio, BSL_UIO_UDP_GET_MTU, sizeof(actual), &actual), BSL_SUCCESS);
+    ASSERT_EQ(actual, 0);
+EXIT:
+    BSL_UIO_Free(uio);
+#endif
+}
+/* END_CASE */
+
+/**
  * @test  SDV_BSL_UIO_UDP_READ_EMPTY_DATAGRAM_TC001
  * @title  UDP read zero-length datagram test
  * @precon  nan

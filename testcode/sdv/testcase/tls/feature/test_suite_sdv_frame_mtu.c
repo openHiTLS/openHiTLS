@@ -137,16 +137,12 @@ EXIT:
 }
 /* END_CASE */
 
-/** @
-* @test  UT_TLS_CM_SET_NO_QUERY_MTU_API_TC001
-* @title Test the HITLS_SetNoQueryMtu interfaces.
-* @precon nan
-* @brief HITLS_SetNoQueryMtu
-* 1. Input an empty TLS connection handle. Expected result 1.
-* 2. Transfer a non-empty TLS connection handle and set noQueryMtu to an invalid value. Expected result 2.
-* @expect 1. Returns HITLS_NULL_INPUT
-* 2. HITLS_SUCCES is returned.
-@ */
+/**
+ * @test UT_TLS_CM_SET_NO_QUERY_MTU_API_TC001
+ * @brief Configure MTU queries on a DTLS configuration and its connections.
+ * @precon DTLS over UDP is enabled.
+ * @expect Connections inherit the setting and can override it independently.
+ */
 /* BEGIN_CASE */
 void UT_TLS_CM_SET_NO_QUERY_MTU_API_TC001(void)
 {
@@ -156,22 +152,40 @@ void UT_TLS_CM_SET_NO_QUERY_MTU_API_TC001(void)
     FRAME_LinkObj *client = NULL;
     FRAME_LinkObj *server = NULL;
 
-    // Apply for and initialize the configuration file
+    bool noQueryMtu = true;
     config = HITLS_CFG_NewDTLS12Config();
+    ASSERT_TRUE(config != NULL);
+    ASSERT_EQ(HITLS_CFG_SetNoQueryMtu(NULL, true), HITLS_NULL_INPUT);
+    ASSERT_EQ(HITLS_CFG_GetNoQueryMtu(NULL, &noQueryMtu), HITLS_NULL_INPUT);
+    ASSERT_EQ(HITLS_CFG_GetNoQueryMtu(config, NULL), HITLS_NULL_INPUT);
+    ASSERT_EQ(HITLS_CFG_GetNoQueryMtu(config, &noQueryMtu), HITLS_SUCCESS);
+    ASSERT_EQ(noQueryMtu, false);
+    ASSERT_EQ(HITLS_CFG_SetNoQueryMtu(config, true), HITLS_SUCCESS);
+
     client = FRAME_CreateLink(config, BSL_UIO_UDP);
     ASSERT_TRUE(client != NULL);
     server = FRAME_CreateLink(config, BSL_UIO_UDP);
     ASSERT_TRUE(server != NULL);
 
-    HITLS_SetMtu(client->ssl, 16384);
-    HITLS_SetMtu(server->ssl, 16384);
+    ASSERT_EQ(HITLS_SetNoQueryMtu(NULL, false), HITLS_NULL_INPUT);
+    ASSERT_EQ(HITLS_GetNoQueryMtu(NULL, &noQueryMtu), HITLS_NULL_INPUT);
+    ASSERT_EQ(HITLS_GetNoQueryMtu(client->ssl, NULL), HITLS_NULL_INPUT);
+    ASSERT_EQ(HITLS_GetNoQueryMtu(client->ssl, &noQueryMtu), HITLS_SUCCESS);
+    ASSERT_EQ(noQueryMtu, true);
+    ASSERT_EQ(HITLS_SetNoQueryMtu(client->ssl, false), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_GetNoQueryMtu(client->ssl, &noQueryMtu), HITLS_SUCCESS);
+    ASSERT_EQ(noQueryMtu, false);
+    ASSERT_EQ(HITLS_CFG_GetNoQueryMtu(config, &noQueryMtu), HITLS_SUCCESS);
+    ASSERT_EQ(noQueryMtu, true);
+    ASSERT_EQ(HITLS_CFG_SetNoQueryMtu(config, false), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_GetNoQueryMtu(server->ssl, &noQueryMtu), HITLS_SUCCESS);
+    ASSERT_EQ(noQueryMtu, true);
 
-    bool noQueryMtu = false;
-    ASSERT_TRUE(HITLS_SetNoQueryMtu(NULL, noQueryMtu) == HITLS_NULL_INPUT);
-    ASSERT_TRUE(HITLS_SetNoQueryMtu(client->ssl, noQueryMtu) == HITLS_SUCCESS);
-    ASSERT_TRUE(HITLS_SetNoQueryMtu(server->ssl, noQueryMtu) == HITLS_SUCCESS);
-
+    ASSERT_EQ(HITLS_SetMtu(client->ssl, 16384), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_SetMtu(server->ssl, 16384), HITLS_SUCCESS);
+    server->ssl->needQueryMtu = true;
     ASSERT_EQ(FRAME_CreateConnection(client, server, false, HS_STATE_BUTT), HITLS_SUCCESS);
+    ASSERT_EQ(server->ssl->config.pmtu, 16384);
 EXIT:
     HITLS_CFG_FreeConfig(config);
     FRAME_FreeLink(client);

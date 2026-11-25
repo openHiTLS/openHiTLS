@@ -191,6 +191,26 @@ int32_t HITLS_CFG_GetDtlsCookieExchangeSupport(const HITLS_Config *config, bool 
     *isSupport = config->isSupportDtlsCookieExchange;
     return HITLS_SUCCESS;
 }
+
+int32_t HITLS_CFG_SetNoQueryMtu(HITLS_Config *config, bool noQueryMtu)
+{
+    if (config == NULL) {
+        BSL_ERR_PUSH_ERROR(HITLS_NULL_INPUT);
+        return HITLS_NULL_INPUT;
+    }
+    config->noQueryMtu = noQueryMtu;
+    return HITLS_SUCCESS;
+}
+
+int32_t HITLS_CFG_GetNoQueryMtu(const HITLS_Config *config, bool *noQueryMtu)
+{
+    if (config == NULL || noQueryMtu == NULL) {
+        BSL_ERR_PUSH_ERROR(HITLS_NULL_INPUT);
+        return HITLS_NULL_INPUT;
+    }
+    *noQueryMtu = config->noQueryMtu;
+    return HITLS_SUCCESS;
+}
 #endif /* HITLS_TLS_PROTO_DATAGRAM && HITLS_BSL_UIO_UDP */
 
 #ifdef HITLS_TLS_FEATURE_DTLS_CID

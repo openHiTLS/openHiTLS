@@ -35,6 +35,7 @@ typedef struct {
     int32_t fd; // Network socket
     uint32_t isConnected;
     int32_t sysErrno;
+    uint32_t mtu;
 } UdpParameters;
 
 static int32_t UdpNew(BSL_UIO *uio)
@@ -216,6 +217,26 @@ static int32_t UdpGetMtuOverhead(UdpParameters *parameters, int32_t size, uint8_
 }
 
 #ifdef HITLS_BSL_UIO_MTU_QUERY
+static int32_t UdpSetMtu(UdpParameters *parameters, int32_t size, const uint32_t *mtu)
+{
+    if (size != (int32_t)sizeof(uint32_t)) {
+        BSL_ERR_PUSH_ERROR(BSL_INVALID_ARG);
+        return BSL_INVALID_ARG;
+    }
+    parameters->mtu = *mtu;
+    return BSL_SUCCESS;
+}
+
+static int32_t UdpGetMtu(const UdpParameters *parameters, int32_t size, uint32_t *mtu)
+{
+    if (size != (int32_t)sizeof(uint32_t)) {
+        BSL_ERR_PUSH_ERROR(BSL_INVALID_ARG);
+        return BSL_INVALID_ARG;
+    }
+    *mtu = parameters->mtu;
+    return BSL_SUCCESS;
+}
+
 static int32_t UdpQueryMtu(UdpParameters *parameters, int32_t size, uint32_t *mtu)
 {
     if (size != (int32_t)sizeof(uint32_t)) {
@@ -320,6 +341,10 @@ int32_t UdpSocketCtrl(BSL_UIO *uio, int32_t cmd, int32_t larg, void *parg)
         case BSL_UIO_UDP_GET_MTU_OVERHEAD:
             return UdpGetMtuOverhead(ctx, larg, parg);
 #ifdef HITLS_BSL_UIO_MTU_QUERY
+        case BSL_UIO_UDP_SET_MTU:
+            return UdpSetMtu(ctx, larg, parg);
+        case BSL_UIO_UDP_GET_MTU:
+            return UdpGetMtu(ctx, larg, parg);
         case BSL_UIO_UDP_QUERY_MTU:
             return UdpQueryMtu(ctx, larg, parg);
         case BSL_UIO_UDP_MTU_EXCEEDED:

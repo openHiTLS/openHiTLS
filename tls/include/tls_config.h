@@ -302,6 +302,7 @@ typedef struct TlsConfig {
     HITLS_StaplingOneCertCb staplingCb;      /* server per-certificate stapling callback */
     void *staplingCbArg;                /* user data of staplingCb */
 #endif
+    bool noQueryMtu;                    /* Don't query the mtu from bio */
 } TLS_Config;
 
 #define LIBCTX_FROM_CONFIG(config) (((config) == NULL) ? NULL : (config)->libCtx)

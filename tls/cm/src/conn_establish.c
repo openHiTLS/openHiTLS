@@ -806,7 +806,16 @@ int32_t HITLS_SetNoQueryMtu(HITLS_Ctx *ctx, bool noQueryMtu)
         return HITLS_NULL_INPUT;
     }
 
-    ctx->noQueryMtu = noQueryMtu;
+    ctx->config.tlsConfig.noQueryMtu = noQueryMtu;
+    return HITLS_SUCCESS;
+}
+
+int32_t HITLS_GetNoQueryMtu(const HITLS_Ctx *ctx, bool *noQueryMtu)
+{
+    if (ctx == NULL || noQueryMtu == NULL) {
+        return HITLS_NULL_INPUT;
+    }
+    *noQueryMtu = ctx->config.tlsConfig.noQueryMtu;
     return HITLS_SUCCESS;
 }
 

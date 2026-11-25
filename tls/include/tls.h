@@ -459,7 +459,6 @@ struct TlsCtx {
     bool isDtlsListen;
     bool plainAlertForbid;                  /* tls1.3 forbid to receive plain alert message */
     bool allowAppOut;                       /* whether user used HITLS_read to start renegotiation */
-    bool noQueryMtu;                        /* Don't query the mtu from bio */
     bool needQueryMtu;                      /* whether need query mtu from bio */
     bool mtuModified;                       /* whether mtu has been modified */
     /* To reduce the calculation amount for determining timeout, use the end time instead of the start time. If the end

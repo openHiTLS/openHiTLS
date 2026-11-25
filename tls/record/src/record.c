@@ -840,7 +840,7 @@ int32_t REC_QueryMtu(TLS_Ctx *ctx)
         ctx->config.linkMtu = 0;
     }
 #ifdef HITLS_TLS_FEATURE_MTU_QUERY
-    if (ctx->needQueryMtu && !ctx->noQueryMtu) {
+    if (ctx->needQueryMtu && !ctx->config.tlsConfig.noQueryMtu) {
         uint32_t mtu = 0;
         int32_t ret = BSL_UIO_Ctrl(ctx->uio, BSL_UIO_UDP_QUERY_MTU, sizeof(uint32_t), &mtu);
         if (ret != BSL_SUCCESS) {

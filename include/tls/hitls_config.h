@@ -1334,6 +1334,24 @@ int32_t HITLS_CFG_SetDtlsPostHsTimeoutVal(HITLS_Config *config, uint32_t timeout
 
 /**
  * @ingroup hitls_config
+ * @brief   Configure automatic MTU queries for new DTLS connections.
+ * @param   config [IN] TLS configuration.
+ * @param   noQueryMtu [IN] True to disable automatic MTU queries. Defaults to false.
+ * @retval  HITLS_SUCCESS on success, HITLS_NULL_INPUT for a null configuration.
+ */
+int32_t HITLS_CFG_SetNoQueryMtu(HITLS_Config *config, bool noQueryMtu);
+
+/**
+ * @ingroup hitls_config
+ * @brief   Get the configured DTLS MTU query setting.
+ * @param   config [IN] TLS configuration.
+ * @param   noQueryMtu [OUT] True if automatic MTU queries are disabled.
+ * @retval  HITLS_SUCCESS on success, HITLS_NULL_INPUT for a null argument.
+ */
+int32_t HITLS_CFG_GetNoQueryMtu(const HITLS_Config *config, bool *noQueryMtu);
+
+/**
+ * @ingroup hitls_config
  * @brief   Set the Encrypt-Then-Mac mode.
  *
  * @param   config [IN] TLS link configuration

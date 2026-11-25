@@ -192,7 +192,7 @@ int32_t HS_TimeoutProcess(TLS_Ctx *ctx)
 
     ctx->timeoutValue = timeoutValue;
     ctx->timeoutNum++;
-    if (ctx->timeoutNum > NEED_REDUCE_MTU_TIMEOUT_NUM && !ctx->noQueryMtu) {
+    if (ctx->timeoutNum > NEED_REDUCE_MTU_TIMEOUT_NUM && !ctx->config.tlsConfig.noQueryMtu) {
         if (ctx->config.pmtu > DTLS_IP_MIN_MTU) {
             ctx->config.pmtu = DTLS_IP_MIN_MTU;
             ctx->mtuModified = true;

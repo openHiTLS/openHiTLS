@@ -216,17 +216,18 @@ static int32_t HsSetSessionInfo(TLS_Ctx *ctx)
     }
 #if defined(HITLS_TLS_PROTO_TLS_BASIC) || defined(HITLS_TLS_PROTO_DTLS12)
     /* The session cache does not store TLS1.3 sessions */
+    bool isStore =
+        ctx->isClient == true ? (mode & HITLS_SESS_CACHE_CLIENT) != 0 : (mode & HITLS_SESS_CACHE_SERVER) != 0;
     if ((mode & HITLS_SESS_DISABLE_INTERNAL_STORE) == 0) {
-        bool isStore =
-            ctx->isClient == true ? (mode & HITLS_SESS_CACHE_CLIENT) != 0 : (mode & HITLS_SESS_CACHE_SERVER) != 0;
         SESSMGR_InsertSession(sessMgr, ctx->session, isStore);
-        if (ctx->globalConfig != NULL && ctx->globalConfig->newSessionCb != NULL) {
-            HITLS_SESS_UpRef(ctx->session);
-            // It is convenient for users to take away and needs to be released by users
-            if (ctx->globalConfig->newSessionCb(ctx, ctx->session) == 0) {
-                /* If the user does not reference the session, the number of reference times decreases by 1 */
-                HITLS_SESS_Free(ctx->session);
-            }
+    }
+    /* newSessionCb should be called regardless of internal store mode */
+    if (isStore && ctx->globalConfig != NULL && ctx->globalConfig->newSessionCb != NULL) {
+        HITLS_SESS_UpRef(ctx->session);
+        // It is convenient for users to take away and needs to be released by users
+        if (ctx->globalConfig->newSessionCb(ctx, ctx->session) == 0) {
+            /* If the user does not reference the session, the number of reference times decreases by 1 */
+            HITLS_SESS_Free(ctx->session);
         }
     }
 #endif /* HITLS_TLS_PROTO_TLS_BASIC || HITLS_TLS_PROTO_DTLS12 */
