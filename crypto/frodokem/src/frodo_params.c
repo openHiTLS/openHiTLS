@@ -27,7 +27,7 @@ static const uint16_t g_cdfTable640[] = {4643,  13363, 20579, 25843, 29227, 3114
 static const uint16_t g_cdfTable976[] = {5638, 15915, 23689, 28571, 31116, 32217, 32613, 32731, 32760, 32766, 32767};
 static const uint16_t g_cdfTable1344[] = {9142, 23462, 30338, 32361, 32725, 32765, 32767};
 
-static FrodoKemParams g_allFrodoParams[FRODOKEM_PARA_NUM] = {
+static const FrodoKemParams g_allFrodoParams[FRODOKEM_PARA_NUM] = {
     /* [FRODOKEM_640_SHAKE] */
     {.algId = CRYPT_KEM_TYPE_FRODOKEM_640_SHAKE,
      .hashId = CRYPT_MD_SHAKE128,
@@ -270,7 +270,7 @@ static FrodoKemParams g_allFrodoParams[FRODOKEM_PARA_NUM] = {
      .prg = FRODO_PRG_AES},
 };
 
-FrodoKemParams *FrodoGetParamsById(int32_t algId)
+const FrodoKemParams *FrodoGetParamsById(int32_t algId)
 {
     if (algId >= CRYPT_KEM_TYPE_FRODOKEM_640_SHAKE && algId <= CRYPT_KEM_TYPE_EFRODOKEM_1344_AES) {
         return &g_allFrodoParams[algId - CRYPT_KEM_TYPE_FRODOKEM_640_SHAKE];

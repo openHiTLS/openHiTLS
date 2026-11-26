@@ -102,7 +102,7 @@ typedef struct McelieceParams {
 } McelieceParams;
 
 typedef struct Mceliece_Ctx {
-    McelieceParams *para;
+    const McelieceParams *para;
     CMPublicKey *publicKey;
     CMPrivateKey *privateKey;
     void *libCtx;

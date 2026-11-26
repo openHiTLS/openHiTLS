@@ -123,7 +123,13 @@ int32_t CRYPT_EAL_InitRsaPrv(const CRYPT_EAL_PkeyCtx *ealPriKey, CRYPT_EAL_PkeyP
 
 void CRYPT_EAL_DeinitRsaPrv(CRYPT_EAL_PkeyPrv *rsaPrv)
 {
-    BSL_SAL_ClearFree(rsaPrv->key.rsaPrv.d, rsaPrv->key.rsaPrv.dLen * 8); // 8 items
+    BSL_SAL_CleanseData(rsaPrv->key.rsaPrv.d, rsaPrv->key.rsaPrv.dLen);
+    BSL_SAL_CleanseData(rsaPrv->key.rsaPrv.p, rsaPrv->key.rsaPrv.pLen);
+    BSL_SAL_CleanseData(rsaPrv->key.rsaPrv.q, rsaPrv->key.rsaPrv.qLen);
+    BSL_SAL_CleanseData(rsaPrv->key.rsaPrv.dP, rsaPrv->key.rsaPrv.dPLen);
+    BSL_SAL_CleanseData(rsaPrv->key.rsaPrv.dQ, rsaPrv->key.rsaPrv.dQLen);
+    BSL_SAL_CleanseData(rsaPrv->key.rsaPrv.qInv, rsaPrv->key.rsaPrv.qInvLen);
+    BSL_SAL_FREE(rsaPrv->key.rsaPrv.d);
 }
 #endif // HITLS_CRYPTO_RSA
 

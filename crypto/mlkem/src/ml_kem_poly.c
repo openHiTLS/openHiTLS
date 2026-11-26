@@ -214,6 +214,7 @@ static void MLKEM_MatrixMulAdd(uint32_t k, int16_t **matrix, int16_t **polyVec, 
         PolyReduce(*currOutPoly, tmps);
         ++currOutPoly;
     }
+    BSL_SAL_CleanseData(tmps, sizeof(tmps));
 }
 
 // polyVecOut += (matrix^T * polyVec): add to polyVecOut but not override it
@@ -231,6 +232,7 @@ static void MLKEM_TransposeMatrixMulAdd(uint32_t k, int16_t **matrix, int16_t **
             ++currVecPoly;
         }
         PolyReduce(*currOutPoly, tmps);
+        BSL_SAL_CleanseData(tmps, sizeof(tmps));
         ++currOutPoly;
     }
 }
@@ -243,6 +245,7 @@ static void MLKEM_VectorInnerProductAdd(uint32_t k, int16_t **polyVec1, int16_t 
         CircMulAdd(tmps, polyVec1[i], polyVec2[i], factor);
     }
     PolyReduce(polyOut, tmps);
+    BSL_SAL_CleanseData(tmps, sizeof(tmps));
 }
 
 int32_t SampleEta1(const CRYPT_ML_KEM_Ctx *ctx, uint8_t *seed, int16_t *s[], int16_t *e[])
@@ -263,6 +266,8 @@ int32_t SampleEta1(const CRYPT_ML_KEM_Ctx *ctx, uint8_t *seed, int16_t *s[], int
         MLKEM_SamplePolyCBD(e[i], prfOut, ctx->info->eta1);
         MLKEM_ComputNTT(e[i], CONST_ZETA_POWER_1);
     }
+    BSL_SAL_CleanseData(q, sizeof(q));
+    BSL_SAL_CleanseData(prfOut, sizeof(prfOut));
     return CRYPT_SUCCESS;
 }
 
@@ -286,6 +291,8 @@ int32_t SampleEta2(const CRYPT_ML_KEM_Ctx *ctx, uint8_t *seed, int16_t *s[], int
         MLKEM_SamplePolyCBD(e[i], prfOut, ctx->info->eta2);
     }
     seed[MLKEM_SEED_LEN] = nonce;
+    BSL_SAL_CleanseData(q, sizeof(q));
+    BSL_SAL_CleanseData(prfOut, sizeof(prfOut));
     return CRYPT_SUCCESS;
 }
 
@@ -418,6 +425,7 @@ int32_t MLKEM_PKEEnc(uint32_t k, MLKEM_MatrixSt *mat, uint8_t du, uint8_t dv, ui
     }
     // Step 23
     ByteEncode(ct + MLKEM_ENCODE_BLOCKSIZE * du * k, c2, dv);
+    BSL_SAL_CleanseData(mulCache, sizeof(mulCache));
     return CRYPT_SUCCESS;
 }
 

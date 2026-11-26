@@ -107,6 +107,18 @@ AARCH64_PACIASP
     cmp x4, x5
     b.mi .Loop
 
+    // Clear working vectors before restoring the caller's d8-d15.
+    movi    v0.16b, #0
+    movi    v1.16b, #0
+    movi    v2.16b, #0
+    movi    v3.16b, #0
+    movi    v4.16b, #0
+    movi    v5.16b, #0
+    movi    v6.16b, #0
+    movi    v7.16b, #0
+    movi    v16.16b, #0
+    movi    v17.16b, #0
+
     ldp     d8,  d9,  [sp, #0]
     ldp     d10, d11, [sp, #16]
     ldp     d12, d13, [sp, #32]

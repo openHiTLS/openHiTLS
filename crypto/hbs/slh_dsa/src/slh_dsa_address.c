@@ -175,7 +175,7 @@ static uint32_t CAdrsGetAdrsLen(void)
  * Used by SlhDsaSetAlgId in slh_dsa_core.c via SlhDsaGetAdrsOps()
  * ------------------------------------------------------------------------- */
 
-static HbsAdrsOps g_adrsOps[2] = {
+static const HbsAdrsOps g_adrsOps[2] = {
     {
         .setLayerAddr = UCAdrsSetLayerAddr,
         .setTreeAddr = UCAdrsSetTreeAddr,

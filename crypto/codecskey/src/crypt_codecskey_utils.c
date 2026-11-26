@@ -217,6 +217,8 @@ typedef enum {
 static bool IsStrictOneAsymmetricKeyType(BslCid keyType)
 {
     return (keyType >= BSL_CID_ML_DSA_44 && keyType <= BSL_CID_ML_DSA_87) ||
+        (keyType >= BSL_CID_ML_KEM_512 && keyType <= BSL_CID_ML_KEM_1024) ||
+        (keyType >= BSL_CID_MLDSA44_RSA2048_PSS_SHA256 && keyType <= BSL_CID_MLDSA87_ECDSA_P521_SHA512) ||
         (keyType >= BSL_CID_SLH_DSA_SHA2_128S && keyType <= BSL_CID_SLH_DSA_SHAKE_256F) ||
         (keyType >= BSL_CID_HASH_SLH_DSA_SHA2_128S_WITH_SHA256 &&
             keyType <= BSL_CID_HASH_SLH_DSA_SHAKE_256F_WITH_SHAKE256);
@@ -360,6 +362,7 @@ static void CRYPT_SetDesNoKeyCheck(CRYPT_EAL_CipherCtx *ctx, int32_t alg)
 static int32_t CryptData(CRYPT_EAL_LibCtx *libctx, const char *attrName, BSL_Buffer *ivData, BSL_Buffer *enData,
     int32_t alg, bool isEnc, BSL_Buffer *key, uint8_t **output, uint32_t *dataLen)
 {
+    uint32_t rawLen = *dataLen;
     uint32_t buffLen = *dataLen;
     uint32_t blockSize;
     uint8_t *tmp = BSL_SAL_Malloc(*dataLen);
@@ -403,7 +406,7 @@ static int32_t CryptData(CRYPT_EAL_LibCtx *libctx, const char *attrName, BSL_Buf
     CRYPT_EAL_CipherFreeCtx(ctx);
     return ret;
 ERR:
-    BSL_SAL_Free(tmp);
+    BSL_SAL_ClearFree(tmp, rawLen);
     CRYPT_EAL_CipherFreeCtx(ctx);
     return ret;
 }

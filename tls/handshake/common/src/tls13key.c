@@ -282,6 +282,7 @@ int32_t TLS13DeriveHandshakeSecret(TLS_Ctx *ctx)
     uint32_t preMasterSecretLen = MAX_PRE_MASTER_SECRET_SIZE;
     int32_t ret = TLS13DeriveDheSecret(ctx, preMasterSecret, &preMasterSecretLen, hashLen);
     if (ret != HITLS_SUCCESS) {
+        BSL_SAL_CleanseData(preMasterSecret, MAX_PRE_MASTER_SECRET_SIZE);
         BSL_LOG_BINLOG_FIXLEN(BINLOG_ID16894, BSL_LOG_LEVEL_ERR, BSL_LOG_BINLOG_TYPE_RUN,
             "DeriveDheSecret fail", 0, 0, 0, 0);
         return ret;

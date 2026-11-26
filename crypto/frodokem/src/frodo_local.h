@@ -54,13 +54,13 @@ typedef struct FrodoKemParams {
 } FrodoKemParams;
 
 typedef struct Frodokem_Ctx {
-    FrodoKemParams *para;
+    const FrodoKemParams *para;
     uint8_t *publicKey;
     uint8_t *privateKey;
     void *libCtx;
 } CRYPT_FRODOKEM_Ctx;
 
-FrodoKemParams *FrodoGetParamsById(int32_t algId);
+const FrodoKemParams *FrodoGetParamsById(int32_t algId);
 
 int32_t FrodoExpandShakeDs(uint8_t *out, uint32_t outlen, uint8_t ds, const uint8_t *seed, uint32_t seedlen,
     const FrodoKemParams *params, void *libCtx);

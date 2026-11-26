@@ -19,6 +19,7 @@
 #include <string.h>
 
 #include "composite_local.h"
+#include "bsl_err_internal.h"
 #include "crypt_utils.h"
 #include "crypt_algid.h"
 #include "crypt_types.h"
@@ -342,7 +343,6 @@ static int32_t CRYPT_CompositeSetAlgInfo(CRYPT_CompositeCtx *ctx, void *val, uin
     return CRYPT_SUCCESS;
 ERR:
     CompositeFreeInnerCtx(ctx);
-    BSL_ERR_PUSH_ERROR(ret);
     return ret;
 }
 
@@ -555,7 +555,11 @@ static int32_t CompositeUpdatePubKeyLen(CRYPT_CompositeCtx *ctx)
         tradPubLen = tradPub.dataLen;
     } else {
         GOTO_ERR_IF(CRYPT_EAL_PkeyCtrl(ctx->tradCtx, CRYPT_CTRL_GET_PUBKEY_LEN, &tradPubLen, sizeof(tradPubLen)), ret);
-        GOTO_ERR_IF_TRUE(tradPubLen == 0, CRYPT_EAL_ALG_NOT_SUPPORT);
+        if (tradPubLen == 0) {
+            ret = CRYPT_EAL_ALG_NOT_SUPPORT;
+            BSL_ERR_PUSH_ERROR(ret);
+            goto ERR;
+        }
     }
     ctx->pubLen = pqcPubLen + tradPubLen;
     ret = CRYPT_SUCCESS;

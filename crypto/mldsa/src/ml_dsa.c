@@ -116,6 +116,8 @@ CRYPT_ML_DSA_Ctx *CRYPT_ML_DSA_DupCtx(CRYPT_ML_DSA_Ctx *ctx)
     newCtx->info = ctx->info;
     GOTO_ERR_IF_SRC_NOT_NULL(newCtx->pubKey, ctx->pubKey, BSL_SAL_Dump(ctx->pubKey, ctx->pubLen), CRYPT_MEM_ALLOC_FAIL);
     GOTO_ERR_IF_SRC_NOT_NULL(newCtx->prvKey, ctx->prvKey, BSL_SAL_Dump(ctx->prvKey, ctx->prvLen), CRYPT_MEM_ALLOC_FAIL);
+    newCtx->pubLen = ctx->pubLen;
+    newCtx->prvLen = ctx->prvLen;
     if (ctx->hasSeed) {
         memcpy(newCtx->seed, ctx->seed, MLDSA_SEED_BYTES_LEN);
         newCtx->hasSeed = true;
@@ -128,8 +130,6 @@ CRYPT_ML_DSA_Ctx *CRYPT_ML_DSA_DupCtx(CRYPT_ML_DSA_Ctx *ctx)
         }
         newCtx->ctxLen = ctx->ctxLen;
     }
-    newCtx->pubLen = ctx->pubLen;
-    newCtx->prvLen = ctx->prvLen;
     newCtx->isMuMsg = ctx->isMuMsg;
     newCtx->deterministicSignFlag = ctx->deterministicSignFlag;
     newCtx->needPreHash = ctx->needPreHash;

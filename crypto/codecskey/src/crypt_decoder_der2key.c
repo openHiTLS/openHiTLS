@@ -67,8 +67,9 @@
 
 #if defined(HITLS_CRYPTO_RSA) || defined(HITLS_CRYPTO_ECDSA) || defined(HITLS_CRYPTO_SM2) ||      \
     defined(HITLS_CRYPTO_ED25519) || defined(HITLS_CRYPTO_MLDSA) || defined(HITLS_CRYPTO_XMSS) || \
-    defined(HITLS_CRYPTO_XMSSMT) || defined(HITLS_CRYPTO_X25519) || defined(HITLS_CRYPTO_DSA) ||  \
-    defined(HITLS_CRYPTO_HSS_LMS) || defined(HITLS_CRYPTO_MLKEM)
+    defined(HITLS_CRYPTO_X25519) || defined(HITLS_CRYPTO_DSA) || defined(HITLS_CRYPTO_MLKEM) || \
+    defined(HITLS_CRYPTO_SLH_DSA) || defined(HITLS_CRYPTO_COMPOSITE) || defined(HITLS_CRYPTO_XMSSMT) || \
+    defined(HITLS_CRYPTO_HSS_LMS)
 typedef struct {
     CRYPT_EAL_ProvMgrCtx *provMgrCtx;
     EAL_PkeyUnitaryMethod method;

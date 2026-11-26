@@ -1113,6 +1113,7 @@ CRYPT_AARCH64_LOCAL_FUNC_START(MLKEMPolyCompress4)
 //   v5/v6/v7/v16/v17/v18 = intermediate packing masks (loaded from .rodata)
 // =============================================================================
 CRYPT_AARCH64_LOCAL_FUNC_START(MLKEMPolyCompress5)
+AARCH64_PACIASP
     stp     x29, x30, [sp, #-64]!
     mov     x29, sp
     stp     x19, x20, [sp, #16]    // Save callee-saved regs we use
@@ -1199,6 +1200,7 @@ CRYPT_AARCH64_LOCAL_FUNC_START(MLKEMPolyCompress5)
     b.ne    100b
     ldp     x19, x20, [sp, #16]
     ldp     x29, x30, [sp], #64
+AARCH64_AUTIASP
     ret
     CRYPT_AARCH64_LOCAL_FUNC_END(MLKEMPolyCompress5)
 
@@ -1458,6 +1460,7 @@ AARCH64_AUTIASP
 // Two outer iterations produce 2 × 16 = 32 output bytes.
 // ============================================================================
 CRYPT_AARCH64_FUNC_START(MLKEMPolyCompress1)
+AARCH64_PACIASP
     stp     x29, x30, [sp, #-288]!
     mov     x29, sp
 
@@ -1555,6 +1558,7 @@ CRYPT_AARCH64_FUNC_START(MLKEMPolyCompress1)
     b.ne    100b
 
     ldp     x29, x30, [sp], #288
+AARCH64_AUTIASP
     ret
     CRYPT_AARCH64_FUNC_END(MLKEMPolyCompress1)
 
