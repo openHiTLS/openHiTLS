@@ -27,7 +27,7 @@
 extern "C" {
 #endif /* __cpluscplus */
 
-static void SHA3_Keccak(uint8_t *state);
+static void SHA3_Keccak(uint64_t *state);
 static void Round(const uint64_t *a, uint64_t *e, uint32_t i);
 
 #define ROL64(a, offset) ((((uint64_t)(a)) << (offset)) ^ (((uint64_t)(a)) >> (64 - (offset))))
@@ -49,18 +49,16 @@ static const uint64_t g_roundConstant[24] = {
 };
 
 // Absorbing function of the sponge structure
-const uint8_t *SHA3_Absorb(uint8_t *state, const uint8_t *in, uint32_t inLen, uint32_t r)
+const uint8_t *SHA3_Absorb(uint64_t *state, const uint8_t *in, uint32_t inLen, uint32_t r)
 {
     const uint8_t *data = (const uint8_t *)in;
-    uint64_t *pSt = (uint64_t *)(uintptr_t)state;
     uint32_t dataLen = inLen;
     // Divide one block data into some uint64_t data (8 bytes) and perform XOR with the status variable.
     uint32_t blockInWord = r / 8;
 
     while (dataLen >= r) {
         for (uint32_t i = 0; i < blockInWord; i++) {
-            uint64_t oneLane = GET_UINT64_LE(data, i << 3);
-            pSt[i] ^= oneLane;
+            state[i] ^= Uint64FromLeBytes(data + (i << 3));
         }
 
         // Process one block data.
@@ -73,20 +71,19 @@ const uint8_t *SHA3_Absorb(uint8_t *state, const uint8_t *in, uint32_t inLen, ui
 }
 
 // Squeezing function of the sponge structure
-void SHA3_Squeeze(uint8_t *state, uint8_t *out, uint32_t outLen, uint32_t r, bool isNeedKeccak)
+void SHA3_Squeeze(uint64_t *state, uint8_t *out, uint32_t outLen, uint32_t r, bool isNeedKeccak)
 {
     uint32_t dataLen = outLen;
     uint32_t copyLen;
     // Divide one block data into some uint64_t data (8 bytes) and perform XOR with the status variable.
     uint32_t blockInWord = r / 8;
-    uint64_t *oneLane = (uint64_t *)(uintptr_t)state;
     uint8_t outTmp[168];  // 168 = (1600 - 128 * 2) / 8, blockSize of the shake128 algorithm is the maximum.
 
     while (dataLen > 0) {
         copyLen = (dataLen > r) ? r : dataLen;
 
         for (uint32_t i = 0; i < blockInWord; i++) {
-            PUT_UINT64_LE(oneLane[i], outTmp, i << 3); // left shift by 3 bits equals i * 8.
+            PUT_UINT64_LE(state[i], outTmp, i << 3); // left shift by 3 bits equals i * 8.
         }
         (void)memcpy_s(out + outLen - dataLen, dataLen, outTmp, copyLen);
         dataLen -= copyLen;
@@ -96,15 +93,15 @@ void SHA3_Squeeze(uint8_t *state, uint8_t *out, uint32_t outLen, uint32_t r, boo
     }
 }
 
-static void SHA3_Keccak(uint8_t *state)
+static void SHA3_Keccak(uint64_t *state)
 {
-    uint8_t stTmp[200] = {0};
+    uint64_t stTmp[25];
 
     // See https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.202.pdf
     // SHA3 depends on keccak-p[1600,24] for 24 rounds of cyclic calculation.
     for (uint32_t i = 0; i < 24; i += 2) {
-        Round((uint64_t *)(uintptr_t)state, (uint64_t *)(uintptr_t)stTmp, i);
-        Round((uint64_t *)(uintptr_t)stTmp, (uint64_t *)(uintptr_t)state, i + 1);
+        Round(state, stTmp, i);
+        Round(stTmp, state, i + 1);
     }
 }
 

@@ -117,16 +117,21 @@ static int32_t MODES_CFB128_BytesEncrypt(MODES_CipherCFBCtx *ctx, const uint8_t 
             BSL_ERR_PUSH_ERROR(ret);
             return ret;
         }
-#ifdef FORCE_ADDR_ALIGN
-        for (uint32_t i = 0; i < blockSize; i++) {
+#if defined(__GNUC__) || defined(__clang__)
+        uint32_t i = 0;
+        for (; i + sizeof(uint64_t) <= blockSize; i += sizeof(uint64_t)) {
+            ((CRYPT_Uint64Unaligned *)(iv + i))->value ^= ((const CRYPT_Uint64Unaligned *)(inp + i))->value;
+            ((CRYPT_Uint64Unaligned *)(outp + i))->value = ((const CRYPT_Uint64Unaligned *)(iv + i))->value;
+        }
+        for (; i < blockSize; i++) {
             iv[i] ^= inp[i];
             outp[i] = iv[i];
         }
 #else
-        *((uint64_t *)((uintptr_t)iv)) ^= *((const uint64_t *)((uintptr_t)inp));
-        *((uint64_t *)((uintptr_t)iv + sizeof(uint64_t))) ^= *((const uint64_t *)((uintptr_t)inp + sizeof(uint64_t)));
-        *((uint64_t *)((uintptr_t)outp)) = *((uint64_t *)((uintptr_t)iv));
-        *((uint64_t *)((uintptr_t)outp + sizeof(uint64_t))) = *((uint64_t *)((uintptr_t)iv + sizeof(uint64_t)));
+        for (uint32_t i = 0; i < blockSize; i++) {
+            iv[i] ^= inp[i];
+            outp[i] = iv[i];
+        }
 #endif
         UPDATE_VALUES(left, inp, outp, blockSize);
     }
@@ -232,19 +237,24 @@ static int32_t MODES_CFB128_BytesDecrypt(MODES_CipherCFBCtx *ctx, const uint8_t 
             BSL_ERR_PUSH_ERROR(ret);
             return ret;
         }
-#ifdef FORCE_ADDR_ALIGN
-        for (uint32_t i = 0; i < blockSize; i++) {
+#if defined(__GNUC__) || defined(__clang__)
+        uint32_t i = 0;
+        for (; i + sizeof(uint64_t) <= blockSize; i += sizeof(uint64_t)) {
+            uint64_t t = ((const CRYPT_Uint64Unaligned *)(inp + i))->value;
+            ((CRYPT_Uint64Unaligned *)(outp + i))->value = ((const CRYPT_Uint64Unaligned *)(iv + i))->value ^ t;
+            ((CRYPT_Uint64Unaligned *)(iv + i))->value = t;
+        }
+        for (; i < blockSize; i++) {
             uint8_t c = inp[i];
             outp[i] = iv[i] ^ c;
             iv[i] = c;
         }
 #else
-        uint64_t t0 = *((const uint64_t *)((uintptr_t)inp));
-        uint64_t t1 = *((const uint64_t *)((uintptr_t)inp + sizeof(uint64_t)));
-        *((uint64_t *)((uintptr_t)outp)) = *((uint64_t *)((uintptr_t)iv)) ^ t0;
-        *((uint64_t *)((uintptr_t)outp + sizeof(uint64_t))) = *((uint64_t *)((uintptr_t)iv + sizeof(uint64_t))) ^ t1;
-        *((uint64_t *)((uintptr_t)iv)) = t0;
-        *((uint64_t *)((uintptr_t)iv + sizeof(uint64_t))) = t1;
+        for (uint32_t i = 0; i < blockSize; i++) {
+            uint8_t c = inp[i];
+            outp[i] = iv[i] ^ c;
+            iv[i] = c;
+        }
 #endif
         UPDATE_VALUES(left, inp, outp, blockSize);
     }

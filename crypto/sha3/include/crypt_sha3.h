@@ -59,7 +59,7 @@ extern "C" {
 #define CRYPT_SHAKE256_DIGESTSIZE  0
 
 typedef struct {
-    uint8_t state[200];     // State array, 200bytes is 1600bits
+    uint64_t state[25];     // State array, 200bytes is 1600bits
     uint32_t num;           // Data length in the remaining buffer.
     uint32_t blockSize;     // For example, BlockSize(sha3-224) = ((1600 - 224 * 2) / 8) bytes
     uint32_t mdSize;     // sha3-224 corresponds to 28 bytes, sha3-256: 32 bytes, sha3-384: 48 bytes, sha3-512: 64 bytes

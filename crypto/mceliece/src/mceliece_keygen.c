@@ -131,10 +131,8 @@ static inline void XorRowSpanMaskedU64(uint8_t *dst, const uint8_t *src, int32_t
     const uint64_t mask64 = 0u - (uint64_t)(mask & 1u);
     int32_t c = startByte;
     for (; c + 8 <= width; c += 8) {
-#ifndef FORCE_ADDR_ALIGN
-        uint64_t d = *((uint64_t *)(dst + c));
-        uint64_t s = *((const uint64_t *)(src + c));
-        ((uint64_t *)(dst + c))[0] = d ^ (s & mask64);
+#if defined(__GNUC__) || defined(__clang__)
+        ((CRYPT_Uint64Unaligned *)(dst + c))->value ^= ((const CRYPT_Uint64Unaligned *)(src + c))->value & mask64;
 #else
         uint64_t d = GET_UINT64_LE(dst + c, 0);
         uint64_t s = GET_UINT64_LE(src + c, 0);
