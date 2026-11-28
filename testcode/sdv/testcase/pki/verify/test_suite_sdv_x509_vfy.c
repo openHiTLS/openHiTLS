@@ -55,6 +55,11 @@ STUB_DEFINE_RET4(int32_t, HITLS_X509_CrlCtrl, HITLS_X509_Crl *, int32_t, void *,
 STUB_DEFINE_RET3(int32_t, BSL_LIST_AddElement, BslList *, void *, BslListPosition);
 STUB_DEFINE_VOID1(HITLS_X509_CertFree, HITLS_X509_Cert *);
 STUB_DEFINE_RET0(BslUnixTime, BSL_SAL_CurrentSysTimeGet);
+STUB_DEFINE_RET3(BslList *, BSL_LIST_Copy, BslList *, BSL_LIST_PFUNC_DUP, BSL_LIST_PFUNC_FREE);
+#ifndef HITLS_PKI_X509_VFY_CRL_LITE
+STUB_DEFINE_RET2(int32_t, HITLS_X509_ParseIdp, HITLS_X509_ExtEntry *, HITLS_X509_ExtIdp *);
+STUB_DEFINE_RET2(int32_t, HITLS_X509_ParseCdp, HITLS_X509_ExtEntry *, HITLS_X509_ExtCdp *);
+#endif
 
 static int32_t HITLS_AddCrlToStoreTest(char *path, HITLS_X509_StoreCtx *store, HITLS_X509_Crl **crl);
 static uint32_t g_storeCtxDupIdentityAddFailCount = 0;
@@ -441,6 +446,290 @@ void SDV_X509_STORE_VFY_CRL_EXTENDED_FUNC_TC001(int expResult, char *certPath, c
         ASSERT_TRUE(TestIsErrStackEmpty());
     }
 EXIT:
+    HITLS_X509_FreeStoreCtxMock(storeCtx);
+    BSL_LIST_FREE(chain, (BSL_LIST_PFUNC_FREE)HITLS_X509_CertFree);
+#endif
+}
+/* END_CASE */
+
+#ifndef HITLS_PKI_X509_VFY_CRL_LITE
+static uint32_t g_cdpParseCalls;
+
+static int32_t CdpCountParseCalls(HITLS_X509_ExtEntry *entry, HITLS_X509_ExtCdp *cdp)
+{
+    g_cdpParseCalls++;
+    return get_real_HITLS_X509_ParseCdp()(entry, cdp);
+}
+
+static BslList *g_cdpIssuer;
+static int32_t g_cdpCopies;
+static int32_t g_cdpFailCopy;
+static uint32_t g_cdpIdpCalls;
+#ifdef HITLS_PKI_X509_VFY_CB
+static uint32_t g_cdpScopeCallbackCalls;
+
+static int32_t CdpScopeCallback(int32_t err, HITLS_X509_StoreCtx *ctx)
+{
+    (void)ctx;
+    if (err == HITLS_X509_ERR_VFY_DIFFERENT_CRL_SCOPE) {
+        g_cdpScopeCallbackCalls++;
+    }
+    return err;
+}
+
+static int32_t g_cdpCallbackMode;
+static uint32_t g_cdpCallbackCalls;
+
+static int32_t CdpLimitCallback(int32_t err, HITLS_X509_StoreCtx *ctx)
+{
+    (void)ctx;
+    if (err == HITLS_X509_ERR_CRLDP_RELATIVE_NAMES_EXCEEDED || err == BSL_MALLOC_FAIL) {
+        g_cdpCallbackCalls++;
+        return g_cdpCallbackMode == 2 ? HITLS_PKI_SUCCESS : err;
+    }
+    return err;
+}
+#endif
+
+static BslList *CdpIssuerCopy(BslList *src, BSL_LIST_PFUNC_DUP dup, BSL_LIST_PFUNC_FREE freeFunc)
+{
+    if (src == g_cdpIssuer && ++g_cdpCopies == g_cdpFailCopy) {
+        return NULL;
+    }
+    return get_real_BSL_LIST_Copy()(src, dup, freeFunc);
+}
+
+static int32_t CdpCountIdpCalls(HITLS_X509_ExtEntry *entry, HITLS_X509_ExtIdp *idp)
+{
+    g_cdpIdpCalls++;
+    return get_real_HITLS_X509_ParseIdp()(entry, idp);
+}
+
+static int32_t CdpIdpReasons(HITLS_X509_ExtEntry *entry, HITLS_X509_ExtIdp *idp)
+{
+    int32_t ret = get_real_HITLS_X509_ParseIdp()(entry, idp);
+    if (ret == HITLS_PKI_SUCCESS) {
+        idp->hasReasons = true;
+        idp->onlySomeReasons = (g_cdpIdpCalls++ % 2 == 0) ? HITLS_X509_REASON_FLAG_KEY_COMPROMISE :
+            (HITLS_X509_REASON_FLAG_ALL & ~HITLS_X509_REASON_FLAG_KEY_COMPROMISE);
+    }
+    return ret;
+}
+#endif
+
+/* @
+ * @test SDV_X509_STORE_VFY_CDP_NAMES_TC001
+ * @brief Check relative distribution point limits, callback handling and name reuse.
+ * @precon Full CRL verification and existing relative-name fixtures are available.
+ * @expect Boundary names match across CRLs and reason rounds; errors are preserved.
+ @ */
+/* BEGIN_CASE */
+void SDV_X509_STORE_VFY_CDP_NAMES_TC001(int names, int skippedNames, int callbackMode, int failCopy, int expected)
+{
+#ifdef HITLS_PKI_X509_VFY_CRL_LITE
+    (void)names;
+    (void)skippedNames;
+    (void)callbackMode;
+    (void)failCopy;
+    (void)expected;
+    SKIP_TEST();
+#else
+#ifndef HITLS_PKI_X509_VFY_CB
+    if (callbackMode != 0) {
+        SKIP_TEST();
+    }
+#endif
+    TestMemInit();
+    HITLS_X509_StoreCtx *storeCtx = NULL;
+    BslList *chain = NULL;
+    HITLS_X509_ExtEntry *cdpEntry = NULL;
+    BSL_ASN1_Buffer original = {0};
+    uint8_t *encoded = NULL;
+    bool extraRef = false;
+    HITLS_X509_Crl *crl = NULL;
+    storeCtx = HITLS_X509_NewStoreCtxMock();
+    ASSERT_NE(storeCtx, NULL);
+    storeCtx->verifyParam.flags = HITLS_X509_VFY_FLAG_CRL_DEV;
+    ASSERT_EQ(HITLS_AddBundlePemToChain(&chain, BUNDLE_TYPE_CERT,
+        "../testdata/cert/test_for_crl/crl_verify/cases/case21/certs.pem"), HITLS_PKI_SUCCESS);
+    ASSERT_EQ(HITLS_LoadBundlePemToStoreCrl(storeCtx,
+        "../testdata/cert/test_for_crl/crl_verify/cases/case21/crls.pem"), HITLS_PKI_SUCCESS);
+    HITLS_X509_Cert *cert = BSL_LIST_GetData(BSL_LIST_FirstNode(chain));
+    for (BslListNode *node = BSL_LIST_FirstNode(cert->tbs.ext.extList); node != NULL;
+        node = BSL_LIST_GetNextNode(cert->tbs.ext.extList, node)) {
+        HITLS_X509_ExtEntry *entry = node->data;
+        if (entry->cid == BSL_CID_CE_CRLDISTRIBUTIONPOINTS) {
+            cdpEntry = entry;
+            break;
+        }
+    }
+    ASSERT_NE(cdpEntry, NULL);
+    original = cdpEntry->extnValue;
+    ASSERT_TRUE(original.len > 2 && original.buff[0] == 0x30 && original.buff[1] < 0x80);
+    ASSERT_EQ(original.buff[1], original.len - 2);
+    /* Include a fullname slot before the relative names to check parallel indexing. */
+    const uint8_t fullDp[] = {0x30, 0x07, 0xa0, 0x05, 0xa0, 0x03, 0x86, 0x01, 'x'};
+    /* cRLIssuer containing directoryName CN=x. */
+    const uint8_t crlIssuer[] = {
+        0xa2, 0x10, 0xa4, 0x0e, 0x30, 0x0c, 0x31, 0x0a, 0x30, 0x08,
+        0x06, 0x03, 0x55, 0x04, 0x03, 0x0c, 0x01, 'x'
+    };
+    uint32_t pointLen = original.len - 2;
+    ASSERT_TRUE(pointLen >= 2 && original.buff[2] == 0x30 && original.buff[3] == pointLen - 2);
+    ASSERT_TRUE(pointLen - 2 + sizeof(crlIssuer) < 0x80);
+    uint32_t skippedPointLen = pointLen + sizeof(crlIssuer);
+    uint32_t payloadLen = sizeof(fullDp) + pointLen * names + skippedPointLen * skippedNames;
+    ASSERT_TRUE(payloadLen > 255 && payloadLen < 65536);
+    encoded = BSL_SAL_Malloc(payloadLen + 4);
+    ASSERT_NE(encoded, NULL);
+    encoded[0] = 0x30;
+    encoded[1] = 0x82;
+    encoded[2] = (uint8_t)(payloadLen >> 8);
+    encoded[3] = (uint8_t)payloadLen;
+    memcpy(encoded + 4, fullDp, sizeof(fullDp));
+    uint32_t offset = 4 + sizeof(fullDp);
+    for (int i = 0; i < skippedNames; i++) {
+        memcpy(encoded + offset, original.buff + 2, pointLen);
+        encoded[offset + 1] = (uint8_t)(skippedPointLen - 2);
+        memcpy(encoded + offset + pointLen, crlIssuer, sizeof(crlIssuer));
+        offset += skippedPointLen;
+    }
+    for (int i = 0; i < names; i++) {
+        memcpy(encoded + offset, original.buff + 2, pointLen);
+        offset += pointLen;
+    }
+    cdpEntry->extnValue.buff = encoded;
+    cdpEntry->extnValue.len = payloadLen + 4;
+    crl = BSL_LIST_GetData(BSL_LIST_FirstNode(storeCtx->store->crls));
+    int ref = 0;
+    ASSERT_EQ(HITLS_X509_CrlCtrl(crl, HITLS_X509_REF_UP, &ref, sizeof(ref)), HITLS_PKI_SUCCESS);
+    extraRef = true;
+    ASSERT_EQ(BSL_LIST_AddElement(storeCtx->store->crls, crl, BSL_LIST_POS_END), HITLS_PKI_SUCCESS);
+    extraRef = false;
+    g_cdpIssuer = cert->tbs.issuerName;
+    g_cdpCopies = 0;
+    g_cdpIdpCalls = 0;
+    g_cdpFailCopy = failCopy;
+#ifdef HITLS_PKI_X509_VFY_CB
+    g_cdpCallbackMode = callbackMode;
+    g_cdpCallbackCalls = 0;
+    if (callbackMode != 0) {
+        storeCtx->verifyCb = CdpLimitCallback;
+    }
+#endif
+    int64_t timeval = 1781481600;
+    STUB_REPLACE(BSL_LIST_Copy, CdpIssuerCopy);
+    STUB_REPLACE(HITLS_X509_ParseIdp, CdpIdpReasons);
+    ASSERT_EQ(HITLS_X509_VerifyCrl(storeCtx, chain, &timeval), expected);
+    ASSERT_EQ(g_cdpCopies, names > 16 ? 0 : (failCopy > 0 ? failCopy : names));
+    if (expected == HITLS_PKI_SUCCESS) {
+        ASSERT_TRUE(TestIsErrStackEmpty());
+    }
+    if (names > 16 && expected != HITLS_PKI_SUCCESS) {
+        ASSERT_EQ(BSL_ERR_GetLastError(), HITLS_X509_ERR_CRLDP_RELATIVE_NAMES_EXCEEDED);
+        ASSERT_EQ(BSL_ERR_GetLastError(), HITLS_PKI_SUCCESS);
+    }
+    if (names <= 16 && failCopy == 0) {
+        ASSERT_EQ(g_cdpIdpCalls, 4);
+        ASSERT_TRUE(TestIsErrStackEmpty());
+    }
+    if (failCopy > 0) {
+        ASSERT_EQ(g_cdpIdpCalls, 1);
+        if (expected != HITLS_PKI_SUCCESS) {
+            ASSERT_EQ(BSL_ERR_GetLastError(), BSL_MALLOC_FAIL);
+            ASSERT_EQ(BSL_ERR_GetLastError(), HITLS_PKI_SUCCESS);
+        }
+    }
+#ifdef HITLS_PKI_X509_VFY_CB
+    ASSERT_EQ(g_cdpCallbackCalls, callbackMode == 0 ? 0 : 1);
+#endif
+EXIT:
+    STUB_RESTORE(BSL_LIST_Copy);
+    STUB_RESTORE(HITLS_X509_ParseIdp);
+    if (cdpEntry != NULL && original.buff != NULL) {
+        cdpEntry->extnValue = original;
+    }
+    if (extraRef) {
+        HITLS_X509_CrlFree(crl);
+    }
+    BSL_SAL_Free(encoded);
+    HITLS_X509_FreeStoreCtxMock(storeCtx);
+    BSL_LIST_FREE(chain, (BSL_LIST_PFUNC_FREE)HITLS_X509_CertFree);
+#endif
+}
+/* END_CASE */
+
+/* @
+ * @test SDV_X509_STORE_VFY_CDP_PARSE_ERROR_TC001
+ * @brief Parse malformed CDP once and preserve scope error handling.
+ * @precon Full CRL verification and a certificate with a CDP extension are available.
+ * @expect CDP is parsed once; the format error follows the scope error path.
+ @ */
+/* BEGIN_CASE */
+void SDV_X509_STORE_VFY_CDP_PARSE_ERROR_TC001(void)
+{
+#ifdef HITLS_PKI_X509_VFY_CRL_LITE
+    SKIP_TEST();
+#else
+    TestMemInit();
+    HITLS_X509_StoreCtx *storeCtx = NULL;
+    BslList *chain = NULL;
+    HITLS_X509_Crl *crl = NULL;
+    bool extraRef = false;
+    HITLS_X509_ExtEntry *cdpEntry = NULL;
+    uint8_t originalTag = 0;
+    storeCtx = HITLS_X509_NewStoreCtxMock();
+    ASSERT_NE(storeCtx, NULL);
+    storeCtx->verifyParam.flags = HITLS_X509_VFY_FLAG_CRL_DEV;
+    ASSERT_EQ(HITLS_AddBundlePemToChain(&chain, BUNDLE_TYPE_CERT,
+        "../testdata/cert/test_for_crl/crl_verify/cases/case21/certs.pem"), HITLS_PKI_SUCCESS);
+    ASSERT_EQ(HITLS_LoadBundlePemToStoreCrl(storeCtx,
+        "../testdata/cert/test_for_crl/crl_verify/cases/case21/crls.pem"), HITLS_PKI_SUCCESS);
+    HITLS_X509_Cert *cert = BSL_LIST_GetData(BSL_LIST_FirstNode(chain));
+    for (BslListNode *node = BSL_LIST_FirstNode(cert->tbs.ext.extList); node != NULL;
+        node = BSL_LIST_GetNextNode(cert->tbs.ext.extList, node)) {
+        HITLS_X509_ExtEntry *entry = node->data;
+        if (entry->cid == BSL_CID_CE_CRLDISTRIBUTIONPOINTS) {
+            cdpEntry = entry;
+            break;
+        }
+    }
+    ASSERT_NE(cdpEntry, NULL);
+    ASSERT_TRUE(cdpEntry->extnValue.len > 0);
+    originalTag = cdpEntry->extnValue.buff[0];
+    cdpEntry->extnValue.buff[0] = 0x31;
+    crl = BSL_LIST_GetData(BSL_LIST_FirstNode(storeCtx->store->crls));
+    int ref = 0;
+    ASSERT_EQ(HITLS_X509_CrlCtrl(crl, HITLS_X509_REF_UP, &ref, sizeof(ref)), HITLS_PKI_SUCCESS);
+    extraRef = true;
+    ASSERT_EQ(BSL_LIST_AddElement(storeCtx->store->crls, crl, BSL_LIST_POS_END), HITLS_PKI_SUCCESS);
+    extraRef = false;
+    g_cdpParseCalls = 0;
+    g_cdpIdpCalls = 0;
+#ifdef HITLS_PKI_X509_VFY_CB
+    g_cdpScopeCallbackCalls = 0;
+    storeCtx->verifyCb = CdpScopeCallback;
+#endif
+    STUB_REPLACE(HITLS_X509_ParseCdp, CdpCountParseCalls);
+    STUB_REPLACE(HITLS_X509_ParseIdp, CdpCountIdpCalls);
+    int64_t timeval = 1781481600;
+    int32_t expected = HITLS_X509_ERR_VFY_DIFFERENT_CRL_SCOPE;
+    ASSERT_EQ(HITLS_X509_VerifyCrl(storeCtx, chain, &timeval), expected);
+    ASSERT_EQ(g_cdpParseCalls, 1);
+    ASSERT_EQ(g_cdpIdpCalls, 2);
+    ASSERT_EQ(BSL_ERR_PeekLastError(), expected);
+#ifdef HITLS_PKI_X509_VFY_CB
+    ASSERT_EQ(g_cdpScopeCallbackCalls, 1);
+#endif
+EXIT:
+    STUB_RESTORE(HITLS_X509_ParseIdp);
+    STUB_RESTORE(HITLS_X509_ParseCdp);
+    if (cdpEntry != NULL && originalTag != 0) {
+        cdpEntry->extnValue.buff[0] = originalTag;
+    }
+    if (extraRef) {
+        HITLS_X509_CrlFree(crl);
+    }
     HITLS_X509_FreeStoreCtxMock(storeCtx);
     BSL_LIST_FREE(chain, (BSL_LIST_PFUNC_FREE)HITLS_X509_CertFree);
 #endif

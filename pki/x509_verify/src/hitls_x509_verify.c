@@ -46,6 +46,18 @@
 typedef int32_t (*HITLS_X509_TrvListCallBack)(void *ctx, void *node, int32_t depth);
 
 #ifndef HITLS_PKI_X509_VFY_CRL_LITE
+#define MAX_DP_NAMES 16
+
+/* Reused across candidate CRLs and reason rounds for one certificate verification. */
+typedef struct {
+    bool initialized; /* CDP lookup has been attempted, including absent or malformed extensions. */
+    int32_t parseResult; /* Cached CDP lookup result, including EXT_NOT_FOUND and decode errors. */
+    HITLS_X509_ExtCdp cdp; /* Parsed CDP owned by this context; cleared when verification ends. */
+    /* Owned expanded names indexed in parallel with cdp.points; skipped points have NULL entries. */
+    BslList **fullNames;
+    int32_t fullNameBuildError; /* Full-name construction error to report through the verification callback. */
+} X509_CdpMatchCtx;
+
 typedef struct {
     HITLS_X509_Crl *baseCrl;
     HITLS_X509_Crl *deltaCrl;
@@ -1518,13 +1530,73 @@ static bool X509_CheckGeneralNameMatch(const HITLS_X509_GeneralName *name1, cons
     return memcmp(name1->value.data, name2->value.data, name1->value.dataLen) == 0;
 }
 
-static bool X509_CheckRelativeNameInGeneralNames(BslList *relativeName, BslList *issuerName, BslList *generalNames)
+static void X509_ClearCdpMatchCtx(X509_CdpMatchCtx *ctx)
 {
-    if (relativeName == NULL || generalNames == NULL) {
-        return false;
+    if (ctx->fullNames != NULL) {
+        for (int32_t i = 0; i < BSL_LIST_COUNT(ctx->cdp.points); i++) {
+            BSL_LIST_FREE(ctx->fullNames[i], NULL);
+        }
+        BSL_SAL_FREE(ctx->fullNames);
     }
-    BslList *completeName = X509_AppendIssuerToRelativeName(relativeName, issuerName);
-    if (completeName == NULL) {
+    HITLS_X509_ClearCdp(&ctx->cdp);
+}
+
+/*
+ * Shared filter for cache construction triggers, relative-name counting and expansion.
+ * cRLIssuer must be absent because this verification path does not support explicitly specified CRL issuers.
+ * A distribution point name must exist and contain a non-NULL relative-name list to append to the certificate issuer.
+ */
+static bool X509_IsExpandableCdp(const HITLS_X509_CrlDistPoint *dp)
+{
+    return dp->crlIssuer == NULL && dp->distPointName != NULL &&
+        dp->distPointName->type == HITLS_X509_DP_RELATIVENAME && dp->distPointName->name != NULL;
+}
+
+static int32_t X509_CheckCdpRelativeNameLimit(BslList *points)
+{
+    uint32_t relativeNames = 0;
+    for (BslListNode *node = BSL_LIST_FirstNode(points); node != NULL; node = BSL_LIST_GetNextNode(points, node)) {
+        if (!X509_IsExpandableCdp(node->data)) {
+            continue;
+        }
+        if (++relativeNames > MAX_DP_NAMES) {
+            BSL_ERR_PUSH_ERROR(HITLS_X509_ERR_CRLDP_RELATIVE_NAMES_EXCEEDED);
+            return HITLS_X509_ERR_CRLDP_RELATIVE_NAMES_EXCEEDED;
+        }
+    }
+    return HITLS_PKI_SUCCESS;
+}
+
+static int32_t X509_BuildCdpFullNames(X509_CdpMatchCtx *ctx, BslList *issuerName)
+{
+    int32_t ret = X509_CheckCdpRelativeNameLimit(ctx->cdp.points);
+    if (ret != HITLS_PKI_SUCCESS) {
+        return ret;
+    }
+
+    ctx->fullNames = BSL_SAL_Calloc(BSL_LIST_COUNT(ctx->cdp.points), sizeof(BslList *));
+    if (ctx->fullNames == NULL) {
+        BSL_ERR_PUSH_ERROR(BSL_MALLOC_FAIL);
+        return BSL_MALLOC_FAIL;
+    }
+    int32_t dpIndex = 0;
+    for (BslListNode *node = BSL_LIST_FirstNode(ctx->cdp.points); node != NULL;
+        node = BSL_LIST_GetNextNode(ctx->cdp.points, node), dpIndex++) {
+        HITLS_X509_CrlDistPoint *dp = node->data;
+        if (!X509_IsExpandableCdp(dp)) {
+            continue;
+        }
+        ctx->fullNames[dpIndex] = X509_AppendIssuerToRelativeName(dp->distPointName->name, issuerName);
+        if (ctx->fullNames[dpIndex] == NULL) {
+            return BSL_MALLOC_FAIL;
+        }
+    }
+    return HITLS_PKI_SUCCESS;
+}
+
+static bool X509_CheckFullNameInGeneralNames(BslList *completeName, BslList *generalNames)
+{
+    if (completeName == NULL || generalNames == NULL) {
         return false;
     }
     for (BslListNode *node = BSL_LIST_FirstNode(generalNames); node != NULL;
@@ -1535,12 +1607,24 @@ static bool X509_CheckRelativeNameInGeneralNames(BslList *relativeName, BslList 
         }
         bool retVal = (HITLS_X509_CmpNameNode(completeName, (BslList *)(uintptr_t)name->value.data) == 0);
         if (retVal) {
-            BSL_LIST_FREE(completeName, NULL);
             return true;
         }
     }
-    BSL_LIST_FREE(completeName, NULL);
     return false;
+}
+
+static bool X509_CheckRelativeNameInGeneralNames(BslList *relativeName, BslList *issuerName, BslList *generalNames)
+{
+    if (relativeName == NULL || generalNames == NULL) {
+        return false;
+    }
+    BslList *completeName = X509_AppendIssuerToRelativeName(relativeName, issuerName);
+    if (completeName == NULL) {
+        return false;
+    }
+    bool matched = X509_CheckFullNameInGeneralNames(completeName, generalNames);
+    BSL_LIST_FREE(completeName, NULL);
+    return matched;
 }
 
 static bool X509_CheckGeneralNamesMatch(BslList *nameList1, BslList *nameList2)
@@ -1568,7 +1652,7 @@ static bool X509_CheckGeneralNamesMatch(BslList *nameList1, BslList *nameList2)
     3. relative name vs full name: match if relative name appended with issuer name is the same as one of the full names
     4. full name vs full name: match if they have at least one same general name
 */
-static bool X509_CheckDpNameMatch(HITLS_X509_DistPointName *dp1, BslList *issuerName1, HITLS_X509_DistPointName *dp2,
+static bool X509_CheckDpNameMatch(HITLS_X509_DistPointName *dp1, BslList *fullName1, HITLS_X509_DistPointName *dp2,
     BslList *issuerName2)
 {
     if (dp1 == NULL || dp2 == NULL) {
@@ -1583,7 +1667,7 @@ static bool X509_CheckDpNameMatch(HITLS_X509_DistPointName *dp1, BslList *issuer
             return HITLS_X509_CmpNameNode(dp1->name, dp2->name) == 0;
         }
         if (dp2->type == HITLS_X509_DP_FULLNAME) {
-            return X509_CheckRelativeNameInGeneralNames(dp1->name, issuerName1, dp2->name);
+            return X509_CheckFullNameInGeneralNames(fullName1, dp2->name);
         }
         return false;
     }
@@ -1627,7 +1711,7 @@ static int32_t X509_GetAndCheckIdp(HITLS_X509_Crl *crl, HITLS_X509_ExtIdp *idp)
 }
 
 static int32_t X509_CheckCertInCrlIdpScope(HITLS_X509_Cert *cert, HITLS_X509_Crl *crl,
-    HITLS_X509_ExtIdp *idp)
+    HITLS_X509_ExtIdp *idp, X509_CdpMatchCtx *ctx)
 {
     HITLS_X509_CertExt *certExt = (HITLS_X509_CertExt *)cert->tbs.ext.extData;
     bool isCa = ((certExt->extFlags & HITLS_X509_EXT_FLAG_BCONS) != 0) && certExt->isCa;
@@ -1635,10 +1719,12 @@ static int32_t X509_CheckCertInCrlIdpScope(HITLS_X509_Cert *cert, HITLS_X509_Crl
         idp->onlyContainsAttributeCerts) {
         return HITLS_X509_ERR_VFY_DIFFERENT_CRL_SCOPE;
     }
-    HITLS_X509_ExtCdp cdp = {0};
-    int32_t ret = X509_ExtCtrl(&cert->tbs.ext, HITLS_X509_EXT_GET_CDP, &cdp, sizeof(cdp));
-    if (ret != HITLS_PKI_SUCCESS && ret != HITLS_X509_ERR_EXT_NOT_FOUND) {
-        return ret;
+    if (!ctx->initialized) {
+        ctx->parseResult = X509_ExtCtrl(&cert->tbs.ext, HITLS_X509_EXT_GET_CDP, &ctx->cdp, sizeof(ctx->cdp));
+        ctx->initialized = true;
+    }
+    if (ctx->parseResult != HITLS_PKI_SUCCESS && ctx->parseResult != HITLS_X509_ERR_EXT_NOT_FOUND) {
+        return ctx->parseResult;
     }
     /*
         Reason mask computation:
@@ -1649,23 +1735,33 @@ static int32_t X509_CheckCertInCrlIdpScope(HITLS_X509_Cert *cert, HITLS_X509_Crl
         4. idp != NULL and idp->dpName != NULL, cdp != NULL; reason mask = interimReasonMask & idp->reasons;
            where interimReasonMask = | dp_i->reasons for dp_i mathces idp;
     */
-    if (cdp.points == NULL) {
+    if (ctx->cdp.points == NULL) {
         if (idp->distPoint != NULL && idp->distPoint->name != NULL) {
             return HITLS_X509_ERR_VFY_DIFFERENT_CRL_SCOPE;
         }
         return HITLS_PKI_SUCCESS;
     }
+    bool idpHasFullName = idp->distPoint != NULL && idp->distPoint->type == HITLS_X509_DP_FULLNAME &&
+        idp->distPoint->name != NULL;
     uint16_t interimReasonMask = HITLS_X509_REASON_FLAG_NONE;
     bool isDpNameMatched = false;
-    for (BslListNode *dpNode = BSL_LIST_FirstNode(cdp.points); dpNode != NULL;
-        dpNode = BSL_LIST_GetNextNode(cdp.points, dpNode)) {
-        HITLS_X509_CrlDistPoint *dp = (HITLS_X509_CrlDistPoint *)dpNode->data;
+    int32_t dpIndex = 0;
+    for (BslListNode *dpNode = BSL_LIST_FirstNode(ctx->cdp.points); dpNode != NULL;
+        dpNode = BSL_LIST_GetNextNode(ctx->cdp.points, dpNode), dpIndex++) {
+        HITLS_X509_CrlDistPoint *dp = dpNode->data;
         // We do not support indirect CRL, thus crlIssuer field MUST be NULL, and dpName MUST NOT be NULL
         if (dp->crlIssuer != NULL || dp->distPointName == NULL) {
             continue;
         }
+        if (ctx->fullNames == NULL && idpHasFullName && X509_IsExpandableCdp(dp)) {
+            ctx->fullNameBuildError = X509_BuildCdpFullNames(ctx, cert->tbs.issuerName);
+            if (ctx->fullNameBuildError != HITLS_PKI_SUCCESS) {
+                return ctx->fullNameBuildError;
+            }
+        }
         // if idp == NULL or idp->distPoint == NULL, idp will match with each dp;
-        if (X509_CheckDpNameMatch(dp->distPointName, cert->tbs.issuerName, idp->distPoint, crl->tbs.issuerName)) {
+        BslList *cachedFullName = ctx->fullNames == NULL ? NULL : ctx->fullNames[dpIndex];
+        if (X509_CheckDpNameMatch(dp->distPointName, cachedFullName, idp->distPoint, crl->tbs.issuerName)) {
             isDpNameMatched = true;
             if (!dp->hasReasons) {
                 interimReasonMask = HITLS_X509_REASON_FLAG_ALL;
@@ -1675,11 +1771,9 @@ static int32_t X509_CheckCertInCrlIdpScope(HITLS_X509_Cert *cert, HITLS_X509_Crl
         }
     }
     if (!isDpNameMatched) {
-        HITLS_X509_ClearCdp(&cdp);
         return HITLS_X509_ERR_VFY_DIFFERENT_CRL_SCOPE;
     }
     idp->onlySomeReasons &= interimReasonMask;
-    HITLS_X509_ClearCdp(&cdp);
     return HITLS_PKI_SUCCESS;
 }
 
@@ -1877,7 +1971,7 @@ static bool X509_CheckAkiSkiMatch(HITLS_X509_Cert *cert, HITLS_X509_Crl *crl)
 }
 
 static int32_t X509_FindBaseCrlAndDeltaCrl(HITLS_X509_StoreCtx *storeCtx, int64_t *time, HITLS_X509_Cert *cert,
-                                           HITLS_X509_Cert *parent, HITLS_X509_CrlSelection *selection)
+    HITLS_X509_Cert *parent, HITLS_X509_CrlSelection *selection, X509_CdpMatchCtx *ctx)
 {
     int32_t ret;
     for (BslListNode *crlNode = BSL_LIST_FirstNode(storeCtx->crls); crlNode != NULL;
@@ -1907,7 +2001,12 @@ static int32_t X509_FindBaseCrlAndDeltaCrl(HITLS_X509_StoreCtx *storeCtx, int64_
             goto CONTINUE;
         }
         // Check if cert is in crl's scope, and if it matches crl's reasons for revocation
-        ret = X509_CheckCertInCrlIdpScope(cert, crl, &idp);
+        ret = X509_CheckCertInCrlIdpScope(cert, crl, &idp, ctx);
+        /* Stop on name construction failure; other errors follow the scope error path below. */
+        if (ctx->fullNameBuildError != HITLS_PKI_SUCCESS) {
+            HITLS_X509_ClearIdp(&idp);
+            return ctx->fullNameBuildError;
+        }
         if (ret != HITLS_PKI_SUCCESS) {
             errorPath |= HITLS_X509_CRL_ERROR_DIFF_SCOPE;
         }
@@ -2075,6 +2174,7 @@ int32_t HITLS_X509_CheckCertCrl(HITLS_X509_StoreCtx *storeCtx, HITLS_X509_Cert *
     int32_t depth, int64_t *time)
 {
     int32_t ret;
+    X509_CdpMatchCtx cdpCtx = {0};
     uint32_t reasons = HITLS_X509_REASON_FLAG_NONE;
     while (reasons != HITLS_X509_REASON_FLAG_ALL) {
         HITLS_X509_CrlSelection selection = {0};
@@ -2085,8 +2185,20 @@ int32_t HITLS_X509_CheckCertCrl(HITLS_X509_StoreCtx *storeCtx, HITLS_X509_Cert *
          * 2. HITLS_X509_CRL_ERROR_DIFF_SCOPE
          * 3. HITLS_X509_CRL_ERROR_CRITICAL_EXT
          */
-        ret = X509_FindBaseCrlAndDeltaCrl(storeCtx, time, cert, parent, &selection);
+        ret = X509_FindBaseCrlAndDeltaCrl(storeCtx, time, cert, parent, &selection, &cdpCtx);
         if (ret != HITLS_PKI_SUCCESS) {
+            if (cdpCtx.fullNameBuildError != HITLS_PKI_SUCCESS) {
+                ret = cdpCtx.fullNameBuildError;
+#ifdef HITLS_PKI_X509_VFY_CB
+                ret = VerifyCertCbk(storeCtx, cert, depth, ret);
+#endif
+                X509_ClearCrlSelection(&selection);
+                X509_ClearCdpMatchCtx(&cdpCtx);
+                if (ret == HITLS_PKI_SUCCESS) {
+                    BSL_ERR_ClearError();
+                }
+                return ret;
+            }
             if (ret != HITLS_X509_ERR_VFY_CRL_NOT_FOUND) {
                 goto EXIT;
             }
@@ -2149,9 +2261,11 @@ int32_t HITLS_X509_CheckCertCrl(HITLS_X509_StoreCtx *storeCtx, HITLS_X509_Cert *
 EXIT:
         X509_ClearCrlSelection(&selection);
         if (ret != HITLS_PKI_SUCCESS) {
+            X509_ClearCdpMatchCtx(&cdpCtx);
             return ret;
         }
     }
+    X509_ClearCdpMatchCtx(&cdpCtx);
     return HITLS_PKI_SUCCESS;
 }
 #endif /* HITLS_PKI_X509_VFY_CRL_LITE */
