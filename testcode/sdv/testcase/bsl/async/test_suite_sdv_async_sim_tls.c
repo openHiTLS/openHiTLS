@@ -2458,7 +2458,6 @@ void SDV_TLS_ASYNC_TC016(void)
     ret = UserDrivePair(cl, sl, &ds);
     /* the API contract holds even though the device completed first */
     ASSERT_EQ(ret, HITLS_ASYNC_ERR_PAUSED);
-    ASSERT_EQ(rw, rw); /* placeholder to keep rw used below */
     ASSERT_EQ(HITLS_GetRwstate(sctx, &rw), HITLS_SUCCESS);
     ASSERT_EQ(rw, (uint8_t)HITLS_ASYNC_PAUSED);
     /* completion event already delivered before the pause returned */
@@ -2848,6 +2847,7 @@ void SDV_TLS_ASYNC_TC019(void)
 #else
     BSL_ASYNC_Task *task = NULL;
     int32_t ret = 0;
+    bool inited = false;
     UserBslJobArg jobArg = {.ret = 3};
     BSL_ASYNC_TaskParam param = {0};
 
@@ -2855,6 +2855,7 @@ void SDV_TLS_ASYNC_TC019(void)
         SKIP_TEST();
     }
     ASSERT_EQ(BSL_ASYNC_InitThread(8, 4, 0), BSL_SUCCESS);
+    inited = true;
 
     param.func = UserBslPauseOnceJob;
     param.args = &jobArg;
@@ -2869,9 +2870,14 @@ void SDV_TLS_ASYNC_TC019(void)
     ASSERT_EQ(ret, 3);
     ASSERT_TRUE(task == NULL);
 
-    BSL_ASYNC_CleanupThread();
-
 EXIT:
+    if (task != NULL) {
+        /* finish the outstanding task so the cleanup finds no live work */
+        (void)BSL_ASYNC_StartTask(&task, &ret, &param);
+    }
+    if (inited) {
+        BSL_ASYNC_CleanupThread();
+    }
     return;
 #endif
 }
@@ -3241,10 +3247,14 @@ void SDV_TLS_ASYNC_TC021(int variant)
         for (;;) {
             uint64_t val = 0;
             ssize_t rn = read((int)hd[0], &val, sizeof(val));
+            if (rn < 0 && errno == EINTR) {
+                continue;
+            }
             if (rn < 0) {
                 ASSERT_EQ(errno, EAGAIN);
                 break;
             }
+            ASSERT_TRUE(rn > 0); /* 0 means EOF: the writer end was closed */
 #ifdef __linux__
             signals += val; /* an eventfd read returns the whole pending count */
 #else
