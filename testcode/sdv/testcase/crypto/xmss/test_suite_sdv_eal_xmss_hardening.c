@@ -583,3 +583,69 @@ EXIT:
 /* END_CASE */
 
 
+/* @
+ * @test SDV_CRYPTO_XMSSMT_BDS_TREEHASH_STACK_GUARD_TC001
+ * @title Reject treehash stack ownership that exceeds the promoted tree stack.
+ * @precon XMSSMT enabled.
+ * @brief Promote a completed next tree with stale treehash stackUsage, then sign.
+ * @expect Signing returns an error before TreehashMinHeight can read below stackLevels.
+ @ */
+/* BEGIN_CASE */
+void SDV_CRYPTO_XMSSMT_BDS_TREEHASH_STACK_GUARD_TC001(void)
+{
+    CRYPT_EAL_PkeyCtx *pkey = NULL;
+    uint8_t prvSeed[32], prvPrf[32], pubSeed[32], pubRoot[32];
+    uint8_t blob[14000], changed[14000];
+    uint8_t sig[10000];
+    uint8_t message[] = {1, 2, 3};
+    uint64_t index = 0;
+    BSL_Param params[7];
+    const uint32_t stateLen = 752U;
+    const uint32_t nextTree = 36U + 4U * stateLen;
+    const uint32_t stackLevel0 = 448U;
+    const uint32_t stackOffset = 454U;
+    const uint32_t treehash = 458U;
+    const uint32_t nextLeaf = 715U;
+    uint32_t blobLen = 0;
+
+    TestMemInit();
+    ASSERT_EQ(TestRandInit(), CRYPT_SUCCESS);
+    pkey = CRYPT_EAL_PkeyNewCtx(CRYPT_PKEY_XMSSMT);
+    ASSERT_TRUE(pkey != NULL);
+    ASSERT_EQ(CRYPT_EAL_PkeySetParaById(pkey, CRYPT_XMSSMT_SHA2_20_4_256), CRYPT_SUCCESS);
+    ASSERT_EQ(CRYPT_EAL_PkeyGen(pkey), CRYPT_SUCCESS);
+    InitXmssPrvParams(params, &index, prvSeed, prvPrf, pubSeed, pubRoot, 32U, blob, sizeof(blob));
+    ASSERT_EQ(CRYPT_EAL_PkeyGetPrvEx(pkey, params), CRYPT_SUCCESS);
+    blobLen = params[5].useLen;
+    ASSERT_EQ(blobLen, 36U + 7U * stateLen + 3U * 67U * 32U);
+
+    /* The next tree has consumed leaf 0: stack level 0 is valid for nextLeaf=1.
+     * Give treehash[0] one stale stack entry while keeping the blob importable. */
+    memcpy(changed, blob, blobLen);
+    StoreBe32(changed + nextTree + nextLeaf, 1U);
+    StoreBe32(changed + nextTree + stackOffset, 1U);
+    changed[nextTree + stackLevel0] = 0U;
+    StoreBe32(changed + nextTree + treehash + 4U, 1U);
+    StoreBe32(changed + nextTree + treehash + 8U, 1U);
+    changed[nextTree + treehash + 12U] = 0U;
+    params[5].value = changed;
+    params[5].valueLen = blobLen;
+    ASSERT_EQ(CRYPT_EAL_PkeySetPrvEx(pkey, params), CRYPT_SUCCESS);
+
+    /* 32 signs finish and promote that next tree; the following treehash
+     * scheduling attempt must fail safely with stackOffset=0/stackUsage=1. */
+    for (uint32_t round = 0; round < 32U; round++) {
+        uint32_t sigLen = sizeof(sig);
+        ASSERT_EQ(CRYPT_EAL_PkeySign(pkey, 0, message, sizeof(message), sig, &sigLen), CRYPT_SUCCESS);
+    }
+    uint32_t sigLen = sizeof(sig);
+    ASSERT_EQ(CRYPT_EAL_PkeySign(pkey, 0, message, sizeof(message), sig, &sigLen), CRYPT_XMSS_LEN_NOT_ENOUGH);
+
+EXIT:
+    BSL_ERR_ClearError();
+    CRYPT_EAL_PkeyFreeCtx(pkey);
+    TestRandDeInit();
+}
+/* END_CASE */
+
+

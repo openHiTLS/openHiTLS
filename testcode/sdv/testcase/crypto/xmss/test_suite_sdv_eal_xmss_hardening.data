@@ -36,3 +36,5 @@ SDV_CRYPTO_XMSS_BDS_STACK_USAGE_SUM_TC001
 
 XMSS: import uninitialized BDS states with illegal stackLevel should be rejected
 SDV_CRYPTO_XMSSMT_BDS_NEXT_TREE_STACK_TC001
+XMSSMT: promoted next tree with stale treehash stack ownership must fail safely
+SDV_CRYPTO_XMSSMT_BDS_TREEHASH_STACK_GUARD_TC001

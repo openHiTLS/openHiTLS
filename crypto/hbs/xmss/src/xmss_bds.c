@@ -1055,7 +1055,6 @@ static int32_t TreehashUpdateOne(XmssBdsState *state, XmssBdsTreehash *treehash,
         BSL_ERR_PUSH_ERROR(ret);
         return ret;
     }
-
     while (treehash->stackUsage > 0 && state->stackOffset > 0 &&
            state->stackLevels[state->stackOffset - 1U] == nodeHeight) {
         ret = HashParent(parent, state->stack[state->stackOffset - 1U], node, nodeHeight, leafIdx >> (nodeHeight + 1U),
@@ -1115,6 +1114,10 @@ int32_t XmssBds_TreehashUpdates(XmssBdsState *state, uint32_t updates, uint32_t 
         uint32_t level = treehashCount;
         uint32_t minHeight = hp;
         for (uint32_t i = 0; i < treehashCount; i++) {
+            if (state->treehash[i].stackUsage > state->stackOffset) {
+                BSL_ERR_PUSH_ERROR(CRYPT_XMSS_LEN_NOT_ENOUGH);
+                return CRYPT_XMSS_LEN_NOT_ENOUGH;
+            }
             uint32_t low = TreehashMinHeight(state, &state->treehash[i], hp);
             if (low < minHeight) {
                 level = i;
@@ -1156,7 +1159,7 @@ int32_t XmssBds_NextTreeUpdate(XmssBdsState *nextState, uint32_t layer, uint64_t
     if (nextState->initialized) {
         return CRYPT_SUCCESS;
     }
-    if (nextState->nextLeaf >= leafCount) {
+    if (nextState->nextLeaf >= leafCount || nextState->stackOffset > XMSS_BDS_MAX_HP) {
         BSL_ERR_PUSH_ERROR(CRYPT_INVALID_ARG);
         return CRYPT_INVALID_ARG;
     }
