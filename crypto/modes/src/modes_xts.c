@@ -116,13 +116,16 @@ void GF128Mul(uint8_t *a, uint32_t len)
 void GF128Mul(uint8_t *a, uint32_t len)
 {
     (void)len;
-    uint64_t *t = (uint64_t *)a;
-    uint8_t c = (t[1] >> 63) & 0xff; // 63 is the last bit of the last eight bytes.
-    t[1] = t[1] << 1 | t[0] >> 63; // 63 is the last bit of the first eight bytes
-    t[0] = t[0] << 1;
+    uint64_t t0 = Uint64FromLeBytes(a);
+    uint64_t t1 = Uint64FromLeBytes(a + 8);
+    uint8_t c = (t1 >> 63) & 0xff; // 63 is the last bit of the last eight bytes.
+    t1 = t1 << 1 | t0 >> 63; // 63 is the last bit of the first eight bytes
+    t0 = t0 << 1;
     if (c != 0) {
-        t[0] ^= 0x87;
+        t0 ^= 0x87;
     }
+    Uint64ToLeBytes(t0, a);
+    Uint64ToLeBytes(t1, a + 8);
 }
 #endif
 

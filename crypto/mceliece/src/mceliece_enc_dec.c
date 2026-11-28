@@ -81,10 +81,11 @@ static void ComputeParity(uint8_t *ciphertext, const uint8_t *errorVector, const
         uint32_t leftBytes = params->kBytes - (n64 << 3);
         uint64_t acc = 0;
         for (uint32_t j = 0; j < n64; j++) {
-#ifdef FORCE_ADDR_ALIGN
-            acc ^= GET_UINT64_LE(row, j << 3) & GET_UINT64_LE(errorVector, j << 3);
+#if defined(__GNUC__) || defined(__clang__)
+            acc ^= ((const CRYPT_Uint64Unaligned *)(row + (j << 3)))->value &
+                ((const CRYPT_Uint64Unaligned *)(errorVector + (j << 3)))->value;
 #else
-            acc ^= ((const uint64_t *)row)[j] & ((const uint64_t *)errorVector)[j];
+            acc ^= GET_UINT64_LE(row, j << 3) & GET_UINT64_LE(errorVector, j << 3);
 #endif
         }
         for (uint32_t j = 0; j < leftBytes; ++j) {

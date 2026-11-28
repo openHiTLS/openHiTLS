@@ -311,40 +311,13 @@ int32_t CRYPT_SHAKE256_GetParam(CRYPT_SHAKE256_Ctx *ctx, BSL_Param *param)
 }
 #endif // HITLS_CRYPTO_PROVIDER
 
-static uint64_t load64(const uint8_t x[8])
-{
-#if defined(__aarch64__) && !defined(HITLS_BIG_ENDIAN)
-    return *(const uint64_t *)(uintptr_t)x;
-#else
-    uint32_t i;
-    uint64_t r = 0;
-
-    for (i = 0; i < 8; i++) {
-        r |= (uint64_t)x[i] << 8 * i;
-    }
-
-    return r;
-#endif
-}
-
-static void store64(uint8_t x[8], uint64_t u)
-{
-#if defined(__aarch64__) && !defined(HITLS_BIG_ENDIAN)
-    *(uint64_t *)(uintptr_t)x = u;
-#else
-    for (uint32_t i = 0; i < 8; i++) {
-        x[i] = (uint8_t)(u >> 8 * i);
-    }
-#endif
-}
-
 static uint32_t KeccakAbsorbLastBlock(uint64_t s[25], const uint8_t *in, size_t inlen)
 {
     uint32_t i = 0;
     uint32_t laneCnt = (uint32_t)(inlen >> 3);
 
     for (; i < laneCnt; i++) {
-        s[i] ^= load64(in + 8 * i);
+        s[i] ^= Uint64FromLeBytes(in + 8 * i);
     }
     i <<= 3;
     for (; i < inlen; i++) {
@@ -359,7 +332,7 @@ static uint32_t KeccakIncSqueeze(uint8_t *out, size_t outlen, uint64_t s[25], ui
 
     while (outlen != 0) {
         if (pos == r) {
-            SHA3_Keccak((uint8_t *)s);
+            SHA3_Keccak(s);
             pos = 0;
         }
         for (i = pos; i < r && i < pos + outlen; i++) {
@@ -383,11 +356,11 @@ void KeccakAbsorb(uint64_t s[25], uint32_t r, const uint8_t *in, size_t inlen, u
 
     while (inlen >= r) {
         for (i = 0; i < laneCnt; i++) {
-            s[i] ^= load64(in + 8 * i);
+            s[i] ^= Uint64FromLeBytes(in + 8 * i);
         }
         in += r;
         inlen -= r;
-        SHA3_Keccak((uint8_t *)s);
+        SHA3_Keccak(s);
     }
 
     i = KeccakAbsorbLastBlock(s, in, inlen);
@@ -401,9 +374,9 @@ void KeccakSqueeze(uint8_t *out, size_t nblocks, uint64_t s[25], uint32_t r)
     uint32_t laneCnt = r >> 3;
 
     while (nblocks != 0) {
-        SHA3_Keccak((uint8_t *)s);
+        SHA3_Keccak(s);
         for (i = 0; i < laneCnt; i++) {
-            store64(out + 8 * i, s[i]);
+            Uint64ToLeBytes(s[i], out + 8 * i);
         }
         out += r;
         nblocks -= 1;
@@ -444,9 +417,9 @@ void CRYPT_SHA3_256(uint8_t h[32], const uint8_t *in, size_t inlen)
     uint64_t s[25];
 
     KeccakAbsorb(s, CRYPT_SHA3_256_BLOCKSIZE, in, inlen, 0x06);
-    SHA3_Keccak((uint8_t *)s);
+    SHA3_Keccak(s);
     for (i = 0; i < 4; i++) {
-        store64(h + 8 * i, s[i]);
+        Uint64ToLeBytes(s[i], h + 8 * i);
     }
 }
 
@@ -456,9 +429,9 @@ void CRYPT_SHA3_512(uint8_t h[64], const uint8_t *in, size_t inlen)
     uint64_t s[25];
 
     KeccakAbsorb(s, CRYPT_SHA3_512_BLOCKSIZE, in, inlen, 0x06);
-    SHA3_Keccak((uint8_t *)s);
+    SHA3_Keccak(s);
     for (i = 0; i < 8; i++) {
-        store64(h + 8 * i, s[i]);
+        Uint64ToLeBytes(s[i], h + 8 * i);
     }
 }
 

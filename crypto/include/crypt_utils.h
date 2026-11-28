@@ -50,65 +50,233 @@ extern "C" {
     #define NOINLINE
 #endif
 
-#define FORCE_ADDR_ALIGN 1
-#if defined(__x86_64) || defined(__x86_64__) || defined(__aarch64__)
-    #undef FORCE_ADDR_ALIGN
+#define CRYPT_SWAP32(x) ((((x) & 0xff000000) >> 24) | \
+                         (((x) & 0x00ff0000) >> 8) | \
+                         (((x) & 0x0000ff00) << 8) | \
+                         (((x) & 0x000000ff) << 24))
+#ifdef HITLS_BIG_ENDIAN
+
+#define CRYPT_HTONL(x) (x)
+
+// Convert little-endian order to host order
+#define CRYPT_LE32TOH(x)    CRYPT_SWAP32(x)
+// Convert host order to little-endian order
+#define CRYPT_HTOLE32(x)    CRYPT_SWAP32(x)
+
+#else
+
+#define CRYPT_HTONL(x) CRYPT_SWAP32(x)
+
+// Convert little-endian order to host order
+#define CRYPT_LE32TOH(x)    (x)
+// Convert host order to little-endian order
+#define CRYPT_HTOLE32(x)    (x)
+
 #endif
 
-#define PUT_UINT32_BE(v, p, i)               \
-do {                                         \
-    (p)[(i) + 0] = (uint8_t)((v) >> 24);     \
-    (p)[(i) + 1] = (uint8_t)((v) >> 16);     \
-    (p)[(i) + 2] = (uint8_t)((v) >>  8);     \
-    (p)[(i) + 3] = (uint8_t)((v) >>  0);     \
-} while (0)
 
-#define PUT_UINT64_BE(v, p, i)               \
-do {                                         \
-    (p)[(i) + 0] = (uint8_t)((v) >> 56);     \
-    (p)[(i) + 1] = (uint8_t)((v) >> 48);     \
-    (p)[(i) + 2] = (uint8_t)((v) >> 40);     \
-    (p)[(i) + 3] = (uint8_t)((v) >> 32);     \
-    (p)[(i) + 4] = (uint8_t)((v) >> 24);     \
-    (p)[(i) + 5] = (uint8_t)((v) >> 16);     \
-    (p)[(i) + 6] = (uint8_t)((v) >>  8);     \
-    (p)[(i) + 7] = (uint8_t)((v) >>  0);     \
-} while (0)
+/*
+ * Unaligned wide-integer load/store helpers. On GCC/Clang, the packed
+ * may_alias types let the compiler emit one wide access. Other compilers
+ * get portable byte-wise code.
+ */
+#if defined(__GNUC__) || defined(__clang__)
+typedef struct {
+    uint16_t value;
+} __attribute__((packed, may_alias)) CRYPT_Uint16Unaligned;
+typedef struct {
+    uint32_t value;
+} __attribute__((packed, may_alias)) CRYPT_Uint32Unaligned;
+typedef struct {
+    uint64_t value;
+} __attribute__((packed, may_alias)) CRYPT_Uint64Unaligned;
 
-#define GET_UINT32_BE(p, i)                  \
-(                                            \
-    ((uint32_t)(p)[(i) + 0] << 24) |         \
-    ((uint32_t)(p)[(i) + 1] << 16) |         \
-    ((uint32_t)(p)[(i) + 2] <<  8) |         \
-    ((uint32_t)(p)[(i) + 3] <<  0)           \
-)
+static inline uint16_t Uint16FromLeBytes(const uint8_t *bytes)
+{
+#ifdef HITLS_BIG_ENDIAN
+    return __builtin_bswap16(((const CRYPT_Uint16Unaligned *)bytes)->value);
+#else
+    return ((const CRYPT_Uint16Unaligned *)bytes)->value;
+#endif
+}
 
-#define PUT_UINT32_LE(v, p, i)               \
-do {                                         \
-    (p)[(i) + 3] = (uint8_t)((v) >> 24);     \
-    (p)[(i) + 2] = (uint8_t)((v) >> 16);     \
-    (p)[(i) + 1] = (uint8_t)((v) >>  8);     \
-    (p)[(i) + 0] = (uint8_t)((v) >>  0);     \
-} while (0)
+static inline void Uint16ToLeBytes(uint16_t v, uint8_t *bytes)
+{
+#ifdef HITLS_BIG_ENDIAN
+    ((CRYPT_Uint16Unaligned *)bytes)->value = __builtin_bswap16(v);
+#else
+    ((CRYPT_Uint16Unaligned *)bytes)->value = v;
+#endif
+}
 
-#define PUT_UINT64_LE(v, p, i) do {          \
-    (p)[(i) + 7] = (uint8_t)((v) >> 56);     \
-    (p)[(i) + 6] = (uint8_t)((v) >> 48);     \
-    (p)[(i) + 5] = (uint8_t)((v) >> 40);     \
-    (p)[(i) + 4] = (uint8_t)((v) >> 32);     \
-    (p)[(i) + 3] = (uint8_t)((v) >> 24);     \
-    (p)[(i) + 2] = (uint8_t)((v) >> 16);     \
-    (p)[(i) + 1] = (uint8_t)((v) >>  8);     \
-    (p)[(i) + 0] = (uint8_t)((v) >>  0);     \
-} while (0)
+static inline uint32_t Uint32FromLeBytes(const uint8_t *bytes)
+{
+#ifdef HITLS_BIG_ENDIAN
+    return __builtin_bswap32(((const CRYPT_Uint32Unaligned *)bytes)->value);
+#else
+    return ((const CRYPT_Uint32Unaligned *)bytes)->value;
+#endif
+}
 
-#define GET_UINT64_LE(p, i)                                            \
-(                                                                      \
-    ((uint64_t)(p)[(i) + 7] << 56) | ((uint64_t)(p)[(i) + 6] << 48) |  \
-    ((uint64_t)(p)[(i) + 5] << 40) | ((uint64_t)(p)[(i) + 4] << 32) |  \
-    ((uint64_t)(p)[(i) + 3] << 24) | ((uint64_t)(p)[(i) + 2] << 16) |  \
-    ((uint64_t)(p)[(i) + 1] <<  8) | ((uint64_t)(p)[(i) + 0] <<  0)    \
-)
+static inline void Uint32ToLeBytes(uint32_t v, uint8_t *bytes)
+{
+#ifdef HITLS_BIG_ENDIAN
+    ((CRYPT_Uint32Unaligned *)bytes)->value = __builtin_bswap32(v);
+#else
+    ((CRYPT_Uint32Unaligned *)bytes)->value = v;
+#endif
+}
+
+static inline uint64_t Uint64FromLeBytes(const uint8_t *bytes)
+{
+#ifdef HITLS_BIG_ENDIAN
+    return __builtin_bswap64(((const CRYPT_Uint64Unaligned *)bytes)->value);
+#else
+    return ((const CRYPT_Uint64Unaligned *)bytes)->value;
+#endif
+}
+
+static inline void Uint64ToLeBytes(uint64_t v, uint8_t *bytes)
+{
+#ifdef HITLS_BIG_ENDIAN
+    ((CRYPT_Uint64Unaligned *)bytes)->value = __builtin_bswap64(v);
+#else
+    ((CRYPT_Uint64Unaligned *)bytes)->value = v;
+#endif
+}
+
+static inline uint32_t Uint32FromBeBytes(const uint8_t *bytes)
+{
+#ifdef HITLS_BIG_ENDIAN
+    return ((const CRYPT_Uint32Unaligned *)bytes)->value;
+#else
+    return __builtin_bswap32(((const CRYPT_Uint32Unaligned *)bytes)->value);
+#endif
+}
+
+static inline void Uint32ToBeBytes(uint32_t v, uint8_t *bytes)
+{
+#ifdef HITLS_BIG_ENDIAN
+    ((CRYPT_Uint32Unaligned *)bytes)->value = v;
+#else
+    ((CRYPT_Uint32Unaligned *)bytes)->value = __builtin_bswap32(v);
+#endif
+}
+
+static inline uint64_t Uint64FromBeBytes(const uint8_t *bytes)
+{
+#ifdef HITLS_BIG_ENDIAN
+    return ((const CRYPT_Uint64Unaligned *)bytes)->value;
+#else
+    return __builtin_bswap64(((const CRYPT_Uint64Unaligned *)bytes)->value);
+#endif
+}
+
+static inline void Uint64ToBeBytes(uint64_t v, uint8_t *bytes)
+{
+#ifdef HITLS_BIG_ENDIAN
+    ((CRYPT_Uint64Unaligned *)bytes)->value = v;
+#else
+    ((CRYPT_Uint64Unaligned *)bytes)->value = __builtin_bswap64(v);
+#endif
+}
+#else
+static inline uint16_t Uint16FromLeBytes(const uint8_t *bytes)
+{
+    return (uint16_t)((uint16_t)bytes[0] | ((uint16_t)bytes[1] << 8));
+}
+
+static inline void Uint16ToLeBytes(uint16_t v, uint8_t *bytes)
+{
+    bytes[0] = (uint8_t)v;
+    bytes[1] = (uint8_t)(v >> 8);
+}
+
+static inline uint32_t Uint32FromLeBytes(const uint8_t *bytes)
+{
+    return (uint32_t)bytes[0] | ((uint32_t)bytes[1] << 8) | ((uint32_t)bytes[2] << 16) | ((uint32_t)bytes[3] << 24);
+}
+
+static inline void Uint32ToLeBytes(uint32_t v, uint8_t *bytes)
+{
+    bytes[0] = (uint8_t)(v >> 0);
+    bytes[1] = (uint8_t)(v >> 8);
+    bytes[2] = (uint8_t)(v >> 16);
+    bytes[3] = (uint8_t)(v >> 24);
+}
+
+static inline uint64_t Uint64FromLeBytes(const uint8_t *bytes)
+{
+    return (((uint64_t)bytes[0]) | ((uint64_t)bytes[1] << 8) | ((uint64_t)bytes[2] << 16) | ((uint64_t)bytes[3] << 24) |
+        ((uint64_t)bytes[4] << 32) | ((uint64_t)bytes[5] << 40) | ((uint64_t)bytes[6] << 48) | ((uint64_t)bytes[7] << 56));
+}
+
+static inline void Uint64ToLeBytes(uint64_t v, uint8_t *bytes)
+{
+    bytes[0] = (uint8_t)(v >> 0);
+    bytes[1] = (uint8_t)(v >> 8);
+    bytes[2] = (uint8_t)(v >> 16);
+    bytes[3] = (uint8_t)(v >> 24);
+    bytes[4] = (uint8_t)(v >> 32);
+    bytes[5] = (uint8_t)(v >> 40);
+    bytes[6] = (uint8_t)(v >> 48);
+    bytes[7] = (uint8_t)(v >> 56);
+}
+
+static inline uint32_t Uint32FromBeBytes(const uint8_t *bytes)
+{
+    return ((uint32_t)bytes[0] << 24) | ((uint32_t)bytes[1] << 16) | ((uint32_t)bytes[2] << 8) | (uint32_t)bytes[3];
+}
+
+static inline void Uint32ToBeBytes(uint32_t v, uint8_t *bytes)
+{
+    bytes[0] = (uint8_t)(v >> 24);
+    bytes[1] = (uint8_t)(v >> 16);
+    bytes[2] = (uint8_t)(v >> 8);
+    bytes[3] = (uint8_t)(v >> 0);
+}
+
+static inline uint64_t Uint64FromBeBytes(const uint8_t *bytes)
+{
+    return (((uint64_t)bytes[0] << 56) |
+            ((uint64_t)bytes[1] << 48) |
+            ((uint64_t)bytes[2] << 40) |
+            ((uint64_t)bytes[3] << 32) |
+            ((uint64_t)bytes[4] << 24) |
+            ((uint64_t)bytes[5] << 16) |
+            ((uint64_t)bytes[6] << 8) |
+            (uint64_t)bytes[7]);
+}
+
+static inline void Uint64ToBeBytes(uint64_t v, uint8_t *bytes)
+{
+    bytes[0] = (uint8_t)(v >> 56);
+    bytes[1] = (uint8_t)(v >> 48);
+    bytes[2] = (uint8_t)(v >> 40);
+    bytes[3] = (uint8_t)(v >> 32);
+    bytes[4] = (uint8_t)(v >> 24);
+    bytes[5] = (uint8_t)(v >> 16);
+    bytes[6] = (uint8_t)(v >> 8);
+    bytes[7] = (uint8_t)(v & 0xffu);
+}
+#endif
+
+/* Load/store macros over the helpers above. Each argument is evaluated once. */
+// Interpret p + i as little endian order.
+#define GET_UINT16_LE(p, i) Uint16FromLeBytes((const uint8_t *)(uintptr_t)(p) + (i))
+#define PUT_UINT16_LE(v, p, i) Uint16ToLeBytes((uint16_t)(v), (p) + (i))
+// Interpret p + i as little endian order.
+#define GET_UINT32_LE(p, i) Uint32FromLeBytes((const uint8_t *)(uintptr_t)(p) + (i))
+#define PUT_UINT32_LE(v, p, i) Uint32ToLeBytes((uint32_t)(v), (p) + (i))
+// Interpret p + i as little endian order.
+#define GET_UINT64_LE(p, i) Uint64FromLeBytes((const uint8_t *)(uintptr_t)(p) + (i))
+#define PUT_UINT64_LE(v, p, i) Uint64ToLeBytes((uint64_t)(v), (p) + (i))
+// Interpret p + i as big endian order.
+#define GET_UINT32_BE(p, i) Uint32FromBeBytes((const uint8_t *)(uintptr_t)(p) + (i))
+#define PUT_UINT32_BE(v, p, i) Uint32ToBeBytes((uint32_t)(v), (p) + (i))
+// Interpret p + i as big endian order.
+#define PUT_UINT64_BE(v, p, i) Uint64ToBeBytes((uint64_t)(v), (p) + (i))
+
 
 /**
  * Check whether conditions are met. If yes, an error code is returned.
@@ -214,56 +382,68 @@ do {                                         \
 
 /**
  * @brief Perform the XOR operation on the data of 32 bits in two arrays each time.
- * Ensure that the input and output are integer multiples of 32 bits.
- * Type conversion is performed only when the address is 4-byte aligned.
+ * The tail that is not a multiple of 4 bytes is processed byte by byte.
  *
  * @param a [IN] Input data a
  * @param b [IN] Input data b
  * @param r [out] Output the result data.
  * @param len [IN] Output result data length
  */
-#ifdef FORCE_ADDR_ALIGN
+#if defined(__GNUC__) || defined(__clang__)
+#define DATA32_XOR(a, b, r, len)                                                \
+    do {                                                                        \
+        uint32_t _hitls_xor_len = (uint32_t)(len);                              \
+        uint32_t _hitls_xor_end = _hitls_xor_len & ~(uint32_t)0x3;              \
+        uint32_t ii = 0;                                                        \
+        for (; ii < _hitls_xor_end; ii += 4) {                                  \
+            ((CRYPT_Uint32Unaligned *)((uintptr_t)(r) + ii))->value =           \
+                ((const CRYPT_Uint32Unaligned *)((uintptr_t)(a) + ii))->value ^ \
+                ((const CRYPT_Uint32Unaligned *)((uintptr_t)(b) + ii))->value;  \
+        }                                                                       \
+        for (; ii < _hitls_xor_len; ii++) {                                     \
+            (r)[ii] = (a)[ii] ^ (b)[ii];                                        \
+        }                                                                       \
+    } while (0)
+#else
 #define DATA32_XOR(a, b, r, len)                  \
     do {                                          \
         for (uint32_t ii = 0; ii < (len); ii++) { \
             (r)[ii] = (a)[ii] ^ (b)[ii];          \
         }                                         \
     } while (0)
-#else
-#define DATA32_XOR(a, b, r, len)                                                                         \
-    do {                                                                                                 \
-        for (uint32_t ii = 0; ii < (len); ii += 4) {                                                     \
-            *(uint32_t *)((uintptr_t)(r) + ii) =                                                         \
-                (*(const uint32_t *)((uintptr_t)(a) + ii)) ^ (*(const uint32_t *)((uintptr_t)(b) + ii)); \
-        }                                                                                                \
-    } while (0)
 #endif
 /**
  * @brief Perform the XOR operation on 64 bits of data in two arrays each time.
- * Ensure that the input and output are integer multiples of 64 bits.
- * Type conversion is performed only when the address is 8-byte aligned.
+ * The tail that is not a multiple of 8 bytes is processed byte by byte.
  *
  * @param a [IN] Input data a
  * @param b [IN] Input data b
  * @param r [out] Output the result data.
  * @param len [IN] Output result data length
  */
-#define DATA64_XOR(a, b, r, len)                                \
-    do {                                                        \
-        uint32_t ii;                                            \
-        uintptr_t aPtr = (uintptr_t)(a);                        \
-        uintptr_t bPtr = (uintptr_t)(b);                        \
-        uintptr_t rPtr = (uintptr_t)(r);                        \
-        if (((aPtr & 0x7) != 0) || ((bPtr & 0x7) != 0) || ((rPtr & 0x7) != 0)) {     \
-            for (ii = 0; ii < (len); ii++) {                    \
-                (r)[ii] = (a)[ii] ^ (b)[ii];                    \
-            }                                                   \
-        } else {                                                \
-            for (ii = 0; ii < (len); ii += 8) {                 \
-                *(uint64_t *)((rPtr) + ii) = (*(const uint64_t *)((aPtr) + ii)) ^ (*(const uint64_t *)((bPtr) + ii)); \
-            }                                                   \
-        }                                                       \
+#if defined(__GNUC__) || defined(__clang__)
+#define DATA64_XOR(a, b, r, len)                                                \
+    do {                                                                        \
+        uint32_t _hitls_xor_len = (uint32_t)(len);                              \
+        uint32_t _hitls_xor_end = _hitls_xor_len & ~(uint32_t)0x7;              \
+        uint32_t ii = 0;                                                        \
+        for (; ii < _hitls_xor_end; ii += 8) {                                  \
+            ((CRYPT_Uint64Unaligned *)((uintptr_t)(r) + ii))->value =           \
+                ((const CRYPT_Uint64Unaligned *)((uintptr_t)(a) + ii))->value ^ \
+                ((const CRYPT_Uint64Unaligned *)((uintptr_t)(b) + ii))->value;  \
+        }                                                                       \
+        for (; ii < _hitls_xor_len; ii++) {                                     \
+            (r)[ii] = (a)[ii] ^ (b)[ii];                                        \
+        }                                                                       \
     } while (0)
+#else
+#define DATA64_XOR(a, b, r, len)                  \
+    do {                                          \
+        for (uint32_t ii = 0; ii < (len); ii++) { \
+            (r)[ii] = (a)[ii] ^ (b)[ii];          \
+        }                                         \
+    } while (0)
+#endif
 
 /**
  * @brief Calculate the hash value of the input data.
@@ -371,99 +551,6 @@ int32_t CRYPT_PkeySetMdAttr(const char *mdAttr, uint32_t len, char **pkeyMdAttr)
 #define CRYPT_IsDataNull(d) ((d) == NULL || (d)->data == NULL || (d)->len == 0)
 #define CRYPT_IN_RANGE(x, range) ((x) >= (range)->min && (x) <= (range)->max)
 #define CRYPT_CHECK_BUF_INVALID(buf, len) (((buf) == NULL && (len) != 0))
-#define CRYPT_SWAP32(x) ((((x) & 0xff000000) >> 24) | \
-                         (((x) & 0x00ff0000) >> 8) | \
-                         (((x) & 0x0000ff00) << 8) | \
-                         (((x) & 0x000000ff) << 24))
-#ifdef HITLS_BIG_ENDIAN
-
-#define CRYPT_HTONL(x) (x)
-
-// Interpret p + i as little endian order. The type of p must be uint8_t *.
-#define GET_UINT32_LE(p, i)                                            \
-(                                                                      \
-    ((uint32_t)((const uint8_t *)(p))[(i) + 3] << 24) |             \
-    ((uint32_t)((const uint8_t *)(p))[(i) + 2] << 16) |             \
-    ((uint32_t)((const uint8_t *)(p))[(i) + 1] <<  8) |             \
-    ((uint32_t)((const uint8_t *)(p))[(i) + 0] <<  0)               \
-)
-
-// Convert little-endian order to host order
-#define CRYPT_LE32TOH(x)    CRYPT_SWAP32(x)
-// Convert host order to little-endian order
-#define CRYPT_HTOLE32(x)    CRYPT_SWAP32(x)
-
-#else
-
-#define CRYPT_HTONL(x) CRYPT_SWAP32(x)
-
-// Interpret p + i as little endian.
-#define GET_UINT32_LE(p, i)         \
-(                                   \
-    (((uintptr_t)(p) & 0x7) != 0) ? ((uint32_t)((const uint8_t *)(p))[(i) + 3] << 24) | /* 24: 4th byte */      \
-                                    ((uint32_t)((const uint8_t *)(p))[(i) + 2] << 16) | /* 16: 3rd byte */      \
-                                    ((uint32_t)((const uint8_t *)(p))[(i) + 1] <<  8) | /*  8: 2nd byte */      \
-                                    ((uint32_t)((const uint8_t *)(p))[(i) + 0] <<  0)   /*  0: 1st byte */      \
-                                  : (*(uint32_t *)((uintptr_t)(p) + (i)))                                       \
-)
-// Convert little-endian order to host order
-#define CRYPT_LE32TOH(x)    (x)
-// Convert host order to little-endian order
-#define CRYPT_HTOLE32(x)    (x)
-
-#endif
-
-#ifdef HITLS_BIG_ENDIAN
-
-// Interpret p + i as little endian. The type of p must be uint8_t *.
-#define GET_UINT16_LE(p, i)                                            \
-(                                                                      \
-    ((uint16_t)((const uint8_t *)(p))[(i) + 1] <<  8) |                \
-    ((uint16_t)((const uint8_t *)(p))[(i) + 0] <<  0)                  \
-)
-#else
-// Interpret p + i as little endian.
-#define GET_UINT16_LE(p, i)         \
-(                                   \
-    (((uintptr_t)(p) & 0x7) != 0) ? ((uint16_t)((const uint8_t *)(p))[(i) + 1] <<  8) |     \
-                                    ((uint16_t)((const uint8_t *)(p))[(i) + 0] <<  0)       \
-                                  : (*(uint16_t *)((uint8_t *)(uintptr_t)(p) + (i)))        \
-)
-#endif
-
-#define PUT_UINT16_LE(v, p, i)                                \
-    do                                                        \
-    {                                                         \
-        (p)[(i) + 1] = (uint8_t)((v) >> 8);                   \
-        (p)[(i) + 0] = (uint8_t)((v) >> 0);                   \
-    } while (0)
-
-/**
- * 64-bit integer manipulation functions (big endian)
- */
-static inline uint64_t Uint64FromBeBytes(const uint8_t *bytes)
-{
-    return (((uint64_t)bytes[0] << 56) |
-            ((uint64_t)bytes[1] << 48) |
-            ((uint64_t)bytes[2] << 40) |
-            ((uint64_t)bytes[3] << 32) |
-            ((uint64_t)bytes[4] << 24) |
-            ((uint64_t)bytes[5] << 16) |
-            ((uint64_t)bytes[6] << 8) |
-            (uint64_t)bytes[7]);
-}
-
-static inline void Uint64ToBeBytes(uint64_t v, uint8_t *bytes)
-{
-    bytes[0] = (uint8_t)(v >> 56);
-    bytes[1] = (uint8_t)(v >> 48);
-    bytes[2] = (uint8_t)(v >> 40);
-    bytes[3] = (uint8_t)(v >> 32);
-    bytes[4] = (uint8_t)(v >> 24);
-    bytes[5] = (uint8_t)(v >> 16);
-    bytes[6] = (uint8_t)(v >> 8);
-    bytes[7] = (uint8_t)(v & 0xffu);
-}
 
 #if defined(HITLS_CRYPTO_RSA_VERIFY) || defined(HITLS_CRYPTO_RSA_SIGN) || defined(HITLS_CRYPTO_DSA) || \
     defined(HITLS_CRYPTO_ECDSA) || defined(HITLS_CRYPTO_SM2_SIGN)

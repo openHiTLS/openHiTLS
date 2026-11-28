@@ -136,15 +136,15 @@ static void Round(const uint64_t *a, uint64_t *e, uint32_t i)
     e[24] = c4 ^ (~c0 & c1);
 }
 
-void SHA3_Keccak(uint8_t *state)
+void SHA3_Keccak(uint64_t *state)
 {
-    uint8_t stTmp[200] = {0};
+    uint64_t stTmp[25];
 
     // See https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.202.pdf
     // SHA3 depends on keccak-p[1600,24] for 24 rounds of cyclic calculation.
     for (uint32_t i = 0; i < 24; i += 2) {
-        Round((uint64_t *)(uintptr_t)state, (uint64_t *)(uintptr_t)stTmp, i);
-        Round((uint64_t *)(uintptr_t)stTmp, (uint64_t *)(uintptr_t)state, i + 1);
+        Round(state, stTmp, i);
+        Round(stTmp, state, i + 1);
     }
 }
 

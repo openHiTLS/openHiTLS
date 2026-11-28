@@ -474,7 +474,7 @@ static int32_t ChainShake256(const uint8_t *x, uint32_t xLen, uint32_t start, ui
 
         pSt[padOffset] = 0x1f; // char for padding, sha3_* use 0x06 and shake_* use 0x1f
         pSt[CRYPT_SHAKE256_BLOCKSIZE / sizeof(uint64_t) - 1] = (uint64_t)1 << 63;
-        SHA3_Keccak((uint8_t *)stateWords);
+        SHA3_Keccak(stateWords);
     }
     for (j = 0; j < nQwords; ++j) {
         PUT_UINT64_LE(pSt[j], output, j << 3);

@@ -482,12 +482,6 @@ int32_t MLDSA_RejNTTPolyPair(int32_t *a0, int32_t *a1, const uint8_t *seed0, con
     Keccakx2Absorb(state, CRYPT_SHAKE128_BLOCKSIZE, seed0, seed1, MLDSA_SEED_EXTEND_BYTES_LEN, 0x1F);
     Keccakx2Squeeze(buf0, buf1, INIT_BLOCKS, CRYPT_SHAKE128_BLOCKSIZE, state);
 
-    /* The ASM rejection kernel expects little-endian uint32_t words. */
-    for (uint32_t k = 0; k < INIT_LEN / 4; k++) {
-        ((uint32_t *)buf0)[k] = CRYPT_HTOLE32(((uint32_t *)buf0)[k]);
-        ((uint32_t *)buf1)[k] = CRYPT_HTOLE32(((uint32_t *)buf1)[k]);
-    }
-
     uint32_t i0 = (uint32_t)MldRejUniformAsm(a0, buf0, INIT_LEN, MLD_REJ_UNIFORM_TABLE);
     uint32_t i1 = (uint32_t)MldRejUniformAsm(a1, buf1, INIT_LEN, MLD_REJ_UNIFORM_TABLE);
 
@@ -498,15 +492,13 @@ int32_t MLDSA_RejNTTPolyPair(int32_t *a0, int32_t *a1, const uint8_t *seed0, con
     while (i0 < MLDSA_N || i1 < MLDSA_N) {
         Keccakx2Squeeze(fb0, fb1, 1, CRYPT_SHAKE128_BLOCKSIZE, state);
 
-        const uint32_t *f0 = (const uint32_t *)fb0;
-        const uint32_t *f1 = (const uint32_t *)fb1;
         for (uint32_t j = 0; j + 2 < CRYPT_SHAKE128_BLOCKSIZE / 4; j += 3) {
-            uint32_t w00 = CRYPT_HTOLE32(f0[j]);
-            uint32_t w01 = CRYPT_HTOLE32(f0[j + 1]);
-            uint32_t w02 = CRYPT_HTOLE32(f0[j + 2]);
-            uint32_t w10 = CRYPT_HTOLE32(f1[j]);
-            uint32_t w11 = CRYPT_HTOLE32(f1[j + 1]);
-            uint32_t w12 = CRYPT_HTOLE32(f1[j + 2]);
+            uint32_t w00 = GET_UINT32_LE(fb0, 4 * j);
+            uint32_t w01 = GET_UINT32_LE(fb0, 4 * (j + 1));
+            uint32_t w02 = GET_UINT32_LE(fb0, 4 * (j + 2));
+            uint32_t w10 = GET_UINT32_LE(fb1, 4 * j);
+            uint32_t w11 = GET_UINT32_LE(fb1, 4 * (j + 1));
+            uint32_t w12 = GET_UINT32_LE(fb1, 4 * (j + 2));
 
             int32_t t[4][2];
             t[0][0] = (int32_t)(w00 & 0x7FFFFFU);
