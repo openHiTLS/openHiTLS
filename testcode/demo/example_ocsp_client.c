@@ -26,6 +26,12 @@
  * the request / response with the print interface. The response is verified
  * (response status, nonce, validity, optional signature verification against
  * a trusted CA) and the certificate status is extracted.
+ *
+ * Every resolved responder address is tried in turn. When none of them is
+ * reachable (no DNS, no TCP egress, connect refused/timeout) the demo reports
+ * SKIP and skips the remaining steps instead of failing, so a host that cannot
+ * reach a public OCSP responder still completes successfully. A responder that
+ * does answer but whose response fails to parse or verify still exits 1.
  */
 
 #include <stdio.h>
@@ -320,6 +326,49 @@ static const char *OcspClientNonceStr(int32_t status)
     return "not equal";
 }
 
+/* Connect to the first reachable address in the resolved list. Returns the
+ * connected fd, or -1 with *fatal set when a local socket API failed (which is
+ * a real error rather than an unreachable peer). An unreachable/refused address
+ * is not fatal: the next one is tried. */
+static int OcspClientConnectAny(const struct addrinfo *res, bool *fatal)
+{
+    for (const struct addrinfo *ai = res; ai != NULL; ai = ai->ai_next) {
+        int fd = socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
+        if (fd < 0) {
+            printf("socket failed: %s\n", strerror(errno));
+            *fatal = true;
+            return -1;
+        }
+        int flags = fcntl(fd, F_GETFL, 0);
+        if (flags < 0 || fcntl(fd, F_SETFL, flags | O_NONBLOCK) != 0) {
+            printf("fcntl failed: %s\n", strerror(errno));
+            (void)BSL_SAL_SockClose(fd);
+            *fatal = true;
+            return -1;
+        }
+        int cr = connect(fd, ai->ai_addr, (socklen_t)ai->ai_addrlen);
+        if (cr != 0 && errno != EINPROGRESS) {
+            (void)BSL_SAL_SockClose(fd);
+            continue;
+        }
+        if (cr != 0) {
+            fd_set wset;
+            FD_ZERO(&wset);
+            FD_SET(fd, &wset);
+            struct timeval tv = {OCSP_CLIENT_CONNECT_SEC, 0};
+            cr = select(fd + 1, NULL, &wset, NULL, &tv);
+            int soErr = 0;
+            socklen_t soLen = (socklen_t)sizeof(soErr);
+            if (cr <= 0 || getsockopt(fd, SOL_SOCKET, SO_ERROR, &soErr, &soLen) != 0 || soErr != 0) {
+                (void)BSL_SAL_SockClose(fd);
+                continue;
+            }
+        }
+        return fd;
+    }
+    return -1;
+}
+
 int main(int argc, char *argv[])
 {
     int32_t rc = 1;
@@ -443,7 +492,8 @@ int main(int argc, char *argv[])
     hints.ai_family = AF_UNSPEC;
     hints.ai_socktype = SOCK_STREAM;
     if (getaddrinfo(host, portStr, &hints, &res) != 0 || res == NULL) {
-        printf("getaddrinfo failed for %s\n", host);
+        printf("[SKIP] cannot resolve %s; an OCSP responder is not reachable from this host.\n", host);
+        rc = 0;
         goto EXIT;
     }
     for (struct addrinfo *ai = res; ai != NULL; ai = ai->ai_next) {
@@ -455,38 +505,18 @@ int main(int argc, char *argv[])
         }
     }
 
-    /* Open a real non-blocking TCP socket and connect with a bounded wait. */
-    fd = socket(res->ai_family, res->ai_socktype, res->ai_protocol);
+    /* Open a real non-blocking TCP socket and connect with a bounded wait per
+     * address. When no address is reachable the responder is simply not
+     * available from this host, which is a SKIP rather than a failure. */
+    bool connectFatal = false;
+    fd = OcspClientConnectAny(res, &connectFatal);
     if (fd < 0) {
-        printf("socket failed: %s\n", strerror(errno));
-        goto EXIT;
-    }
-    int flags = fcntl(fd, F_GETFL, 0);
-    if (flags < 0 || fcntl(fd, F_SETFL, flags | O_NONBLOCK) != 0) {
-        printf("fcntl failed: %s\n", strerror(errno));
-        goto EXIT;
-    }
-    int cr = connect(fd, res->ai_addr, (socklen_t)res->ai_addrlen);
-    if (cr != 0 && errno != EINPROGRESS) {
-        printf("connect failed: %s\n", strerror(errno));
-        goto EXIT;
-    }
-    if (cr != 0) {
-        fd_set wset;
-        FD_ZERO(&wset);
-        FD_SET(fd, &wset);
-        struct timeval tv = {OCSP_CLIENT_CONNECT_SEC, 0};
-        cr = select(fd + 1, NULL, &wset, NULL, &tv);
-        if (cr <= 0) {
-            printf("connect timeout.\n");
+        if (connectFatal) {
             goto EXIT;
         }
-        int soErr = 0;
-        socklen_t soLen = (socklen_t)sizeof(soErr);
-        if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &soErr, &soLen) != 0 || soErr != 0) {
-            printf("connect error: %s\n", strerror(soErr));
-            goto EXIT;
-        }
+        printf("[SKIP] no address of %s accepted a TCP connection.\n", host);
+        rc = 0;
+        goto EXIT;
     }
     freeaddrinfo(res);
     res = NULL;
