@@ -1105,10 +1105,16 @@ static int32_t ServerCheckResumeParam(TLS_Ctx *ctx, const ClientHelloMsg *client
 #endif /* HITLS_TLS_FEATURE_ETM */
 #ifdef HITLS_TLS_FEATURE_ALPN
     /* During session resumption, the server processes the ALPN extension in the ClientHello message */
-    return DealResumeAlpnEx(ctx, clientHello);
-#else
-    return HITLS_SUCCESS;
+    ret = DealResumeAlpnEx(ctx, clientHello);
+    if (ret != HITLS_SUCCESS) {
+        return ret;
+    }
 #endif /* HITLS_TLS_FEATURE_ALPN */
+#ifdef HITLS_TLS_FEATURE_RECORD_SIZE_LIMIT
+    /* record_size_limit is not stored in the session, so it is negotiated again during session resumption */
+    ret = ServerDealRecordSizeLimit(ctx, clientHello);
+#endif /* HITLS_TLS_FEATURE_RECORD_SIZE_LIMIT */
+    return ret;
 }
 
 /*

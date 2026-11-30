@@ -1417,3 +1417,66 @@ EXIT:
     HLT_FreeAllProcess();
 }
 /* END_CASE */
+/** @
+* @test HITLS_SDV_TLS_RecSizeLimit_RESUME_FUNC_001
+* @title TLS1.2 server negotiates record_size_limit during session resumption
+* @precon nan
+* @brief 1. Client and server set record size limit 1024 and 2048, complete a full handshake, save the session.
+*        2. Resume the session with new connections.
+* @expect 1. Session is resumed.
+*         2. Both sides negotiate record_size_limit in the abbreviated handshake (RFC 8449 section 4).
+@ */
+/* BEGIN_CASE */
+void HITLS_SDV_TLS_RecSizeLimit_RESUME_FUNC_001(int isSupportTicket)
+{
+    FRAME_Init();
+    HITLS_Config *c_config = NULL;
+    HITLS_Config *s_config = NULL;
+    FRAME_LinkObj *client = NULL;
+    FRAME_LinkObj *server = NULL;
+    HITLS_Session *session = NULL;
+    uint16_t clientLimit = 1024;
+    uint16_t serverLimit = 2048;
+
+    c_config = HITLS_CFG_NewTLS12Config();
+    ASSERT_TRUE(c_config != NULL);
+    s_config = HITLS_CFG_NewTLS12Config();
+    ASSERT_TRUE(s_config != NULL);
+    ASSERT_EQ(HITLS_CFG_SetSessionTicketSupport(c_config, (bool)isSupportTicket), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_CFG_SetSessionTicketSupport(s_config, (bool)isSupportTicket), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_CFG_SetRecordSizeLimit(c_config, clientLimit), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_CFG_SetRecordSizeLimit(s_config, serverLimit), HITLS_SUCCESS);
+
+    client = FRAME_CreateLink(c_config, BSL_UIO_TCP);
+    ASSERT_TRUE(client != NULL);
+    server = FRAME_CreateLink(s_config, BSL_UIO_TCP);
+    ASSERT_TRUE(server != NULL);
+    ASSERT_EQ(FRAME_CreateConnection(client, server, true, HS_STATE_BUTT), HITLS_SUCCESS);
+    session = HITLS_GetDupSession(client->ssl);
+    ASSERT_TRUE(session != NULL);
+    FRAME_FreeLink(client);
+    client = NULL;
+    FRAME_FreeLink(server);
+    server = NULL;
+
+    client = FRAME_CreateLink(c_config, BSL_UIO_TCP);
+    ASSERT_TRUE(client != NULL);
+    server = FRAME_CreateLink(s_config, BSL_UIO_TCP);
+    ASSERT_TRUE(server != NULL);
+    ASSERT_EQ(HITLS_SetSession(client->ssl, session), HITLS_SUCCESS);
+    ASSERT_EQ(FRAME_CreateConnection(client, server, true, HS_STATE_BUTT), HITLS_SUCCESS);
+    ASSERT_TRUE(client->ssl->negotiatedInfo.isResume);
+    ASSERT_TRUE(server->ssl->negotiatedInfo.isResume);
+
+    ASSERT_EQ(server->ssl->negotiatedInfo.recordSizeLimit, serverLimit);
+    ASSERT_EQ(server->ssl->negotiatedInfo.peerRecordSizeLimit, clientLimit);
+    ASSERT_EQ(client->ssl->negotiatedInfo.recordSizeLimit, clientLimit);
+    ASSERT_EQ(client->ssl->negotiatedInfo.peerRecordSizeLimit, serverLimit);
+EXIT:
+    HITLS_CFG_FreeConfig(c_config);
+    HITLS_CFG_FreeConfig(s_config);
+    FRAME_FreeLink(client);
+    FRAME_FreeLink(server);
+    HITLS_SESS_Free(session);
+}
+/* END_CASE */
