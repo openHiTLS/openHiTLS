@@ -61,7 +61,8 @@ int32_t CRYPT_ELGAMAL_PubEnc(const CRYPT_ELGAMAL_Ctx *ctx, const uint8_t *input,
         ret = CRYPT_MEM_ALLOC_FAIL;
         goto EXIT;
     }
-
+    (void)BN_SetFlag(m, CRYPT_BN_FLAG_CONSTTIME);
+    (void)BN_SetFlag(r, CRYPT_BN_FLAG_CONSTTIME);
     ret = BN_Bin2Bn(m, input, inputLen);
     if (ret != CRYPT_SUCCESS) {
         BSL_ERR_PUSH_ERROR(ret);
@@ -150,7 +151,15 @@ int32_t CRYPT_ELGAMAL_PrvDec(const CRYPT_ELGAMAL_Ctx *ctx, const BN_BigNum *c1, 
         BSL_ERR_PUSH_ERROR(CRYPT_NULL_INPUT);
         return CRYPT_NULL_INPUT;
     }
-
+    /*
+     * The ciphertext is c1 = g^k and c2 = m * g^(x*k).
+     * Use a fresh random r for each decryption to blind the private exponent x.
+     * All operations below are modulo p.
+     *
+     * Compute c1_x = c1^(x+r) = c1^x * c1^r and invert c1_x.
+     * Multiplying by c1^r cancels the blinding factor.
+     * m = c2 * (c1_x)^(-1) * c1^r = c2 * (c1^x)^(-1).
+     */
     BN_Optimizer *optimizer = BN_OptimizerCreate();
     if (optimizer == NULL) {
         BSL_ERR_PUSH_ERROR(CRYPT_MEM_ALLOC_FAIL);
@@ -158,17 +167,52 @@ int32_t CRYPT_ELGAMAL_PrvDec(const CRYPT_ELGAMAL_Ctx *ctx, const BN_BigNum *c1, 
     }
 
     uint32_t bits = CRYPT_ELGAMAL_GetBits(ctx);
+    BN_BigNum *top = BN_Create(bits);
     BN_BigNum *m = BN_Create(bits);
+    BN_BigNum *blind = BN_Create(bits);
+    BN_BigNum *blindExp = BN_Create(bits + 1);
+    BN_BigNum *c1_r = BN_Create(bits);
     BN_BigNum *c1_x = BN_Create(bits);
     BN_BigNum *c1_x_inv = BN_Create(bits);
-    bool createFailed = (m == NULL || c1_x == NULL || c1_x_inv == NULL);
+    bool createFailed = (top == NULL || m == NULL || blind == NULL || blindExp == NULL || c1_r == NULL ||
+                         c1_x == NULL || c1_x_inv == NULL);
     if (createFailed) {
         BSL_ERR_PUSH_ERROR(CRYPT_MEM_ALLOC_FAIL);
         ret = CRYPT_MEM_ALLOC_FAIL;
         goto EXIT;
     }
+    (void)BN_SetFlag(blind, CRYPT_BN_FLAG_CONSTTIME);
+    (void)BN_SetFlag(blindExp, CRYPT_BN_FLAG_CONSTTIME);
 
-    ret = BN_ModExp(c1_x, c1, prvKey->x, prvKey->p, optimizer);
+    ret = BN_SubLimb(top, prvKey->p, 1);
+    if (ret != CRYPT_SUCCESS) {
+        BSL_ERR_PUSH_ERROR(ret);
+        goto EXIT;
+    }
+
+    ret = BN_RandRangeEx(ctx->libCtx, blind, top);
+    if (ret != CRYPT_SUCCESS) {
+        BSL_ERR_PUSH_ERROR(ret);
+        goto EXIT;
+    }
+    if (BN_IsZero(blind) || BN_IsOne(blind)) {
+        ret = CRYPT_BN_RAND_GEN_FAIL;
+        BSL_ERR_PUSH_ERROR(CRYPT_BN_RAND_GEN_FAIL);
+        goto EXIT; 
+    }
+    ret = BN_Add(blindExp, prvKey->x, blind);
+    if (ret != CRYPT_SUCCESS) {
+        BSL_ERR_PUSH_ERROR(ret);
+        goto EXIT;
+    }
+
+    ret = BN_ModExp(c1_r, c1, blind, prvKey->p, optimizer);
+    if (ret != CRYPT_SUCCESS) {
+        BSL_ERR_PUSH_ERROR(ret);
+        goto EXIT;
+    }
+
+    ret = BN_ModExp(c1_x, c1, blindExp, prvKey->p, optimizer);
     if (ret != CRYPT_SUCCESS) {
         BSL_ERR_PUSH_ERROR(ret);
         goto EXIT;
@@ -186,12 +230,22 @@ int32_t CRYPT_ELGAMAL_PrvDec(const CRYPT_ELGAMAL_Ctx *ctx, const BN_BigNum *c1, 
         goto EXIT;
     }
 
+    ret = BN_ModMul(m, m, c1_r, prvKey->p, optimizer);
+    if (ret != CRYPT_SUCCESS) {
+        BSL_ERR_PUSH_ERROR(ret);
+        goto EXIT;
+    }
+
     ret = BN_Bn2Bin(m, out, outLen);
     if (ret != CRYPT_SUCCESS) {
         BSL_ERR_PUSH_ERROR(ret);
     }
 EXIT:
+    BN_Destroy(top);
     BN_Destroy(m);
+    BN_Destroy(blind);
+    BN_Destroy(blindExp);
+    BN_Destroy(c1_r);
     BN_Destroy(c1_x);
     BN_Destroy(c1_x_inv);
     BN_OptimizerDestroy(optimizer);

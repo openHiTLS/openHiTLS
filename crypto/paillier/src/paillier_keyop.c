@@ -163,6 +163,22 @@ static int32_t SetPubBasicCheck(const CRYPT_PAILLIER_Ctx *ctx, const CRYPT_Paill
     return CRYPT_SUCCESS;
 }
 
+static int32_t SetPubGeneratorFlag(CRYPT_PAILLIER_PubKey *pubKey, uint32_t bits)
+{
+    BN_BigNum *expected = BN_Create(bits + 1);
+    if (expected == NULL) {
+        BSL_ERR_PUSH_ERROR(CRYPT_MEM_ALLOC_FAIL);
+        return CRYPT_MEM_ALLOC_FAIL;
+    }
+
+    int32_t ret = BN_AddLimb(expected, pubKey->n, 1);
+    if (ret == CRYPT_SUCCESS) {
+        pubKey->useFastGenerator = BN_Cmp(pubKey->g, expected) == 0;
+    }
+    BN_Destroy(expected);
+    return ret;
+}
+
 int32_t CRYPT_PAILLIER_SetPubKey(CRYPT_PAILLIER_Ctx *ctx, const CRYPT_PaillierPub *pub)
 {
     int32_t ret = SetPubBasicCheck(ctx, pub);
@@ -185,6 +201,7 @@ int32_t CRYPT_PAILLIER_SetPubKey(CRYPT_PAILLIER_Ctx *ctx, const CRYPT_PaillierPu
         goto ERR;
     }
     GOTO_ERR_IF(BN_Bin2Bn(newPub->g, pub->g, pub->gLen), ret);
+    GOTO_ERR_IF_EX(SetPubGeneratorFlag(newPub, bnBits), ret);
     GOTO_ERR_IF(BN_Bin2Bn(newPub->n2, pub->n2, pub->n2Len), ret);
 
     GOTO_ERR_IF(CheckSquare(newPub->n2, newPub->n, pub->nLen * 8), ret);

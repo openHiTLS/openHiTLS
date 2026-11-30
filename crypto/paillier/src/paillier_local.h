@@ -32,6 +32,7 @@ typedef struct {
     BN_BigNum *n;  // modulo Value - converted.Not in char
     BN_BigNum *g;  // modulo Value -converted.Not in char
     BN_BigNum *n2; // square of n
+    bool useFastGenerator;
 } CRYPT_PAILLIER_PubKey;
 
 typedef struct {

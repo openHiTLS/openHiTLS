@@ -729,7 +729,11 @@ void SDV_CRYPTO_ELGAMAL_DEC_API_TC001(Hex *p, Hex *g ,Hex *x,  Hex *in, int isPr
     prvkey.key.elgamalPrv.gLen = g->len;
 
     TestMemInit();
-
+    if (isProvider) {
+        ASSERT_EQ(TestRandInitSelfCheck(), CRYPT_SUCCESS);
+    } else {
+        ASSERT_EQ(TestRandInit(), CRYPT_SUCCESS);
+    }
     pkey = TestPkeyNewCtx(NULL, CRYPT_PKEY_ELGAMAL, CRYPT_EAL_PKEY_CIPHER_OPERATE,
         "provider=default", isProvider);
     ASSERT_TRUE(pkey != NULL);
@@ -752,6 +756,7 @@ void SDV_CRYPTO_ELGAMAL_DEC_API_TC001(Hex *p, Hex *g ,Hex *x,  Hex *in, int isPr
     ASSERT_EQ(CRYPT_EAL_PkeyDecrypt(pkey, in->x, in->len, crypt, &cryptLen), CRYPT_SUCCESS);
 EXIT:
     CRYPT_EAL_PkeyFreeCtx(pkey);
+    TestRandDeInit();
 }
 /* END_CASE */
 

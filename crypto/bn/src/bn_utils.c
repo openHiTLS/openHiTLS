@@ -24,11 +24,35 @@
 #include "bsl_sal.h"
 #include "bsl_bytes.h"
 
+static int32_t BN_Bin2BnConstTime(BN_BigNum *r, const uint8_t *bin, uint32_t binLen)
+{
+    // clean old values in r
+    (void)BN_Zeroize(r);
+    uint32_t limbs = binLen / sizeof(BN_UINT) + (binLen % sizeof(BN_UINT) != 0);
+    if (limbs > r->room) {
+        int32_t ret = BN_Extend(r, limbs);
+        if (ret != CRYPT_SUCCESS) {
+            BSL_ERR_PUSH_ERROR(ret);
+            return ret;
+        }
+    }
+    for (uint32_t i = 0; i < binLen; i++) {
+        uint32_t shift = (i % sizeof(BN_UINT)) * 8U;
+        r->data[i / sizeof(BN_UINT)] |= (BN_UINT)bin[binLen - 1U - i] << shift;
+    }
+    r->size = BinFixSizeConsttime(r->data, limbs);
+    r->sign = false;
+    return CRYPT_SUCCESS;
+}
+
 int32_t BN_Bin2Bn(BN_BigNum *r, const uint8_t *bin, uint32_t binLen)
 {
     if (r == NULL || bin == NULL) {
         BSL_ERR_PUSH_ERROR(CRYPT_NULL_INPUT);
         return CRYPT_NULL_INPUT;
+    }
+    if ((r->flag & CRYPT_BN_FLAG_CONSTTIME) != 0) {
+        return BN_Bin2BnConstTime(r, bin, binLen);
     }
     (void)BN_Zeroize(r);
     uint32_t zeroNum = 0;

@@ -1397,7 +1397,7 @@
                 ".features": ["paillier"],
                 ".srcs": "crypto/paillier/src/*.c",
                 ".deps": ["crypto::bn"],
-                ".include": ["crypto/eal/src"]
+                ".include": ["crypto/eal/src", "crypto/bn/src"]
             },
             "elgamal": {
                 ".features": ["elgamal"],
