@@ -605,13 +605,16 @@ int main(int argc, char *argv[])
     }
     printf("[7] SingleResponse matches request : yes\n");
 
-    HITLS_OCSP_CertStatus certStatus = HITLS_OCSP_CERT_STATUS_UNKNOWN;
+    /* The ctrl command documents int32_t*, so use a plain int32_t: an enum
+     * variable may be narrower than int (e.g. under -fshort-enums) and the
+     * length check would then reject it. */
+    int32_t certStatus = HITLS_OCSP_CERT_STATUS_UNKNOWN;
     ret = HITLS_OCSP_SingleRespCtrl(single, HITLS_OCSP_SINGLERESP_GET_CERT_STATUS, &certStatus, sizeof(certStatus));
     if (ret != HITLS_PKI_SUCCESS) {
         printf("[8] cert status    : failed (ret=0x%x)\n", (unsigned)ret);
         goto EXIT;
     }
-    printf("[8] cert status    : %s\n", HITLS_OCSP_CertStatusToStr(certStatus));
+    printf("[8] cert status    : %s\n", HITLS_OCSP_CertStatusToStr((HITLS_OCSP_CertStatus)certStatus));
 
     /* nextUpdate is optional: disable maxage when present, else use the fallback. */
     BSL_TIME nextUpdate = {0};
