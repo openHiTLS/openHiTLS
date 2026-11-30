@@ -38,7 +38,7 @@
         }                            \
     } while (0)
 
-static McelieceParams g_allMcelieceParams[] = {
+static const McelieceParams g_allMcelieceParams[] = {
     /* [PQC_ALG_ID_MCELIECE_6688128] */
     {
         .algId = CRYPT_KEM_TYPE_MCELIECE_6688128,
@@ -281,7 +281,7 @@ static McelieceParams g_allMcelieceParams[] = {
     },
 };
 
-static McelieceParams *McelieceGetParamsById(int32_t algId)
+static const McelieceParams *McelieceGetParamsById(int32_t algId)
 {
     const int32_t base = CRYPT_KEM_TYPE_MCELIECE_6688128;
     const int32_t max = CRYPT_KEM_TYPE_MCELIECE_8192128_PCF;
@@ -309,8 +309,7 @@ static void PrivateKeyFree(CMPrivateKey *sk, const McelieceParams *params)
             BSL_SAL_CleanseData(sk->s, params->nBytes);
             BSL_SAL_FREE(sk->s);
         }
-        BSL_SAL_CleanseData(sk->delta, MCELIECE_L_BYTES);
-        BSL_SAL_FREE(sk);
+        BSL_SAL_ClearFree(sk, sizeof(CMPrivateKey));
     }
 }
 
@@ -885,7 +884,9 @@ int32_t McElieceEncapsInternal(CRYPT_MCELIECE_Ctx *ctx, uint8_t *ciphertext, uin
         uint8_t hashIn[1 + MCELIECE_NBYTES_MAX];
         hashIn[0] = 2;
         memcpy(hashIn + 1, e, ctx->para->nBytes);
-        GOTO_ERR_IF(McElieceShake256(c1, MCELIECE_L_BYTES, hashIn, ctx->para->nBytes + 1), ret);
+        ret = McElieceShake256(c1, MCELIECE_L_BYTES, hashIn, ctx->para->nBytes + 1);
+        BSL_SAL_CleanseData(hashIn, sizeof(hashIn));
+        GOTO_ERR_IF_TRUE(ret != CRYPT_SUCCESS, ret);
     }
     uint8_t prefix = 1;
     ret = ComputeSessionKeyWithPrefix(sessionKey, prefix, e, ciphertext, ctx->para);

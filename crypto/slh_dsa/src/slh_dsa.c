@@ -204,7 +204,7 @@ static uint32_t CAdrsGetAdrsLen(void)
     return SLH_DSA_ADRS_COMPRESSED_LEN;
 }
 
-static CryptAdrsOps g_adrsOps[2] = {{
+static const CryptAdrsOps g_adrsOps[2] = {{
     .setLayerAddr = UCAdrsSetLayerAddr,
     .setTreeAddr = UCAdrsSetTreeAddr,
     .setType = UCAdrsSetType,

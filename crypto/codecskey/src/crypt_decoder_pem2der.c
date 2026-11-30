@@ -115,7 +115,7 @@ int32_t DECODER_Pem2DerDecode(void *ctx, const BSL_Param *inParam, BSL_Param **o
     decoderCtx->outType = dataType;
     ret = CRYPT_DECODE_ConstructBufferOutParam(inParam, outParam, asn1Encode, asn1Len);
     if (ret != CRYPT_SUCCESS) {
-        BSL_SAL_Free(asn1Encode);
+        BSL_SAL_ClearFree(asn1Encode, asn1Len);
     }
     return ret;
 }

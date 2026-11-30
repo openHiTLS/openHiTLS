@@ -105,9 +105,10 @@ void EncodeVector(uint8_t *errorVector, const GFMatrix *matT, uint8_t *ciphertex
     ShiftErrorMt(errorVector + (params->mt >> 3), (uint8_t *)shiftError, params->mt, params->k);
     // T & shiftError 
     ComputeParity(ciphertext, (const uint8_t *)shiftError, matT, params);
+    BSL_SAL_CleanseData(shiftError, sizeof(shiftError));
 }
 
-static void PositionToEConstTime(const uint16_t *posList, McelieceParams *para, uint8_t *e)
+static void PositionToEConstTime(const uint16_t *posList, const McelieceParams *para, uint8_t *e)
 {
 // Build the output in 64-bit words while keeping output addresses independent of the error positions.
     uint64_t bitValues[MCELIECE_T_MAX];
@@ -212,18 +213,15 @@ int32_t ComputeSyndrome(const uint8_t *received, const GFPolynomial *g, const ui
 {
     const int32_t syndLen = params->t << 1;
 
-    uint16_t *gAlpha = (uint16_t *)BSL_SAL_Malloc(params->n * sizeof(uint16_t));
     uint16_t *invG2 = (uint16_t *)BSL_SAL_Malloc(params->n * sizeof(uint16_t));
-    if (gAlpha == NULL || invG2 == NULL) {
-        BSL_SAL_FREE(gAlpha);
-        BSL_SAL_FREE(invG2);
+    if (invG2 == NULL) {
         BSL_ERR_PUSH_ERROR(CRYPT_MEM_ALLOC_FAIL);
         return CRYPT_MEM_ALLOC_FAIL;
     }
 
     for (int32_t i = 0; i < params->n; i++) {
-        gAlpha[i] = GFPolyEval(g, alpha[i]);
-        invG2[i] = GFInverse(GFMultiplication(gAlpha[i], gAlpha[i]));
+        uint16_t val = GFPolyEval(g, alpha[i]);
+        invG2[i] = GFInverse(GFMultiplication(val, val));
     }
 
     for (int32_t j = 0; j < syndLen; j++) {
@@ -238,7 +236,6 @@ int32_t ComputeSyndrome(const uint8_t *received, const GFPolynomial *g, const ui
         }
         syndrome[j] = acc;
     }
-    BSL_SAL_ClearFree(gAlpha, params->n * sizeof(uint16_t));
     BSL_SAL_ClearFree(invG2, params->n * sizeof(uint16_t));
     return CRYPT_SUCCESS;
 }

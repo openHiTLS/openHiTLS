@@ -1126,6 +1126,7 @@ int32_t MLDSA_SignInternal(const CRYPT_ML_DSA_Ctx *ctx, const CRYPT_Data *msg, u
     uint8_t uBuf[MLDSA_XOF_MSG_LEN];
     uint8_t tr[MLDSA_TR_MSG_LEN];
     uint8_t signSeed[MLDSA_SIGNING_SEED_LEN + MLDSA_SEED_BYTES_LEN];
+    uint8_t cTilde[MLDSA_XOF_MSG_LEN];
 
     // The w1Len length of MLDSA44 and MLDSA65 is 768, and the w1Len length of MLDSA87 is 1024.
     uint32_t w1Len = (ctx->info->k == 4 || ctx->info->k == 6) ? 768 : 1024;
@@ -1166,10 +1167,10 @@ int32_t MLDSA_SignInternal(const CRYPT_ML_DSA_Ctx *ctx, const CRYPT_Data *msg, u
 
         // 𝑐 ← H(μ||w1Encode(w1), 𝜆/4)
         W1Encode(ctx, w1Buf, st.w1);
-        GOTO_ERR_IF(HashFuncH(uBuf, MLDSA_XOF_MSG_LEN, w1Buf, w1Len, out, cBufLen), ret);
+        GOTO_ERR_IF(HashFuncH(uBuf, MLDSA_XOF_MSG_LEN, w1Buf, w1Len, cTilde, cBufLen), ret);
         (void)memset_s(c, sizeof(c), 0, sizeof(c));
         // 𝑐 ∈ 𝑅𝑞 ← SampleInBall(c)
-        GOTO_ERR_IF(SampleInBall(ctx, out, cBufLen, c), ret);
+        GOTO_ERR_IF(SampleInBall(ctx, cTilde, cBufLen, c), ret);
         // 𝑐 ← NTT(𝑐)
         MLDSA_ComputesNTT(c);
 
@@ -1199,12 +1200,14 @@ int32_t MLDSA_SignInternal(const CRYPT_ML_DSA_Ctx *ctx, const CRYPT_Data *msg, u
     } while (true);
 
     *outLen = ctx->info->signatureLen;
+    (void)memcpy_s(out, *outLen, cTilde, cBufLen);
     // σ ← sigEncode(𝑐, z̃ mod±𝑞, h)
     SigEncode(ctx, out + cBufLen, *outLen - cBufLen, st.z, st.h);
 ERR:
     BSL_SAL_ClearFree(st.bufAddr, st.bufSize);
     BSL_SAL_ClearFree(w1Buf, w1Len);
     BSL_SAL_CleanseData(signSeed, sizeof(signSeed));
+    BSL_SAL_CleanseData(cTilde, sizeof(cTilde));
     BSL_SAL_CleanseData(p, sizeof(p));
     return ret;
 }

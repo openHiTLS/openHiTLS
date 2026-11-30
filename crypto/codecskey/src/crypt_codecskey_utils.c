@@ -860,7 +860,7 @@ int32_t CRYPT_DECODE_ParseEncDataAsn1(CRYPT_EAL_LibCtx *libctx, const char *attr
             &keyBuff, output, &dataLen);
         if (ret != CRYPT_SUCCESS) {
             (void)memset_s(key, sizeof(key), 0, sizeof(key));
-            BSL_SAL_Free(output);
+            BSL_SAL_ClearFree(output, encPara->enData->dataLen);
             BSL_ERR_PUSH_ERROR(ret);
             return ret;
         }

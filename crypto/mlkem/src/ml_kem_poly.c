@@ -16,6 +16,7 @@
 #include "hitls_build.h"
 #ifdef HITLS_CRYPTO_MLKEM
 #include "ml_kem_local.h"
+#include "bsl_sal.h"
 
 // basecase multiplication: add to polyH but not override it
 static void BaseMulAdd(int32_t polyH[2], const int16_t f0, const int16_t f1, const int16_t g0, const int16_t g1,
@@ -90,6 +91,7 @@ void MLKEM_MatrixMulAdd(uint8_t k, int16_t **matrix, int16_t **polyVec, int16_t 
         PolyReduce(*currOutPoly, tmps);
         ++currOutPoly;
     }
+    BSL_SAL_CleanseData(tmps, sizeof(tmps));
 }
 
 // polyVecOut += (matrix^T * polyVec): add to polyVecOut but not override it
@@ -107,6 +109,7 @@ void MLKEM_TransposeMatrixMulAdd(uint8_t k, int16_t **matrix, int16_t **polyVec,
             ++currVecPoly;
         }
         PolyReduce(*currOutPoly, tmps);
+        BSL_SAL_CleanseData(tmps, sizeof(tmps));
         ++currOutPoly;
     }
 }
@@ -119,6 +122,7 @@ void MLKEM_VectorInnerProductAddUseCache(uint8_t k, int16_t **polyVec1, int16_t 
         CircMulAddUseCache(tmps, polyVec1[i], polyVec2[i], mulCache[i]);
     }
     PolyReduce(polyOut, tmps);
+    BSL_SAL_CleanseData(tmps, sizeof(tmps));
 }
 
 void MLKEM_VectorInnerProductAdd(uint8_t k, int16_t **polyVec1, int16_t **polyVec2, int16_t *polyOut,
@@ -129,6 +133,7 @@ void MLKEM_VectorInnerProductAdd(uint8_t k, int16_t **polyVec1, int16_t **polyVe
         CircMulAdd(tmps, polyVec1[i], polyVec2[i], factor);
     }
     PolyReduce(polyOut, tmps);
+    BSL_SAL_CleanseData(tmps, sizeof(tmps));
 }
 
 void MLKEM_SamplePolyCBD(int16_t *polyF, uint8_t *buf, uint8_t eta)

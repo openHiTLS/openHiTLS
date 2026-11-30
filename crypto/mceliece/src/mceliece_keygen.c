@@ -490,15 +490,9 @@ static int32_t ReduceToSystematicForm(uint8_t *mat, const int32_t colsBytes, uin
 
 static int32_t KeyGenLoop(const uint8_t *sBitsPtr, const uint8_t *fieldOrderingBitsPtr,
                           const uint8_t *irreduciblePolyBitsPtr, CMPublicKey *pk, CMPrivateKey *sk,
-                          const McelieceParams *params, bool isSemi)
+                          const McelieceParams *params, bool isSemi, uint16_t *pi, GFMatrix *tmpH)
 {
     int32_t ret;
-    uint16_t *pi = (uint16_t *)BSL_SAL_Malloc(sizeof(uint16_t) * MCELIECE_Q);
-    GFMatrix *tmpH = MatrixCreate(params->mt, params->n);
-    if (pi == NULL || tmpH == NULL) {
-        ret = CRYPT_MEM_ALLOC_FAIL;
-        goto EXIT;
-    }
     ret = GenGoppa(irreduciblePolyBitsPtr, fieldOrderingBitsPtr, params, sk, pi);
     if (ret != CRYPT_SUCCESS) {
         goto EXIT;
@@ -529,8 +523,6 @@ static int32_t KeyGenLoop(const uint8_t *sBitsPtr, const uint8_t *fieldOrderingB
     memcpy(sk->s, sBitsPtr, params->nBytes);
 
 EXIT:
-    MatrixFree(tmpH);
-    BSL_SAL_ClearFree(pi, MCELIECE_Q * sizeof(uint16_t));
     return ret;
 }
 
@@ -563,18 +555,20 @@ int32_t SeededKeyGenInternal(const uint8_t *delta, CMPublicKey *pk, CMPrivateKey
     uint32_t deltaPrimeByteLen = (deltaPrimeBitLen + 7) / 8;
 
     uint8_t *rndE = (uint8_t *)BSL_SAL_Malloc(prgOutputByteLen);
-    if (rndE == NULL) {
-        return CRYPT_MEM_ALLOC_FAIL;
+    uint16_t *pi = (uint16_t *)BSL_SAL_Malloc(sizeof(uint16_t) * MCELIECE_Q);
+    GFMatrix *tmpH = MatrixCreate(params->mt, params->n);
+    int32_t ret = CRYPT_MEM_ALLOC_FAIL;
+    if (rndE == NULL || pi == NULL || tmpH == NULL) {
+        BSL_ERR_PUSH_ERROR(ret);
+        goto EXIT;
     }
     (void)memcpy_s(sk->delta, deltaPrimeByteLen, delta, deltaPrimeByteLen);
-    int32_t ret;
     for (int32_t attempt = 0; attempt < MCELIECE_MAX_TRY_COUNT; attempt++) {
         uint8_t deltaPrime[MCELIECE_L_BYTES];
         ret = McEliecePrg(sk->delta, rndE, prgOutputByteLen);
         if (ret != CRYPT_SUCCESS) {
             BSL_ERR_PUSH_ERROR(ret);
-            BSL_SAL_ClearFree(rndE, prgOutputByteLen);
-            return ret;
+            goto EXIT;
         }
         (void)memcpy_s(deltaPrime, deltaPrimeByteLen, rndE + prgOutputByteLen - deltaPrimeByteLen, deltaPrimeByteLen);
 
@@ -582,12 +576,15 @@ int32_t SeededKeyGenInternal(const uint8_t *delta, CMPublicKey *pk, CMPrivateKey
         const uint8_t *fieldOrderingBitsPtr = rndE + sByteLen;
         const uint8_t *irreducibleBitsPtr = fieldOrderingBitsPtr + fieldOrderingByteLen;
 
-        ret = KeyGenLoop(sBitsPtr, fieldOrderingBitsPtr, irreducibleBitsPtr, pk, sk, params, isSemi);
+        ret = KeyGenLoop(sBitsPtr, fieldOrderingBitsPtr, irreducibleBitsPtr, pk, sk, params, isSemi, pi, tmpH);
         if (ret == CRYPT_SUCCESS || ret != CRYPT_MCELIECE_KEYGEN_FAIL) {
             break;
         }
         (void)memcpy_s(sk->delta, MCELIECE_L_BYTES, deltaPrime, MCELIECE_L_BYTES);
     }
+EXIT:
+    MatrixFree(tmpH);
+    BSL_SAL_ClearFree(pi, MCELIECE_Q * sizeof(uint16_t));
     BSL_SAL_ClearFree(rndE, prgOutputByteLen);
     return ret;
 }
