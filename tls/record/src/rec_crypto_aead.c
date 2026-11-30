@@ -241,6 +241,7 @@ static int32_t AeadDecrypt(TLS_Ctx *ctx, RecConnState *state, const REC_TextInpu
     if (ret != HITLS_SUCCESS) {
         BSL_LOG_BINLOG_FIXLEN(BINLOG_ID15396, BSL_LOG_LEVEL_ERR, BSL_LOG_BINLOG_TYPE_RUN,
             "decrypt record error. ret:%d", ret, 0, 0, 0);
+#ifdef HITLS_TLS_PROTO_TLS13
         /*
          * Rejected 0-RTT data (RFC 8446 section 4.2.10, behaviour 1): the client offered early
          * data and this server rejected it, so trial decryption with the handshake traffic key
@@ -253,6 +254,7 @@ static int32_t AeadDecrypt(TLS_Ctx *ctx, RecConnState *state, const REC_TextInpu
                 "discard early data record (deprotection failure)", 0, 0, 0, 0);
             return HITLS_REC_NORMAL_RECV_BUF_EMPTY;
         }
+#endif /* HITLS_TLS_PROTO_TLS13 */
         if (BSL_UIO_GetUioChainTransportType(ctx->uio, BSL_UIO_SCTP)) {
             ctx->method.sendAlert(ctx, ALERT_LEVEL_FATAL, ALERT_BAD_RECORD_MAC);
             return HITLS_REC_BAD_RECORD_MAC;

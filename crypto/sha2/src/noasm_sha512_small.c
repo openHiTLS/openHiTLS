@@ -73,19 +73,16 @@ static inline void Sha512ExtendMessage(uint64_t *w, uint32_t t)
 }
 
 // Perform the main hash computation
-static inline void Sha512Compress(uint64_t *state, uint64_t w, uint64_t k)
+static inline void Sha512Compress(uint64_t *state, uint64_t wk)
 {
-    uint64_t t1 = state[7] + SHA512_BSIG1(state[4]) + SHA512_CH(state[4], state[5], state[6]) + k + w;
+    uint64_t t1 = state[7] + SHA512_BSIG1(state[4]) + SHA512_CH(state[4], state[5], state[6]) + wk;
     uint64_t t2 = SHA512_BSIG0(state[0]) + SHA512_MAJ(state[0], state[1], state[2]);
 
-    state[7] = state[6];       // h = g
-    state[6] = state[5];       // g = f
-    state[5] = state[4];       // f = e
-    state[4] = state[3] + t1;  // e = d + T1
-    state[3] = state[2];       // d = c
-    state[2] = state[1];       // c = b
-    state[1] = state[0];       // b = a
-    state[0] = t1 + t2;        // a = T1 + T2
+    for (uint32_t i = 7; i > 0; i--) {
+        state[i] = state[i - 1];
+    }
+    state[4] += t1;
+    state[0] = t1 + t2;
 }
 
 void SHA512CompressMultiBlocks(uint64_t hash[8], const uint8_t *bl, uint32_t bcnt)
@@ -105,13 +102,13 @@ void SHA512CompressMultiBlocks(uint64_t hash[8], const uint8_t *bl, uint32_t bcn
         // Handle the first 16 rounds
         for (t = 0; t < 16; t++) {
             w[t] = Uint64FromBeBytes(block + t * 8);
-            Sha512Compress(state, w[t], K512[t]);
+            Sha512Compress(state, w[t] + K512[t]);
         }
 
         // 16th - 79th round of operation, corresponding to steps 1 and 3 in rfc6234 6.4
         for (t = 16; t < 80; t++) {
             Sha512ExtendMessage(w, t);
-            Sha512Compress(state, w[t & 0xF], K512[t]);
+            Sha512Compress(state, w[t & 0xF] + K512[t]);
         }
 
         // RFC6234 STEP 4: Compute the intermediate hash value H(i)

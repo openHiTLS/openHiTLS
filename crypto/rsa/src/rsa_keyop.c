@@ -14,6 +14,7 @@
  */
 
 #include "hitls_build.h"
+#include <stddef.h>
 #ifdef HITLS_CRYPTO_RSA
 
 #include "crypt_types.h"
@@ -25,7 +26,7 @@
 #include <string.h>
 #include "bsl_sal.h"
 
-static int32_t SetPrvPara(const CRYPT_RSA_PrvKey *prvKey, const CRYPT_RsaPrv *prv)
+static NOINLINE int32_t SetPrvPara(const CRYPT_RSA_PrvKey *prvKey, const CRYPT_RsaPrv *prv)
 {
     (void)BN_Bin2Bn(prvKey->n, prv->n, prv->nLen);
 
@@ -249,25 +250,41 @@ static int32_t GetPrvBasicCheck(const CRYPT_RSA_Ctx *ctx, const CRYPT_RsaPrv *pr
     return CRYPT_SUCCESS;
 }
 
+#define RSA_PRV_FIELD(key, member)                                                                                     \
+    {CRYPT_PARAM_RSA_##key - CRYPT_PARAM_RSA_BASE, offsetof(CRYPT_RSA_PrvKey, member), offsetof(CRYPT_RsaPrv, member), \
+     offsetof(CRYPT_RsaPrv, member##Len)}
+
+typedef struct {
+    uint8_t keyOffset;
+    uint8_t bnOffset;
+    uint8_t valueOffset;
+    uint8_t lenOffset;
+} RsaPrvField;
+
+static const RsaPrvField g_prvFields[] = {
+    RSA_PRV_FIELD(N, n), RSA_PRV_FIELD(D, d),   RSA_PRV_FIELD(E, e),   RSA_PRV_FIELD(P, p),
+    RSA_PRV_FIELD(Q, q), RSA_PRV_FIELD(DQ, dQ), RSA_PRV_FIELD(DP, dP), RSA_PRV_FIELD(QINV, qInv),
+};
+
+#undef RSA_PRV_FIELD
+
+enum { RSA_PRV_FIELD_COUNT = sizeof(g_prvFields) / sizeof(g_prvFields[0]) };
+
 int32_t CRYPT_RSA_GetPrvKey(const CRYPT_RSA_Ctx *ctx, CRYPT_RsaPrv *prv)
 {
     int32_t ret = GetPrvBasicCheck(ctx, prv);
     if (ret != CRYPT_SUCCESS) {
         return ret;
     }
-    GOTO_ERR_IF(BN_Bn2Bin(ctx->prvKey->n, prv->n, &prv->nLen), ret);
-    GOTO_ERR_IF(BN_Bn2Bin(ctx->prvKey->d, prv->d, &prv->dLen), ret);
-    if (prv->e != NULL) {
-        GOTO_ERR_IF(BN_Bn2Bin(ctx->prvKey->e, prv->e, &prv->eLen), ret);
-    }
-    if (prv->p != NULL) {
-        GOTO_ERR_IF(BN_Bn2Bin(ctx->prvKey->p, prv->p, &prv->pLen), ret);
-        GOTO_ERR_IF(BN_Bn2Bin(ctx->prvKey->q, prv->q, &prv->qLen), ret);
-    }
-    if (prv->dQ != NULL) {
-        GOTO_ERR_IF(BN_Bn2Bin(ctx->prvKey->dQ, prv->dQ, &prv->dQLen), ret);
-        GOTO_ERR_IF(BN_Bn2Bin(ctx->prvKey->dP, prv->dP, &prv->dPLen), ret);
-        GOTO_ERR_IF(BN_Bn2Bin(ctx->prvKey->qInv, prv->qInv, &prv->qInvLen), ret);
+    for (uint32_t i = 0; i < RSA_PRV_FIELD_COUNT; i++) {
+        const RsaPrvField *field = &g_prvFields[i];
+        uint8_t *data = *CRYPT_FIELD_REF(uint8_t *, prv, field->valueOffset);
+        if (i >= 2 && data == NULL) {
+            continue;
+        }
+        const BN_BigNum *bn = *(BN_BigNum *const *)((const uint8_t *)ctx->prvKey + field->bnOffset);
+        uint32_t *len = CRYPT_FIELD_REF(uint32_t, prv, field->lenOffset);
+        GOTO_ERR_IF_EX(BN_Bn2Bin(bn, data, len), ret);
     }
     return CRYPT_SUCCESS;
 
@@ -335,38 +352,23 @@ int32_t CRYPT_RSA_GetPrvKeyEx(const CRYPT_RSA_Ctx *ctx, BSL_Param *para)
         BSL_ERR_PUSH_ERROR(CRYPT_NULL_INPUT);
         return CRYPT_NULL_INPUT;
     }
-    CRYPT_RsaPrv prv =  {0};
-    BSL_Param *paramN = GetParamValue(para, CRYPT_PARAM_RSA_N, &prv.n, &prv.nLen);
-    BSL_Param *paramD = GetParamValue(para, CRYPT_PARAM_RSA_D, &prv.d, &prv.dLen);
-    BSL_Param *paramE = GetParamValue(para, CRYPT_PARAM_RSA_E, &prv.e, &prv.eLen);
-    BSL_Param *paramP = GetParamValue(para, CRYPT_PARAM_RSA_P, &prv.p, &prv.pLen);
-    BSL_Param *paramQ = GetParamValue(para, CRYPT_PARAM_RSA_Q, &prv.q, &prv.qLen);
-    BSL_Param *paramDP = GetParamValue(para, CRYPT_PARAM_RSA_DP, &prv.dP, &prv.dPLen);
-    BSL_Param *paramDQ = GetParamValue(para, CRYPT_PARAM_RSA_DQ, &prv.dQ, &prv.dQLen);
-    BSL_Param *paramQInv = GetParamValue(para, CRYPT_PARAM_RSA_QINV, &prv.qInv, &prv.qInvLen);
+    CRYPT_RsaPrv prv = {0};
+    BSL_Param *params[RSA_PRV_FIELD_COUNT];
+    for (uint32_t i = 0; i < RSA_PRV_FIELD_COUNT; i++) {
+        const RsaPrvField *field = &g_prvFields[i];
+        params[i] = GetParamValue(para, CRYPT_PARAM_RSA_BASE + field->keyOffset,
+                                  CRYPT_FIELD_REF(uint8_t *, &prv, field->valueOffset),
+                                  CRYPT_FIELD_REF(uint32_t, &prv, field->lenOffset));
+    }
     int32_t ret = CRYPT_RSA_GetPrvKey(ctx, &prv);
     if (ret != CRYPT_SUCCESS) {
         return ret;
     }
-    paramN->useLen = prv.nLen;
-    paramD->useLen = prv.dLen;
-    if (paramE != NULL) {
-        paramE->useLen = prv.eLen;
-    }
-    if (paramP != NULL) {
-        paramP->useLen = prv.pLen;
-    }
-    if (paramQ != NULL) {
-        paramQ->useLen = prv.qLen;
-    }
-    if (paramDP != NULL) {
-        paramDP->useLen = prv.dPLen;
-    }
-    if (paramDQ != NULL) {
-        paramDQ->useLen = prv.dQLen;
-    }
-    if (paramQInv != NULL) {
-        paramQInv->useLen = prv.qInvLen;
+    for (uint32_t i = 0; i < RSA_PRV_FIELD_COUNT; i++) {
+        const RsaPrvField *field = &g_prvFields[i];
+        if (params[i] != NULL) {
+            params[i]->useLen = *CRYPT_FIELD_REF(uint32_t, &prv, field->lenOffset);
+        }
     }
     return ret;
 }

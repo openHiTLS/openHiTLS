@@ -14,6 +14,7 @@
  */
 
 #include "hitls_build.h"
+#include <stddef.h>
 #ifdef HITLS_CRYPTO_RSA
 
 #include "crypt_rsa.h"
@@ -82,7 +83,7 @@ ERR:
     return NULL;
 }
 
-static CRYPT_RSA_PrvKey *RSAPriKeyDupCtx(CRYPT_RSA_PrvKey *prvKey)
+static CRYPT_RSA_PrvKey *RSAPriKeyDupCtx(const CRYPT_RSA_PrvKey *prvKey)
 {
     CRYPT_RSA_PrvKey *newPriKey = BSL_SAL_Calloc(sizeof(CRYPT_RSA_PrvKey), 1);
     if (newPriKey == NULL) {
@@ -90,14 +91,15 @@ static CRYPT_RSA_PrvKey *RSAPriKeyDupCtx(CRYPT_RSA_PrvKey *prvKey)
         return NULL;
     }
 
-    GOTO_ERR_IF_DST_NULL(newPriKey->n, BN_Dup(prvKey->n), CRYPT_MEM_ALLOC_FAIL);
-    GOTO_ERR_IF_DST_NULL(newPriKey->d, BN_Dup(prvKey->d), CRYPT_MEM_ALLOC_FAIL);
-    GOTO_ERR_IF_DST_NULL(newPriKey->p, BN_Dup(prvKey->p), CRYPT_MEM_ALLOC_FAIL);
-    GOTO_ERR_IF_DST_NULL(newPriKey->q, BN_Dup(prvKey->q), CRYPT_MEM_ALLOC_FAIL);
-    GOTO_ERR_IF_DST_NULL(newPriKey->dP, BN_Dup(prvKey->dP), CRYPT_MEM_ALLOC_FAIL);
-    GOTO_ERR_IF_DST_NULL(newPriKey->dQ, BN_Dup(prvKey->dQ), CRYPT_MEM_ALLOC_FAIL);
-    GOTO_ERR_IF_DST_NULL(newPriKey->qInv, BN_Dup(prvKey->qInv), CRYPT_MEM_ALLOC_FAIL);
-    GOTO_ERR_IF_DST_NULL(newPriKey->e, BN_Dup(prvKey->e), CRYPT_MEM_ALLOC_FAIL);
+    static const uint8_t fieldOffsets[] = {offsetof(CRYPT_RSA_PrvKey, n),    offsetof(CRYPT_RSA_PrvKey, d),
+                                           offsetof(CRYPT_RSA_PrvKey, p),    offsetof(CRYPT_RSA_PrvKey, q),
+                                           offsetof(CRYPT_RSA_PrvKey, dP),   offsetof(CRYPT_RSA_PrvKey, dQ),
+                                           offsetof(CRYPT_RSA_PrvKey, qInv), offsetof(CRYPT_RSA_PrvKey, e)};
+    for (uint32_t i = 0; i < sizeof(fieldOffsets) / sizeof(fieldOffsets[0]); i++) {
+        BN_BigNum **dst = CRYPT_FIELD_REF(BN_BigNum *, newPriKey, fieldOffsets[i]);
+        const BN_BigNum *src = *(BN_BigNum *const *)((const uint8_t *)prvKey + fieldOffsets[i]);
+        GOTO_ERR_IF_DST_NULL(*dst, BN_Dup(src), CRYPT_MEM_ALLOC_FAIL);
+    }
 
     return newPriKey;
 ERR:

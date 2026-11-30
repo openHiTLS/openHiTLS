@@ -1229,13 +1229,11 @@ int32_t BN_SwapWithMask(BN_BigNum *a, BN_BigNum *b, BN_UINT mask);
  * @param a   [IN] Source data
  * @param b   [IN] Source data
  * @param mod [IN] Modular data
- * @param opt [IN] Optimizer
  *
  * @retval CRYPT_SUCCESS    succeeded.
  * @retval For details about other errors, see crypt_errno.h.
  */
-int32_t BN_ModSubQuick(BN_BigNum *r, const BN_BigNum *a, const BN_BigNum *b,
-    const BN_BigNum *mod, const BN_Optimizer *opt);
+int32_t BN_ModSubQuick(BN_BigNum *r, const BN_BigNum *a, const BN_BigNum *b, const BN_BigNum *mod);
 
 /**
  * @ingroup bn
@@ -1252,13 +1250,11 @@ int32_t BN_ModSubQuick(BN_BigNum *r, const BN_BigNum *a, const BN_BigNum *b,
  * @param a   [IN] Source data
  * @param b   [IN] Source data
  * @param mod [IN] Modular data
- * @param opt [IN] Optimizer
  *
  * @retval CRYPT_SUCCESS    succeeded.
  * @retval For details about other errors, see crypt_errno.h.
  */
-int32_t BN_ModAddQuick(BN_BigNum *r, const BN_BigNum *a, const BN_BigNum *b,
-    const BN_BigNum *mod, const BN_Optimizer *opt);
+int32_t BN_ModAddQuick(BN_BigNum *r, const BN_BigNum *a, const BN_BigNum *b, const BN_BigNum *mod);
 
 /**
  * @ingroup bn

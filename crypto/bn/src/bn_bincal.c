@@ -111,6 +111,16 @@ uint32_t BinLshift(BN_UINT *r, const BN_UINT *a, uint32_t n, uint32_t bits)
 /* r = a * b + r. The return value is a carry. */
 BN_UINT BinMulAcc(BN_UINT *r, const BN_UINT *a, uint32_t aSize, BN_UINT b)
 {
+#if defined(HITLS_THIRTY_TWO_BITS)
+    /* A product plus two limbs fits exactly in a double-width accumulator. */
+    uint64_t carry = 0;
+    for (uint32_t i = 0; i < aSize; i++) {
+        carry += (uint64_t)a[i] * b + r[i];
+        r[i] = (BN_UINT)carry;
+        carry >>= BN_UINT_BITS;
+    }
+    return (BN_UINT)carry;
+#else
     BN_UINT c = 0;
     BN_UINT *rr = r;
     const BN_UINT *aa = a;
@@ -133,6 +143,7 @@ BN_UINT BinMulAcc(BN_UINT *r, const BN_UINT *a, uint32_t aSize, BN_UINT b)
         size--;
     }
     return c;
+#endif
 }
 /* r = a * b rRoom >= aSize + bSize. The length is guaranteed by the input parameter. r != a, r != b.
  * The return value is the valid length of the result. */

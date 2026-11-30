@@ -185,12 +185,7 @@ int32_t DRBG_Instantiate(DRBG_Ctx *ctx, const uint8_t *person, uint32_t persLen)
     CRYPT_Data pers = {(uint8_t *)(uintptr_t)person, persLen};
     bool addEntropy = false;
 
-    if (ctx == NULL) {
-        BSL_ERR_PUSH_ERROR(CRYPT_NULL_INPUT);
-        return CRYPT_NULL_INPUT;
-    }
-
-    if (CRYPT_CHECK_DATA_INVALID(&pers)) {
+    if (ctx == NULL || CRYPT_CHECK_DATA_INVALID(&pers)) {
         BSL_ERR_PUSH_ERROR(CRYPT_NULL_INPUT);
         return CRYPT_NULL_INPUT;
     }

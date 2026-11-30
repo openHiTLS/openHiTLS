@@ -1498,21 +1498,6 @@ static int32_t DtlsRecordReadPostDecrypt(TLS_Ctx *ctx, REC_Type recordType, RecH
     return RecordUnexpectedMsg(ctx, decryptBuf, cryptMsg->type);
 }
 
-static int32_t DtlsReturnRecordBuffer(TLS_Ctx *ctx, REC_Type recordType, RecBufList *bufList, RecBuf *decryptBuf,
-    uint8_t *data, uint32_t *len, uint32_t bufSize)
-{
-    if (decryptBuf->buf == data) {
-        *len = decryptBuf->end;
-        return HITLS_SUCCESS;
-    }
-
-    int32_t ret = DtlsProcessBufList(ctx, recordType, bufList, decryptBuf);
-    if (ret != HITLS_SUCCESS) {
-        return ret;
-    }
-    return RecBufListGetBuffer(bufList, data, bufSize, len, (ctx->peekFlag != 0 && recordType == REC_TYPE_APP));
-}
-
 /**
  * @brief Read a record in the DTLS protocol.
  *
@@ -1531,15 +1516,19 @@ static int32_t DtlsReturnRecordBuffer(TLS_Ctx *ctx, REC_Type recordType, RecBufL
  */
 int32_t DtlsRecordRead(TLS_Ctx *ctx, REC_Type recordType, uint8_t *data, uint32_t *len, uint32_t bufSize)
 {
-    RecBufList *bufList = (recordType == REC_TYPE_HANDSHAKE) ? ctx->recCtx->hsRecList : ctx->recCtx->appRecList;
-    if (!RecBufListEmpty(bufList)) {
-        return RecBufListGetBuffer(bufList, data, bufSize, len, (ctx->peekFlag != 0 && (recordType == REC_TYPE_APP)));
-    }
     RecHdr hdr = {0};
     /* Pointer for storing buffered messages, which is used during release */
     uint8_t *recordBody = NULL;
     uint8_t *cachRecord = NULL;
-    int32_t ret = DtlsGetRecord(ctx, recordType, &hdr, &recordBody, &cachRecord);
+    /* Construct parameters before decryption */
+    REC_TextInput cryptMsg = {0};
+    RecBuf decryptBuf = { .buf = data, .bufSize = bufSize };
+    RecBufList *bufList = (recordType == REC_TYPE_HANDSHAKE) ? ctx->recCtx->hsRecList : ctx->recCtx->appRecList;
+    int32_t ret;
+    if (!RecBufListEmpty(bufList)) {
+        goto READ_BUFFER;
+    }
+    ret = DtlsGetRecord(ctx, recordType, &hdr, &recordBody, &cachRecord);
     if (ret != HITLS_SUCCESS) {
         /* The record has been cached in the unprocessed message list and will be consumed after the read epoch
          * advances. For an application read there is no data to return yet, so the user is told to read again. */
@@ -1555,10 +1544,7 @@ int32_t DtlsRecordRead(TLS_Ctx *ctx, REC_Type recordType, uint8_t *data, uint32_
         return HITLS_REC_NORMAL_RECV_BUF_EMPTY;
     }
 #endif
-    /* Construct parameters before decryption */
-    REC_TextInput cryptMsg = {0};
     GenerateCryptMsg(ctx, &hdr, recordBody, &cryptMsg);
-    RecBuf decryptBuf = { .buf = data, .bufSize = bufSize };
     ret = RecordDecrypt(ctx, &decryptBuf, &cryptMsg, &hdr);
     BSL_SAL_FREE(cachRecord);
     if (ret != HITLS_SUCCESS) {
@@ -1569,7 +1555,16 @@ int32_t DtlsRecordRead(TLS_Ctx *ctx, REC_Type recordType, uint8_t *data, uint32_
     if (ret != HITLS_SUCCESS) {
         return ret;
     }
-    return DtlsReturnRecordBuffer(ctx, recordType, bufList, &decryptBuf, data, len, bufSize);
+    if (decryptBuf.buf == data) {
+        *len = decryptBuf.end;
+        return HITLS_SUCCESS;
+    }
+    ret = DtlsProcessBufList(ctx, recordType, bufList, &decryptBuf);
+    if (ret != HITLS_SUCCESS) {
+        return ret;
+    }
+READ_BUFFER:
+    return RecBufListGetBuffer(bufList, data, bufSize, len, (ctx->peekFlag != 0 && recordType == REC_TYPE_APP));
 }
 
 #endif /* HITLS_TLS_PROTO_DATAGRAM */
@@ -1836,6 +1831,7 @@ int32_t RecordDecryptPrepare(TLS_Ctx *ctx, uint16_t version, REC_Type recordType
     return HITLS_SUCCESS;
 }
 
+#ifdef HITLS_TLS_PROTO_TLS13
 /*
  * Account len bytes of dropped rejected 0-RTT data against the per-connection budget kept in
  * RecCtx (the budget must survive across record read invocations because the caller, not a
@@ -1872,6 +1868,7 @@ static int32_t TlsDiscardHrrEarlyData(TLS_Ctx *ctx, const REC_TextInput *encrypt
     }
     return EarlyDataDiscardAccount(ctx, encryptedMsg->textLen);
 }
+#endif /* HITLS_TLS_PROTO_TLS13 */
 
 /*
  * Read and trial-decrypt one record (RFC 8446 section 4.2.10, behaviour 1/2). The client offered
@@ -1899,6 +1896,7 @@ static int32_t TlsRecordReadDecrypt(TLS_Ctx *ctx, REC_Type recordType, uint8_t *
     decryptBuf->buf = data;
     decryptBuf->bufSize = num;
     ret = RecordDecrypt(ctx, decryptBuf, encryptedMsg, NULL);
+#ifdef HITLS_TLS_PROTO_TLS13
     if (ret == HITLS_REC_NORMAL_RECV_BUF_EMPTY && RecCanDiscardEarlyData(ctx)) {
         /* Undecryptable record: count at least the record header so that a stream of empty
          * records cannot spin the discard path forever. */
@@ -1914,7 +1912,8 @@ static int32_t TlsRecordReadDecrypt(TLS_Ctx *ctx, REC_Type recordType, uint8_t *
     /* First successfully deprotected record: the early data phase is over. Disarm the discard
      * mode and hand the record to the normal receive path. */
     ctx->recCtx->discardEarlyData = false;
-    return HITLS_SUCCESS;
+#endif /* HITLS_TLS_PROTO_TLS13 */
+    return ret;
 }
 
 /**
@@ -1934,17 +1933,17 @@ static int32_t TlsRecordReadDecrypt(TLS_Ctx *ctx, REC_Type recordType, uint8_t *
  *
  */
 int32_t TlsRecordRead(TLS_Ctx *ctx, REC_Type recordType, uint8_t *data, uint32_t *readLen, uint32_t num)
-{
-    RecBufList *bufList = (recordType == REC_TYPE_HANDSHAKE) ? ctx->recCtx->hsRecList : ctx->recCtx->appRecList;
-    if (!RecBufListEmpty(bufList)) {
-        return RecBufListGetBuffer(bufList, data, num, readLen, (ctx->peekFlag != 0 && (recordType == REC_TYPE_APP)));
-    }
-
+{    
     /* Rejected 0-RTT records are skipped one per invocation: a skipped record yields
-     * HITLS_REC_NORMAL_RECV_BUF_EMPTY and the caller loop drives the next read. */
+    * HITLS_REC_NORMAL_RECV_BUF_EMPTY and the caller loop drives the next read. */
     REC_TextInput encryptedMsg = {0};
     RecBuf decryptBuf = {0};
-    int32_t ret = TlsRecordReadDecrypt(ctx, recordType, data, num, &encryptedMsg, &decryptBuf);
+    int32_t ret;
+    RecBufList *bufList = (recordType == REC_TYPE_HANDSHAKE) ? ctx->recCtx->hsRecList : ctx->recCtx->appRecList;
+    if (!RecBufListEmpty(bufList)) {
+        goto READ_BUFFER;
+    }
+    ret = TlsRecordReadDecrypt(ctx, recordType, data, num, &encryptedMsg, &decryptBuf);
     if (ret != HITLS_SUCCESS) {
         return ret;
     }
@@ -1972,6 +1971,7 @@ int32_t TlsRecordRead(TLS_Ctx *ctx, REC_Type recordType, uint8_t *data, uint32_t
         FreeHeldRecordBuf(&decryptBuf);
         return ret;
     }
+READ_BUFFER:
     return RecBufListGetBuffer(bufList, data, num, readLen, (ctx->peekFlag != 0 && (recordType == REC_TYPE_APP)));
 }
 #endif /* HITLS_TLS_PROTO_TLS */

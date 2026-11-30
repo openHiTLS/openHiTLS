@@ -16,13 +16,41 @@
 #include "hitls_build.h"
 #if defined(HITLS_CRYPTO_EAL) && defined(HITLS_CRYPTO_PKEY)
 
+#include <stddef.h>
 #include <stdint.h>
 #include "bsl_params.h"
 #include "crypt_errno.h"
 #include "crypt_algid.h"
 #include "eal_pkey_local.h"
 #include "crypt_params_key.h"
+#include "crypt_utils.h"
 #include "crypt_eal_pkey.h"
+
+#if defined(HITLS_CRYPTO_RSA) || defined(HITLS_CRYPTO_ECDSA) || defined(HITLS_CRYPTO_ECDH)
+typedef struct {
+    uint16_t key;
+    uint8_t valueOffset;
+    uint8_t lenOffset;
+} OctetParamField;
+
+static void InitOctetParams(const void *data, BSL_Param *param, const OctetParamField *fields, uint32_t count)
+{
+    for (uint32_t i = 0; i < count; i++) {
+        param[i].key = fields[i].key;
+        param[i].valueType = BSL_PARAM_TYPE_OCTETS;
+        param[i].value = *CRYPT_FIELD_REF(uint8_t *const, data, fields[i].valueOffset);
+        param[i].valueLen = *CRYPT_FIELD_REF(const uint32_t, data, fields[i].lenOffset);
+        param[i].useLen = 0;
+    }
+}
+
+static void UpdateOctetLengths(void *data, const BSL_Param *param, const OctetParamField *fields, uint32_t count)
+{
+    for (uint32_t i = 0; i < count; i++) {
+        *CRYPT_FIELD_REF(uint32_t, data, fields[i].lenOffset) = param[i].useLen;
+    }
+}
+#endif
 
 #ifdef HITLS_CRYPTO_DSA
 static int32_t SetDsaParams(CRYPT_EAL_PkeyCtx *pkey, const CRYPT_DsaPara *dsaPara)
@@ -64,18 +92,20 @@ static int32_t SetDhParams(CRYPT_EAL_PkeyCtx *pkey, const CRYPT_DhPara *dhPara)
 #endif
 
 #if defined HITLS_CRYPTO_ECDSA || defined HITLS_CRYPTO_ECDH
+static const OctetParamField g_eccParaFields[] = {
+    {CRYPT_PARAM_EC_P, offsetof(CRYPT_EccPara, p), offsetof(CRYPT_EccPara, pLen)},
+    {CRYPT_PARAM_EC_A, offsetof(CRYPT_EccPara, a), offsetof(CRYPT_EccPara, aLen)},
+    {CRYPT_PARAM_EC_B, offsetof(CRYPT_EccPara, b), offsetof(CRYPT_EccPara, bLen)},
+    {CRYPT_PARAM_EC_N, offsetof(CRYPT_EccPara, n), offsetof(CRYPT_EccPara, nLen)},
+    {CRYPT_PARAM_EC_H, offsetof(CRYPT_EccPara, h), offsetof(CRYPT_EccPara, hLen)},
+    {CRYPT_PARAM_EC_X, offsetof(CRYPT_EccPara, x), offsetof(CRYPT_EccPara, xLen)},
+    {CRYPT_PARAM_EC_Y, offsetof(CRYPT_EccPara, y), offsetof(CRYPT_EccPara, yLen)},
+};
+
 static int32_t SetEccParams(CRYPT_EAL_PkeyCtx *pkey, const CRYPT_EccPara *eccPara)
 {
-    BSL_Param param[8] = {
-        {CRYPT_PARAM_EC_P, BSL_PARAM_TYPE_OCTETS, eccPara->p, eccPara->pLen, 0},
-        {CRYPT_PARAM_EC_A, BSL_PARAM_TYPE_OCTETS, eccPara->a, eccPara->aLen, 0},
-        {CRYPT_PARAM_EC_B, BSL_PARAM_TYPE_OCTETS, eccPara->b, eccPara->bLen, 0},
-        {CRYPT_PARAM_EC_N, BSL_PARAM_TYPE_OCTETS, eccPara->n, eccPara->nLen, 0},
-        {CRYPT_PARAM_EC_H, BSL_PARAM_TYPE_OCTETS, eccPara->h, eccPara->hLen, 0},
-        {CRYPT_PARAM_EC_X, BSL_PARAM_TYPE_OCTETS, eccPara->x, eccPara->xLen, 0},
-        {CRYPT_PARAM_EC_Y, BSL_PARAM_TYPE_OCTETS, eccPara->y, eccPara->yLen, 0},
-        BSL_PARAM_END
-    };
+    BSL_Param param[8] = {0};
+    InitOctetParams(eccPara, param, g_eccParaFields, 7);
     return pkey->method.setPara(pkey->key, param);
 }
 #endif
@@ -150,25 +180,11 @@ static int32_t GetDhParams(const CRYPT_EAL_PkeyCtx *pkey, CRYPT_DhPara *dhPara)
 #if defined HITLS_CRYPTO_ECDSA || defined HITLS_CRYPTO_ECDH
 static int32_t GetEccParams(const CRYPT_EAL_PkeyCtx *pkey, CRYPT_EccPara *eccPara)
 {
-    BSL_Param param[8] = {
-        {CRYPT_PARAM_EC_P, BSL_PARAM_TYPE_OCTETS, eccPara->p, eccPara->pLen, 0},
-        {CRYPT_PARAM_EC_A, BSL_PARAM_TYPE_OCTETS, eccPara->a, eccPara->aLen, 0},
-        {CRYPT_PARAM_EC_B, BSL_PARAM_TYPE_OCTETS, eccPara->b, eccPara->bLen, 0},
-        {CRYPT_PARAM_EC_N, BSL_PARAM_TYPE_OCTETS, eccPara->n, eccPara->nLen, 0},
-        {CRYPT_PARAM_EC_H, BSL_PARAM_TYPE_OCTETS, eccPara->h, eccPara->hLen, 0},
-        {CRYPT_PARAM_EC_X, BSL_PARAM_TYPE_OCTETS, eccPara->x, eccPara->xLen, 0},
-        {CRYPT_PARAM_EC_Y, BSL_PARAM_TYPE_OCTETS, eccPara->y, eccPara->yLen, 0},
-        BSL_PARAM_END
-    };
+    BSL_Param param[8] = {0};
+    InitOctetParams(eccPara, param, g_eccParaFields, 7);
     int32_t ret = pkey->method.getPara(pkey->key, param);
     if (ret == CRYPT_SUCCESS) {
-        eccPara->pLen = param[0].useLen;
-        eccPara->aLen = param[1].useLen;
-        eccPara->bLen = param[2].useLen;
-        eccPara->nLen = param[3].useLen;
-        eccPara->hLen = param[4].useLen;
-        eccPara->xLen = param[5].useLen;
-        eccPara->yLen = param[6].useLen;
+        UpdateOctetLengths(eccPara, param, g_eccParaFields, 7);
     }
     return ret;
 }
@@ -232,21 +248,27 @@ int32_t PkeyProviderGetPara(const CRYPT_EAL_PkeyCtx *pkey, CRYPT_EAL_PkeyPara *p
     }
 }
 
+#ifdef HITLS_CRYPTO_RSA
+static const OctetParamField g_rsaPrvFields[] = {
+    {CRYPT_PARAM_RSA_D, offsetof(CRYPT_RsaPrv, d), offsetof(CRYPT_RsaPrv, dLen)},
+    {CRYPT_PARAM_RSA_N, offsetof(CRYPT_RsaPrv, n), offsetof(CRYPT_RsaPrv, nLen)},
+    {CRYPT_PARAM_RSA_P, offsetof(CRYPT_RsaPrv, p), offsetof(CRYPT_RsaPrv, pLen)},
+    {CRYPT_PARAM_RSA_Q, offsetof(CRYPT_RsaPrv, q), offsetof(CRYPT_RsaPrv, qLen)},
+    {CRYPT_PARAM_RSA_DP, offsetof(CRYPT_RsaPrv, dP), offsetof(CRYPT_RsaPrv, dPLen)},
+    {CRYPT_PARAM_RSA_DQ, offsetof(CRYPT_RsaPrv, dQ), offsetof(CRYPT_RsaPrv, dQLen)},
+    {CRYPT_PARAM_RSA_QINV, offsetof(CRYPT_RsaPrv, qInv), offsetof(CRYPT_RsaPrv, qInvLen)},
+    {CRYPT_PARAM_RSA_E, offsetof(CRYPT_RsaPrv, e), offsetof(CRYPT_RsaPrv, eLen)},
+};
+
+#endif
+
 int32_t PkeyProviderSetPrv(CRYPT_EAL_PkeyCtx *pkey, const CRYPT_EAL_PkeyPrv *key)
 {
     switch (pkey->id) {
 #ifdef HITLS_CRYPTO_RSA
         case CRYPT_PKEY_RSA: {
-            BSL_Param rsaParam[] = {
-                {CRYPT_PARAM_RSA_D, BSL_PARAM_TYPE_OCTETS, key->key.rsaPrv.d, key->key.rsaPrv.dLen, 0},
-                {CRYPT_PARAM_RSA_N, BSL_PARAM_TYPE_OCTETS, key->key.rsaPrv.n, key->key.rsaPrv.nLen, 0},
-                {CRYPT_PARAM_RSA_P, BSL_PARAM_TYPE_OCTETS, key->key.rsaPrv.p, key->key.rsaPrv.pLen, 0},
-                {CRYPT_PARAM_RSA_Q, BSL_PARAM_TYPE_OCTETS, key->key.rsaPrv.q, key->key.rsaPrv.qLen, 0},
-                {CRYPT_PARAM_RSA_DP, BSL_PARAM_TYPE_OCTETS, key->key.rsaPrv.dP, key->key.rsaPrv.dPLen, 0},
-                {CRYPT_PARAM_RSA_DQ, BSL_PARAM_TYPE_OCTETS, key->key.rsaPrv.dQ, key->key.rsaPrv.dQLen, 0},
-                {CRYPT_PARAM_RSA_QINV, BSL_PARAM_TYPE_OCTETS, key->key.rsaPrv.qInv, key->key.rsaPrv.qInvLen, 0},
-                {CRYPT_PARAM_RSA_E, BSL_PARAM_TYPE_OCTETS, key->key.rsaPrv.e, key->key.rsaPrv.eLen, 0},
-                BSL_PARAM_END};
+            BSL_Param rsaParam[9] = {0};
+            InitOctetParams(&key->key.rsaPrv, rsaParam, g_rsaPrvFields, 8);
             return pkey->method.setPrv(pkey->key, &rsaParam);
         }
 #endif
@@ -406,28 +428,13 @@ int32_t PkeyProviderSetPrv(CRYPT_EAL_PkeyCtx *pkey, const CRYPT_EAL_PkeyPrv *key
 #ifdef HITLS_CRYPTO_RSA
 static int32_t GetRSAPrv(const CRYPT_EAL_PkeyCtx *pkey, CRYPT_RsaPrv *prv)
 {
-    BSL_Param param[] = {
-        {CRYPT_PARAM_RSA_D, BSL_PARAM_TYPE_OCTETS, prv->d, prv->dLen, 0},
-        {CRYPT_PARAM_RSA_N, BSL_PARAM_TYPE_OCTETS, prv->n, prv->nLen, 0},
-        {CRYPT_PARAM_RSA_P, BSL_PARAM_TYPE_OCTETS, prv->p, prv->pLen, 0},
-        {CRYPT_PARAM_RSA_Q, BSL_PARAM_TYPE_OCTETS, prv->q, prv->qLen, 0},
-        {CRYPT_PARAM_RSA_DP, BSL_PARAM_TYPE_OCTETS, prv->dP, prv->dPLen, 0},
-        {CRYPT_PARAM_RSA_DQ, BSL_PARAM_TYPE_OCTETS, prv->dQ, prv->dQLen, 0},
-        {CRYPT_PARAM_RSA_QINV, BSL_PARAM_TYPE_OCTETS, prv->qInv, prv->qInvLen, 0},
-        {CRYPT_PARAM_RSA_E, BSL_PARAM_TYPE_OCTETS, prv->e, prv->eLen, 0},
-        BSL_PARAM_END};
+    BSL_Param param[9] = {0};
+    InitOctetParams(prv, param, g_rsaPrvFields, 8);
     int32_t ret = pkey->method.getPrv(pkey->key, &param);
     if (ret != CRYPT_SUCCESS) {
         return ret;
     }
-    prv->dLen = param[0].useLen;
-    prv->nLen = param[1].useLen;
-    prv->pLen = param[2].useLen;
-    prv->qLen = param[3].useLen;
-    prv->dPLen = param[4].useLen;
-    prv->dQLen = param[5].useLen;
-    prv->qInvLen = param[6].useLen;
-    prv->eLen = param[7].useLen;
+    UpdateOctetLengths(prv, param, g_rsaPrvFields, 8);
     return CRYPT_SUCCESS;
 }
 #endif

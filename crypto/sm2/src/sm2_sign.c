@@ -761,7 +761,7 @@ static int32_t Sm2VerifyCore(const CRYPT_SM2_Ctx *ctx, BN_BigNum *e, const BN_Bi
         goto ERR;
     }
      // B5: calculate t = (r' + s') modn, verification failed if t=0
-    GOTO_ERR_IF_EX(BN_ModAddQuick(t, r, s, paraN, opt), ret);
+    GOTO_ERR_IF_EX(BN_ModAddQuick(t, r, s, paraN), ret);
     if (BN_IsZero(t)) {
         ret = CRYPT_SM2_VERIFY_FAIL;
         BSL_ERR_PUSH_ERROR(ret);

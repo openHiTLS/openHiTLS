@@ -191,7 +191,7 @@ int32_t ParseCerts(ParsePacket *pkt, HS_Msg *hsMsg)
         /* Add the parsed certificate to the last node in the linked list */
         if (msg->cert == NULL) {
             msg->cert = item;
-        } else if (cur != NULL) {
+        } else {
             cur->next = item;
         }
         cur = item;

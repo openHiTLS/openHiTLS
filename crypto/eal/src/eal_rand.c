@@ -485,16 +485,8 @@ static int32_t DrbgParaIsValid(CRYPT_RAND_AlgId id, const CRYPT_RandSeedMethod *
         return CRYPT_EAL_ERR_ALGID;
     }
 
-    if (seedMeth == NULL && seedCtx != NULL) {
-        BSL_ERR_PUSH_ERROR(CRYPT_NULL_INPUT);
-        return CRYPT_NULL_INPUT;
-    }
-
-    if (pers == NULL && persLen != 0) {
-        BSL_ERR_PUSH_ERROR(CRYPT_NULL_INPUT);
-        return CRYPT_NULL_INPUT;
-    }
-    if (seedMeth != NULL && seedMeth->getEntropy == NULL) {
+    if ((seedMeth == NULL && seedCtx != NULL) || (pers == NULL && persLen != 0) ||
+        (seedMeth != NULL && seedMeth->getEntropy == NULL)) {
         BSL_ERR_PUSH_ERROR(CRYPT_NULL_INPUT);
         return CRYPT_NULL_INPUT;
     }

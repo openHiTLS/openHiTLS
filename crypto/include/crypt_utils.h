@@ -551,6 +551,7 @@ int32_t CRYPT_PkeySetMdAttr(const char *mdAttr, uint32_t len, char **pkeyMdAttr)
 #define CRYPT_IsDataNull(d) ((d) == NULL || (d)->data == NULL || (d)->len == 0)
 #define CRYPT_IN_RANGE(x, range) ((x) >= (range)->min && (x) <= (range)->max)
 #define CRYPT_CHECK_BUF_INVALID(buf, len) (((buf) == NULL && (len) != 0))
+#define CRYPT_FIELD_REF(type, base, offset) ((type *)(uintptr_t)((const uint8_t *)(base) + (offset)))
 
 #if defined(HITLS_CRYPTO_RSA_VERIFY) || defined(HITLS_CRYPTO_RSA_SIGN) || defined(HITLS_CRYPTO_DSA) || \
     defined(HITLS_CRYPTO_ECDSA) || defined(HITLS_CRYPTO_SM2_SIGN)

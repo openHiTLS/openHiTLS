@@ -379,26 +379,21 @@ static int32_t CryptData(CRYPT_EAL_LibCtx *libctx, const char *attrName, BSL_Buf
     CRYPT_SetDesNoKeyCheck(ctx, alg);
     int32_t ret = CRYPT_EAL_CipherInit(ctx, key->data, key->dataLen, ivData->data, ivData->dataLen, isEnc);
     if (ret != CRYPT_SUCCESS) {
-        BSL_ERR_PUSH_ERROR(ret);
         goto ERR;
     }
     if ((ret = CRYPT_EAL_CipherCtrl(ctx, CRYPT_CTRL_GET_BLOCKSIZE, &blockSize, sizeof(blockSize))) != CRYPT_SUCCESS) {
-        BSL_ERR_PUSH_ERROR(ret);
         goto ERR;
     }
     if (blockSize != 1) {
         if ((ret = CRYPT_EAL_CipherSetPadding(ctx, CRYPT_PADDING_PKCS7)) != CRYPT_SUCCESS) {
-            BSL_ERR_PUSH_ERROR(ret);
             goto ERR;
         }
     }
     if ((ret = CRYPT_EAL_CipherUpdate(ctx, enData->data, enData->dataLen, tmp, dataLen)) != CRYPT_SUCCESS) {
-        BSL_ERR_PUSH_ERROR(ret);
         goto ERR;
     }
     buffLen -= *dataLen;
     if ((ret = CRYPT_EAL_CipherFinal(ctx, tmp + *dataLen, &buffLen)) != CRYPT_SUCCESS) {
-        BSL_ERR_PUSH_ERROR(ret);
         goto ERR;
     }
     *dataLen += buffLen;
@@ -406,6 +401,7 @@ static int32_t CryptData(CRYPT_EAL_LibCtx *libctx, const char *attrName, BSL_Buf
     CRYPT_EAL_CipherFreeCtx(ctx);
     return ret;
 ERR:
+    BSL_ERR_PUSH_ERROR(ret);
     BSL_SAL_ClearFree(tmp, rawLen);
     CRYPT_EAL_CipherFreeCtx(ctx);
     return ret;
@@ -613,8 +609,7 @@ int32_t CRYPT_EAL_ParseRsaPssAlgParam(BSL_ASN1_Buffer *param, CRYPT_RSA_PssPara 
     if (asns[CRYPT_RSAPSS_SALTLEN_IDX].tag != 0) {
         ret = BSL_ASN1_DecodePrimitiveItem(&asns[CRYPT_RSAPSS_SALTLEN_IDX], &para->saltLen);
         if (ret != BSL_SUCCESS) {
-            BSL_ERR_PUSH_ERROR(ret);
-            return ret;
+            goto ERR;
         }
     }
 
@@ -622,14 +617,16 @@ int32_t CRYPT_EAL_ParseRsaPssAlgParam(BSL_ASN1_Buffer *param, CRYPT_RSA_PssPara 
         // trailerField
         ret = BSL_ASN1_DecodePrimitiveItem(&asns[CRYPT_RSAPSS_TRAILED_IDX], &tempLen);
         if (ret != BSL_SUCCESS) {
-            BSL_ERR_PUSH_ERROR(ret);
-            return ret;
+            goto ERR;
         }
         if (tempLen != 1) {
             BSL_ERR_PUSH_ERROR(CRYPT_DECODE_ERR_RSSPSS_TRAILER);
             return CRYPT_DECODE_ERR_RSSPSS_TRAILER;
         }
     }
+    return ret;
+ERR:
+    BSL_ERR_PUSH_ERROR(ret);
     return ret;
 }
 #endif
@@ -870,7 +867,6 @@ int32_t CRYPT_DECODE_Pkcs8Info(uint8_t *buff, uint32_t buffLen, BSL_ASN1_DecTemp
         BSL_ERR_PUSH_ERROR(ret);
         return ret;
     }
-    BSL_ASN1_Buffer octPriKey = asn1[CRYPT_PK8_PRIKEY_PRIKEY_IDX];
     ret = ParsePk8PriParamAsn1(asn1, keyInfoCb, &keyType, &keyParam);
     if (ret != CRYPT_SUCCESS) {
         BSL_ERR_PUSH_ERROR(ret);
@@ -884,8 +880,8 @@ int32_t CRYPT_DECODE_Pkcs8Info(uint8_t *buff, uint32_t buffLen, BSL_ASN1_DecTemp
     }
     pk8PrikeyInfo->version = version;
     pk8PrikeyInfo->keyType = keyType;
-    pk8PrikeyInfo->pkeyRawKey = octPriKey.buff;
-    pk8PrikeyInfo->pkeyRawKeyLen = octPriKey.len;
+    pk8PrikeyInfo->pkeyRawKey = asn1[CRYPT_PK8_PRIKEY_PRIKEY_IDX].buff;
+    pk8PrikeyInfo->pkeyRawKeyLen = asn1[CRYPT_PK8_PRIKEY_PRIKEY_IDX].len;
     pk8PrikeyInfo->keyParam = keyParam;
     pk8PrikeyInfo->attributes = asn1[CRYPT_PK8_PRIKEY_ATTRIBUTES_IDX];
     if (hasPublicKey) {
@@ -1003,6 +999,12 @@ int32_t CRYPT_DECODE_ParseEncDataAsn1(CRYPT_EAL_LibCtx *libctx, const char *attr
 int32_t CRYPT_DECODE_Pkcs8PrvDecrypt(CRYPT_EAL_LibCtx *libctx, const char *attrName, BSL_Buffer *buff,
     const BSL_Buffer *pwd, BSL_ASN1_DecTemplCallBack keyInfoCb, BSL_Buffer *decode)
 {
+    BslCid symId = BSL_CID_UNKNOWN;
+    BSL_Buffer derivekeyData = {0};
+    BSL_Buffer ivData = {0};
+    BSL_Buffer enData = {0};
+    EncryptPara encPara = {.derivekeyData = &derivekeyData, .ivData = &ivData, .enData = &enData};
+
     if (buff == NULL || buff->dataLen == 0 || pwd == NULL || decode == NULL) {
         BSL_ERR_PUSH_ERROR(CRYPT_NULL_INPUT);
         return CRYPT_NULL_INPUT;
@@ -1018,33 +1020,30 @@ int32_t CRYPT_DECODE_Pkcs8PrvDecrypt(CRYPT_EAL_LibCtx *libctx, const char *attrN
     BSL_ASN1_Template templ = {g_pk8EncPriKeyTempl, sizeof(g_pk8EncPriKeyTempl) / sizeof(g_pk8EncPriKeyTempl[0])};
     int32_t ret = BSL_ASN1_DecodeTemplate(&templ, NULL, &tmpBuff, &tmpBuffLen, asn1, CRYPT_PKCS_ENCPRIKEY_MAX);
     if (ret != BSL_SUCCESS) {
-        BSL_ERR_PUSH_ERROR(ret);
         return ret;
     }
 
     BslCid cid = BSL_OBJ_GetCidFromOidBuff(asn1[CRYPT_PKCS_ENCPRIKEY_ENCALG_IDX].buff,
         asn1[CRYPT_PKCS_ENCPRIKEY_ENCALG_IDX].len);
     if (cid != BSL_CID_PBES2) {
-        BSL_ERR_PUSH_ERROR(CRYPT_DECODE_UNKNOWN_OID);
-        return CRYPT_DECODE_UNKNOWN_OID;
+        ret = CRYPT_DECODE_UNKNOWN_OID;
+        goto ERR;
     }
     // parse sym alg id
-    BslCid symId = BSL_OBJ_GetCidFromOidBuff(asn1[CRYPT_PKCS_ENCPRIKEY_SYMALG_IDX].buff,
+    symId = BSL_OBJ_GetCidFromOidBuff(asn1[CRYPT_PKCS_ENCPRIKEY_SYMALG_IDX].buff,
         asn1[CRYPT_PKCS_ENCPRIKEY_SYMALG_IDX].len);
     if (symId == BSL_CID_UNKNOWN) {
-        BSL_ERR_PUSH_ERROR(CRYPT_DECODE_UNKNOWN_OID);
-        return CRYPT_DECODE_UNKNOWN_OID;
+        ret = CRYPT_DECODE_UNKNOWN_OID;
+        goto ERR;
     }
 
-    BSL_Buffer derivekeyData = {asn1[CRYPT_PKCS_ENCPRIKEY_DERPARAM_IDX].buff,
+    derivekeyData = (BSL_Buffer){asn1[CRYPT_PKCS_ENCPRIKEY_DERPARAM_IDX].buff,
         asn1[CRYPT_PKCS_ENCPRIKEY_DERPARAM_IDX].len};
-    BSL_Buffer ivData = {asn1[CRYPT_PKCS_ENCPRIKEY_SYMIV_IDX].buff, asn1[CRYPT_PKCS_ENCPRIKEY_SYMIV_IDX].len};
-    BSL_Buffer enData = {asn1[CRYPT_PKCS_ENCPRIKEY_ENCDATA_IDX].buff, asn1[CRYPT_PKCS_ENCPRIKEY_ENCDATA_IDX].len};
-    EncryptPara encPara = {.derivekeyData = &derivekeyData, .ivData = &ivData, .enData = &enData};
-    ret = CRYPT_DECODE_ParseEncDataAsn1(libctx, attrName, symId, &encPara, pwd, keyInfoCb, decode);
-    if (ret != CRYPT_SUCCESS) {
-        BSL_ERR_PUSH_ERROR(ret);
-    }
+    ivData = (BSL_Buffer){asn1[CRYPT_PKCS_ENCPRIKEY_SYMIV_IDX].buff, asn1[CRYPT_PKCS_ENCPRIKEY_SYMIV_IDX].len};
+    enData = (BSL_Buffer){asn1[CRYPT_PKCS_ENCPRIKEY_ENCDATA_IDX].buff, asn1[CRYPT_PKCS_ENCPRIKEY_ENCDATA_IDX].len};
+    return CRYPT_DECODE_ParseEncDataAsn1(libctx, attrName, symId, &encPara, pwd, keyInfoCb, decode);
+ERR:
+    BSL_ERR_PUSH_ERROR(ret);
     return ret;
 }
 #endif /* HITLS_CRYPTO_KEY_EPKI */
@@ -1150,6 +1149,12 @@ int32_t CRYPT_ENCODE_AlgoIdAsn1Buff(BSL_ASN1_Buffer *algoId, uint32_t algoIdNum,
 static int32_t EncodeDeriveKeyParam(CRYPT_EAL_LibCtx *libCtx, CRYPT_Pbkdf2Param *param, BSL_Buffer *encode,
     BSL_Buffer *salt)
 {
+    BslOidString *oidHmac = NULL;
+    BSL_ASN1_Buffer algoId[BSL_ASN1_TAG_ALGOID_ANY_IDX + 1] = {
+        {BSL_ASN1_TAG_OBJECT_ID, 0, NULL},
+        {BSL_ASN1_TAG_NULL, 0, NULL},
+    };
+
     /* deralg */
     BslOidString *oidPbkdf = BSL_OBJ_GetOID((BslCid)param->pbkdfId);
     if (oidPbkdf == NULL) {
@@ -1173,26 +1178,19 @@ static int32_t EncodeDeriveKeyParam(CRYPT_EAL_LibCtx *libCtx, CRYPT_Pbkdf2Param 
         BSL_ERR_PUSH_ERROR(ret);
         return ret;
     }
+    BSL_Buffer algo = {0};
     BSL_ASN1_Template templ = {g_pbkdf2DerParamTempl, sizeof(g_pbkdf2DerParamTempl) / sizeof(g_pbkdf2DerParamTempl[0])};
     if (param->hmacId == CRYPT_MAC_HMAC_SHA1) {
-        ret = BSL_ASN1_EncodeTemplate(&templ, derParam, CRYPT_PKCS_ENC_DERPRF_IDX + 1, &encode->data, &encode->dataLen);
-        if (ret != BSL_SUCCESS) {
-            BSL_ERR_PUSH_ERROR(ret);
-        }
-        BSL_SAL_Free(derParam[CRYPT_PKCS_ENC_DERITER_IDX].buff);
-        return ret;
+        goto ENCODE;
     }
-    BslOidString *oidHmac = BSL_OBJ_GetOID((BslCid)param->hmacId);
+    oidHmac = BSL_OBJ_GetOID((BslCid)param->hmacId);
     if (oidHmac == NULL) {
         BSL_SAL_Free(derParam[CRYPT_PKCS_ENC_DERITER_IDX].buff);
         BSL_ERR_PUSH_ERROR(CRYPT_ERR_ALGID);
         return CRYPT_ERR_ALGID;
     }
-    BSL_Buffer algo = {0};
-    BSL_ASN1_Buffer algoId[BSL_ASN1_TAG_ALGOID_ANY_IDX + 1] = {
-        {BSL_ASN1_TAG_OBJECT_ID, oidHmac->octetLen, (uint8_t *)oidHmac->octs},
-        {BSL_ASN1_TAG_NULL, 0, NULL},
-    };
+    algoId[BSL_ASN1_TAG_ALGOID_IDX].len = oidHmac->octetLen;
+    algoId[BSL_ASN1_TAG_ALGOID_IDX].buff = (uint8_t *)oidHmac->octs;
     ret = CRYPT_ENCODE_AlgoIdAsn1Buff(algoId, BSL_ASN1_TAG_ALGOID_ANY_IDX + 1, &algo.data, &algo.dataLen);
     if (ret != CRYPT_SUCCESS) {
         BSL_SAL_Free(derParam[CRYPT_PKCS_ENC_DERITER_IDX].buff);
@@ -1203,7 +1201,11 @@ static int32_t EncodeDeriveKeyParam(CRYPT_EAL_LibCtx *libCtx, CRYPT_Pbkdf2Param 
     derParam[CRYPT_PKCS_ENC_DERPRF_IDX].len = algo.dataLen;
     derParam[CRYPT_PKCS_ENC_DERPRF_IDX].tag = BSL_ASN1_TAG_CONSTRUCTED | BSL_ASN1_TAG_SEQUENCE;
 
+ENCODE:
     ret = BSL_ASN1_EncodeTemplate(&templ, derParam, CRYPT_PKCS_ENC_DERPRF_IDX + 1, &encode->data, &encode->dataLen);
+    if (param->hmacId == CRYPT_MAC_HMAC_SHA1 && ret != BSL_SUCCESS) {
+        BSL_ERR_PUSH_ERROR(ret);
+    }
     BSL_SAL_Free(algo.data);
     BSL_SAL_Free(derParam[CRYPT_PKCS_ENC_DERITER_IDX].buff);
     return ret;
@@ -1389,11 +1391,9 @@ int32_t CRYPT_ENCODE_Pkcs8Info(CRYPT_ENCODE_DECODE_Pk8PrikeyInfo *pk8PrikeyInfo,
     };
     BSL_ASN1_Buffer algo = {0};
     int32_t ret = CRYPT_ENCODE_AlgoIdAsn1Buff(algoId, BSL_ASN1_TAG_ALGOID_ANY_IDX + 1, &algo.buff, &algo.len);
-    if (ret != CRYPT_SUCCESS) {
-        BSL_SAL_Free(algo.buff);
-        return ret;
+    if (ret == CRYPT_SUCCESS) {
+        ret = EncodePkcs8Body(pk8PrikeyInfo, &algo, asn1);
     }
-    ret = EncodePkcs8Body(pk8PrikeyInfo, &algo, asn1);
     BSL_SAL_Free(algo.buff);
     return ret;
 }

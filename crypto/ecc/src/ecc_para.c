@@ -16,6 +16,7 @@
 #include "hitls_build.h"
 #ifdef HITLS_CRYPTO_ECC
 
+#include <stddef.h>
 #include <string.h>
 #include "bsl_sal.h"
 #include "bsl_err_internal.h"
@@ -523,6 +524,8 @@ ERR:
     return ret;
 }
 
+#define ECC_BN_FIELD(member) {offsetof(ECC_Para, member), offsetof(CURVE_Para, member)}
+
 ECC_Para *ECC_NewPara(CRYPT_PKEY_ParaId id)
 {
     const CURVE_Para *curve = GetCurvePara(id);
@@ -542,34 +545,52 @@ ECC_Para *ECC_NewPara(CRYPT_PKEY_ParaId id)
     para->method = method;
     uint32_t bits = curve->p.dataLen * 8; // bits = bytes * 8
     para->id = id;
-    para->p = BN_Create(bits);
-    para->a = BN_Create(bits);
-    para->b = BN_Create(bits);
-    para->n = BN_Create(bits);
-    para->h = BN_Create(1); // The cofactor is usually 1.
-    para->x = BN_Create(bits);
-    para->y = BN_Create(bits);
-    bool invalidPara = para->p == NULL || para->a == NULL || para->b == NULL || para->n == NULL ||
-                       para->h == NULL || para->x == NULL || para->y == NULL;
-    if (invalidPara == true) {
-        BSL_ERR_PUSH_ERROR(CRYPT_MEM_ALLOC_FAIL);
-        goto ERR;
+    static const struct {
+        uint8_t bnOffset;
+        uint8_t curveOffset;
+    } fields[] = {
+        ECC_BN_FIELD(p), ECC_BN_FIELD(a), ECC_BN_FIELD(b), ECC_BN_FIELD(n),
+        ECC_BN_FIELD(h), ECC_BN_FIELD(x), ECC_BN_FIELD(y),
+    };
+    for (uint32_t i = 0; i < sizeof(fields) / sizeof(fields[0]); i++) {
+        BN_BigNum *bn = BN_Create(fields[i].bnOffset == offsetof(ECC_Para, h) ? 1 : bits);
+        *CRYPT_FIELD_REF(BN_BigNum *, para, fields[i].bnOffset) = bn;
+        if (bn == NULL) {
+            BSL_ERR_PUSH_ERROR(CRYPT_MEM_ALLOC_FAIL);
+            goto ERR;
+        }
+        const ECC_ReadData *data = (const ECC_ReadData *)((const uint8_t *)curve + fields[i].curveOffset);
+        (void)BN_Bin2Bn(bn, data->data, data->dataLen);
     }
-
     int32_t ret;
-    (void)BN_Bin2Bn(para->p, curve->p.data, curve->p.dataLen); // Fails only if malloc fails
-    (void)BN_Bin2Bn(para->a, curve->a.data, curve->a.dataLen);
-    (void)BN_Bin2Bn(para->b, curve->b.data, curve->b.dataLen);
-    (void)BN_Bin2Bn(para->n, curve->n.data, curve->n.dataLen);
-    (void)BN_Bin2Bn(para->h, curve->h.data, curve->h.dataLen);
-    (void)BN_Bin2Bn(para->x, curve->x.data, curve->x.dataLen);
-    (void)BN_Bin2Bn(para->y, curve->y.data, curve->y.dataLen);
     GOTO_ERR_IF(InitMontPara(para), ret);
     return para;
 ERR:
     ECC_FreePara(para);
     return NULL;
 }
+
+#undef ECC_BN_FIELD
+
+#define ECC_PARAM_FIELD(key, member)                                              \
+    {CRYPT_PARAM_EC_##key - CRYPT_PARAM_EC_BASE, offsetof(CRYPT_EccPara, member), \
+     offsetof(CRYPT_EccPara, member##Len), offsetof(CURVE_Para, member)}
+
+typedef struct {
+    uint8_t keyOffset;
+    uint8_t valueOffset;
+    uint8_t lenOffset;
+    uint8_t curveOffset;
+} EccParamField;
+
+static const EccParamField g_paraFields[] = {
+    ECC_PARAM_FIELD(P, p), ECC_PARAM_FIELD(A, a), ECC_PARAM_FIELD(B, b), ECC_PARAM_FIELD(H, h),
+    ECC_PARAM_FIELD(N, n), ECC_PARAM_FIELD(X, x), ECC_PARAM_FIELD(Y, y),
+};
+
+#undef ECC_PARAM_FIELD
+
+enum { ECC_PARA_FIELD_COUNT = sizeof(g_paraFields) / sizeof(g_paraFields[0]) };
 
 CRYPT_PKEY_ParaId GetCurveId(const CRYPT_EccPara *eccPara)
 {
@@ -594,29 +615,22 @@ CRYPT_PKEY_ParaId GetCurveId(const CRYPT_EccPara *eccPara)
         if (BN_Cmp(a, b) != 0) {
             continue;
         }
-        (void)BN_Bin2Bn(a, eccPara->a, eccPara->aLen);
-        (void)BN_Bin2Bn(b, curve->a.data, curve->a.dataLen);
-        BREAK_IF(BN_Cmp(a, b) != 0);
 
-        (void)BN_Bin2Bn(a, eccPara->b, eccPara->bLen);
-        (void)BN_Bin2Bn(b, curve->b.data, curve->b.dataLen);
-        BREAK_IF(BN_Cmp(a, b) != 0);
-
-        (void)BN_Bin2Bn(a, eccPara->h, eccPara->hLen);
-        (void)BN_Bin2Bn(b, curve->h.data, curve->h.dataLen);
-        BREAK_IF(BN_Cmp(a, b) != 0);
-
-        (void)BN_Bin2Bn(a, eccPara->n, eccPara->nLen);
-        (void)BN_Bin2Bn(b, curve->n.data, curve->n.dataLen);
-        BREAK_IF(BN_Cmp(a, b) != 0);
-
-        (void)BN_Bin2Bn(a, eccPara->x, eccPara->xLen);
-        (void)BN_Bin2Bn(b, curve->x.data, curve->x.dataLen);
-        BREAK_IF(BN_Cmp(a, b) != 0);
-
-        (void)BN_Bin2Bn(a, eccPara->y, eccPara->yLen);
-        (void)BN_Bin2Bn(b, curve->y.data, curve->y.dataLen);
-        BREAK_IF(BN_Cmp(a, b) != 0);
+        bool match = true;
+        // p is checked above.
+        for (uint32_t j = 1; j < ECC_PARA_FIELD_COUNT; j++) {
+            const EccParamField *field = &g_paraFields[j];
+            uint8_t *const *value = (uint8_t *const *)((const uint8_t *)eccPara + field->valueOffset);
+            const uint32_t *len = (const uint32_t *)((const uint8_t *)eccPara + field->lenOffset);
+            const ECC_ReadData *expected = (const ECC_ReadData *)((const uint8_t *)curve + field->curveOffset);
+            (void)BN_Bin2Bn(a, *value, *len);
+            (void)BN_Bin2Bn(b, expected->data, expected->dataLen);
+            if (BN_Cmp(a, b) != 0) {
+                match = false;
+                break;
+            }
+        }
+        BREAK_IF(!match);
 
         BN_Destroy(a);
         BN_Destroy(b);
@@ -671,25 +685,21 @@ int32_t ECC_GetParaEx(const ECC_Pkey *ctx, BSL_Param *para)
         return CRYPT_NULL_INPUT;
     }
     CRYPT_EccPara eccPara = {0};
-    BSL_Param *paramP = GetParamValue(para, CRYPT_PARAM_EC_P, &(eccPara.p), &(eccPara.pLen));
-    BSL_Param *paramA = GetParamValue(para, CRYPT_PARAM_EC_A, &(eccPara.a), &(eccPara.aLen));
-    BSL_Param *paramB = GetParamValue(para, CRYPT_PARAM_EC_B, &(eccPara.b), &(eccPara.bLen));
-    BSL_Param *paramN = GetParamValue(para, CRYPT_PARAM_EC_N, &(eccPara.n), &(eccPara.nLen));
-    BSL_Param *paramH = GetParamValue(para, CRYPT_PARAM_EC_H, &(eccPara.h), &(eccPara.hLen));
-    BSL_Param *paramX = GetParamValue(para, CRYPT_PARAM_EC_X, &(eccPara.x), &(eccPara.xLen));
-    BSL_Param *paramY = GetParamValue(para, CRYPT_PARAM_EC_Y, &(eccPara.y), &(eccPara.yLen));
+    BSL_Param *params[ECC_PARA_FIELD_COUNT];
+    for (uint32_t i = 0; i < ECC_PARA_FIELD_COUNT; i++) {
+        const EccParamField *field = &g_paraFields[i];
+        params[i] = GetParamValue(para, CRYPT_PARAM_EC_BASE + field->keyOffset,
+                                  CRYPT_FIELD_REF(uint8_t *, &eccPara, field->valueOffset),
+                                  CRYPT_FIELD_REF(uint32_t, &eccPara, field->lenOffset));
+    }
     int32_t ret = ECC_GetPara(ctx, &eccPara);
     if (ret != CRYPT_SUCCESS) {
-        BSL_ERR_PUSH_ERROR(ret);
         return ret;
     }
-    paramP->useLen = eccPara.pLen;
-    paramA->useLen = eccPara.aLen;
-    paramB->useLen = eccPara.bLen;
-    paramN->useLen = eccPara.nLen;
-    paramH->useLen = eccPara.hLen;
-    paramX->useLen = eccPara.xLen;
-    paramY->useLen = eccPara.yLen;
+    for (uint32_t i = 0; i < ECC_PARA_FIELD_COUNT; i++) {
+        const EccParamField *field = &g_paraFields[i];
+        params[i]->useLen = *CRYPT_FIELD_REF(uint32_t, &eccPara, field->lenOffset);
+    }
     return CRYPT_SUCCESS;
 }
 #endif

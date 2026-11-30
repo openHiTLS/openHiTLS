@@ -849,15 +849,13 @@ static inline int32_t ModCalParaCheck(BN_BigNum *r, const BN_BigNum *a, const BN
 
 // The user must ensure that a < m, and a->room & b->room are not less than mod->size.
 // All the data must be not negative number, otherwise the API may be not functional.
-int32_t BN_ModAddQuick(BN_BigNum *r, const BN_BigNum *a, const BN_BigNum *b,
-    const BN_BigNum *mod, const BN_Optimizer *opt)
+int32_t BN_ModAddQuick(BN_BigNum *r, const BN_BigNum *a, const BN_BigNum *b, const BN_BigNum *mod)
 {
     int32_t ret = ModCalParaCheck(r, a, b, mod);
     if (ret != CRYPT_SUCCESS) {
         BSL_ERR_PUSH_ERROR(ret);
         return ret;
     }
-    (void)opt;
     BN_UINT carry = BinAdd(r->data, a->data, b->data, mod->size);
     if (carry > 0 || BinCmp(r->data, mod->size, mod->data, mod->size) >= 0) {
         BinSub(r->data, r->data, mod->data, mod->size);
@@ -868,15 +866,13 @@ int32_t BN_ModAddQuick(BN_BigNum *r, const BN_BigNum *a, const BN_BigNum *b,
 
 // The user must ensure that a < m, and a->room & b->room are not less than mod->size.
 // All the data must be not negative number, otherwise the API may be not functional.
-int32_t BN_ModSubQuick(BN_BigNum *r, const BN_BigNum *a, const BN_BigNum *b,
-    const BN_BigNum *mod, const BN_Optimizer *opt)
+int32_t BN_ModSubQuick(BN_BigNum *r, const BN_BigNum *a, const BN_BigNum *b, const BN_BigNum *mod)
 {
     int32_t ret = ModCalParaCheck(r, a, b, mod);
     if (ret != CRYPT_SUCCESS) {
         BSL_ERR_PUSH_ERROR(ret);
         return ret;
     }
-    (void)opt;
     int32_t res = BinCmp(a->data, a->size, b->data, b->size);
     if (res < 0) {
         /* Apply for the temporary space of the BN object. */

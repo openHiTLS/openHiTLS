@@ -363,14 +363,16 @@ int32_t EAL_Md(CRYPT_MD_AlgId id, void *libCtx, const char *attr, const uint8_t 
         return CRYPT_MEM_ALLOC_FAIL;
     }
 
-    int32_t ret;
-    GOTO_ERR_IF(method.init(data, NULL), ret);
-    if (inLen != 0) {
-        GOTO_ERR_IF(method.update(data, in, inLen), ret);
+    int32_t ret = method.init(data, NULL);
+    if (ret == CRYPT_SUCCESS && inLen != 0) {
+        ret = method.update(data, in, inLen);
     }
-    GOTO_ERR_IF(method.final(data, out, outLen), ret);
-
-ERR:
+    if (ret == CRYPT_SUCCESS) {
+        ret = method.final(data, out, outLen);
+    }
+    if (ret != CRYPT_SUCCESS) {
+        BSL_ERR_PUSH_ERROR(ret);
+    }
     method.freeCtx(data);
     return ret;
 }

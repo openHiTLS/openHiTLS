@@ -81,11 +81,8 @@ int32_t BN_Gcd(BN_BigNum *r, const BN_BigNum *a, const BN_BigNum *b, BN_Optimize
     }
     ret = BinCmp(a->data, a->size, b->data, b->size);
     if (ret == 0) { // For example, a == b is the greatest common divisor of itself
-        ret = BN_Copy(r, a);
-        if (ret != CRYPT_SUCCESS) {
-            BSL_ERR_PUSH_ERROR(ret);
-            return ret;
-        }
+        /* BnGcdCheckInput reserved the full result for equal operands. */
+        (void)BN_Copy(r, a);
         r->sign = false; // the greatest common divisor is a positive integer
         return CRYPT_SUCCESS;
     }
@@ -93,7 +90,6 @@ int32_t BN_Gcd(BN_BigNum *r, const BN_BigNum *a, const BN_BigNum *b, BN_Optimize
     const BN_BigNum *smallNum = (ret > 0) ? b : a;
     ret = OptimizerStart(opt); // use the optimizer
     if (ret != CRYPT_SUCCESS) {
-        BSL_ERR_PUSH_ERROR(ret);
         return ret;
     }
     /* Apply for temporary space of BN objects a and b. */
@@ -104,18 +100,9 @@ int32_t BN_Gcd(BN_BigNum *r, const BN_BigNum *a, const BN_BigNum *b, BN_Optimize
         BSL_ERR_PUSH_ERROR(CRYPT_BN_OPTIMIZER_GET_FAIL);
         return CRYPT_BN_OPTIMIZER_GET_FAIL;
     }
-    ret = BN_Copy(max, bigNum);
-    if (ret != CRYPT_SUCCESS) {
-        OptimizerEnd(opt);
-        BSL_ERR_PUSH_ERROR(ret);
-        return ret;
-    }
-    ret = BN_Copy(min, smallNum);
-    if (ret != CRYPT_SUCCESS) {
-        OptimizerEnd(opt);
-        BSL_ERR_PUSH_ERROR(ret);
-        return ret;
-    }
+    /* Both temporaries were allocated to the corresponding operand size. */
+    (void)BN_Copy(max, bigNum);
+    (void)BN_Copy(min, smallNum);
     // obtain the GCD, ensure that input parameter max > min
     ret = BnGcdDiv(r, max, min, opt);
     if (ret == CRYPT_SUCCESS) {
@@ -158,11 +145,11 @@ static int32_t InverseCore(BN_BigNum *r, BN_BigNum *x, BN_BigNum *y, uint32_t mS
         return CRYPT_BN_OPTIMIZER_GET_FAIL;
     }
     (void)BN_SetBit(d, 0); // can ignore the return value
+    int32_t ret;
     do {
-        int32_t ret = BN_Div(t, a, a, b, opt);
+        ret = BN_Div(t, a, a, b, opt);
         if (ret != CRYPT_SUCCESS) {
-            BSL_ERR_PUSH_ERROR(ret);
-            return ret;
+            goto ERR;
         }
         if (BN_IsZero(a)) {
             if (BN_IsOne(b)) { // b is 1
@@ -173,13 +160,11 @@ static int32_t InverseCore(BN_BigNum *r, BN_BigNum *x, BN_BigNum *y, uint32_t mS
         t->sign = !t->sign;
         ret = BN_Mul(e, t, d, opt);
         if (ret != CRYPT_SUCCESS) {
-            BSL_ERR_PUSH_ERROR(ret);
-            return ret;
+            goto ERR;
         }
         ret = BN_Add(c, c, e);
         if (ret != CRYPT_SUCCESS) {
-            BSL_ERR_PUSH_ERROR(ret);
-            return ret;
+            goto ERR;
         }
         if (BN_IsOne(a)) {
             return BN_Copy(r, c); // Obtain the module inverse.
@@ -193,8 +178,10 @@ static int32_t InverseCore(BN_BigNum *r, BN_BigNum *x, BN_BigNum *y, uint32_t mS
         c = d;
         d = tmp;
     } while (true);
-    BSL_ERR_PUSH_ERROR(CRYPT_BN_ERR_NO_INVERSE);
-    return CRYPT_BN_ERR_NO_INVERSE;
+    ret = CRYPT_BN_ERR_NO_INVERSE;
+ERR:
+    BSL_ERR_PUSH_ERROR(ret);
+    return ret;
 }
 
 int32_t InverseInputCheck(BN_BigNum *r, const BN_BigNum *x, const BN_BigNum *m, const BN_Optimizer *opt)

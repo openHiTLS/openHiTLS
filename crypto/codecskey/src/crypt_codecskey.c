@@ -65,6 +65,9 @@ int32_t CRYPT_EAL_GetEncodeFormat(const char *format)
 }
 
 #ifdef HITLS_BSL_PEM
+
+typedef int32_t (*PemSymbolGet)(int32_t type, BSL_PEM_Symbol *symbol);
+
 static int32_t EAL_GetPemPubKeySymbol(int32_t type, BSL_PEM_Symbol *symbol)
 {
     switch (type) {
@@ -151,66 +154,8 @@ int32_t CRYPT_EAL_ParseAsn1PriKey(CRYPT_EAL_LibCtx *libctx, const char *attrName
     }
 }
 
-#ifdef HITLS_BSL_PEM
-int32_t CRYPT_EAL_ParsePemPriKey(CRYPT_EAL_LibCtx *libctx, const char *attrName, int32_t type, BSL_Buffer *encode,
-    const BSL_Buffer *pwd, CRYPT_EAL_PkeyCtx **ealPriKey)
-{
-    BSL_PEM_Symbol symbol;
-    uint8_t *buff = encode->data;
-    uint32_t buffLen = encode->dataLen;
-    int32_t ret = EAL_GetPemPriKeySymbol(type, &symbol);
-    if (ret != CRYPT_SUCCESS) {
-        return ret;
-    }
-    BSL_Buffer asn1 = {0};
-#ifdef HITLS_BSL_PEM_ENCRYPTED
-    uint8_t *pwdData = pwd != NULL ? pwd->data : NULL;
-    uint32_t pwdLen = pwd != NULL ? pwd->dataLen : 0;
-    ret = BSL_PEM_DecodeEncryptedPemToAsn1((char **)&buff, &buffLen,
-        &symbol, &(asn1.data), &(asn1.dataLen), pwdData, pwdLen, CRYPT_EAL_ParseEncryptedPem);
-#else
-    ret = BSL_PEM_DecodePemToAsn1((char **)&buff, &buffLen, &symbol, &(asn1.data), &(asn1.dataLen));
-#endif
-    if (ret != BSL_SUCCESS) {
-        BSL_ERR_PUSH_ERROR(ret);
-        return ret;
-    }
-    ret = CRYPT_EAL_ParseAsn1PriKey(libctx, attrName, type, &asn1, pwd, ealPriKey);
-    BSL_SAL_ClearFree(asn1.data, asn1.dataLen);
-    if (ret != CRYPT_SUCCESS) {
-        BSL_ERR_PUSH_ERROR(ret);
-    }
-    return ret;
-}
-#endif // HITLS_BSL_PEM
-
-int32_t CRYPT_EAL_PriKeyParseBuff(CRYPT_EAL_LibCtx *libctx, const char *attrName, BSL_ParseFormat format, int32_t type,
-    BSL_Buffer *encode, const BSL_Buffer *pwd, CRYPT_EAL_PkeyCtx **ealPriKey)
-{
-    if (encode == NULL || encode->data == NULL || encode->dataLen == 0 || ealPriKey == NULL) {
-        BSL_ERR_PUSH_ERROR(CRYPT_INVALID_ARG);
-        return CRYPT_INVALID_ARG;
-    }
-
-    bool isUnknown = false;
-#ifdef HITLS_BSL_PEM
-    bool isPem = false;
-    if (format == BSL_FORMAT_UNKNOWN) {
-        isUnknown = true;
-        isPem = BSL_PEM_IsPemFormat((char *)(encode->data), encode->dataLen);
-    }
-    if (isPem || format == BSL_FORMAT_PEM) {
-        return CRYPT_EAL_ParsePemPriKey(libctx, attrName, type, encode, pwd, ealPriKey);
-    }
-#endif
-    if (isUnknown || format == BSL_FORMAT_ASN1) {
-        return CRYPT_EAL_ParseAsn1PriKey(libctx, attrName, type, encode, pwd, ealPriKey);
-    }
-    return CRYPT_DECODE_NO_SUPPORT_FORMAT;
-}
-
 int32_t CRYPT_EAL_ParseAsn1PubKey(CRYPT_EAL_LibCtx *libctx, const char *attrName, int32_t type, BSL_Buffer *encode,
-    CRYPT_EAL_PkeyCtx **ealPubKey)
+                                  CRYPT_EAL_PkeyCtx **ealPubKey)
 {
     switch (type) {
         case CRYPT_PUBKEY_SUBKEY_WITHOUT_SEQ:
@@ -224,61 +169,109 @@ int32_t CRYPT_EAL_ParseAsn1PubKey(CRYPT_EAL_LibCtx *libctx, const char *attrName
             return ParseRsaPubkeyAsn1Buff(libctx, attrName, encode->data, encode->dataLen, NULL, ealPubKey,
                 BSL_CID_UNKNOWN);
 #else
+            BSL_ERR_PUSH_ERROR(CRYPT_DECODE_NO_SUPPORT_TYPE);
             return CRYPT_DECODE_NO_SUPPORT_TYPE;
 #endif
     }
 }
 
+typedef struct {
+    int32_t (*parse)(CRYPT_EAL_LibCtx *, const char *, int32_t, BSL_Buffer *, const BSL_Buffer *, CRYPT_EAL_PkeyCtx **);
 #ifdef HITLS_BSL_PEM
-int32_t CRYPT_EAL_ParsePemPubKey(CRYPT_EAL_LibCtx *libctx, const char *attrName, int32_t type, BSL_Buffer *encode,
-    CRYPT_EAL_PkeyCtx **ealPubKey)
+    PemSymbolGet pemSymbol;
+    bool isPrivate;
+#endif
+} KeyDecodeMethod;
+
+static int32_t ParsePublicKeyAsn1(CRYPT_EAL_LibCtx *libctx, const char *attrName, int32_t type, BSL_Buffer *encode,
+                                  const BSL_Buffer *pwd, CRYPT_EAL_PkeyCtx **key)
+{
+    (void)pwd;
+    return CRYPT_EAL_ParseAsn1PubKey(libctx, attrName, type, encode, key);
+}
+
+static const KeyDecodeMethod g_prvDecode = {
+    CRYPT_EAL_ParseAsn1PriKey,
+#ifdef HITLS_BSL_PEM
+    EAL_GetPemPriKeySymbol,
+    true,
+#endif
+};
+
+static const KeyDecodeMethod g_pubDecode = {
+    ParsePublicKeyAsn1,
+#ifdef HITLS_BSL_PEM
+    EAL_GetPemPubKeySymbol,
+    false,
+#endif
+};
+
+#ifdef HITLS_BSL_PEM
+static int32_t ParseKeyPem(CRYPT_EAL_LibCtx *libctx, const char *attrName, int32_t type, BSL_Buffer *encode,
+                           const BSL_Buffer *pwd, CRYPT_EAL_PkeyCtx **key, const KeyDecodeMethod *method)
 {
     BSL_PEM_Symbol symbol;
-    uint8_t *buff = encode->data;
-    uint32_t buffLen = encode->dataLen;
-    int32_t ret = EAL_GetPemPubKeySymbol(type, &symbol);
+    int32_t ret = method->pemSymbol(type, &symbol);
     if (ret != CRYPT_SUCCESS) {
         return ret;
     }
+    char *buff = (char *)encode->data;
+    uint32_t buffLen = encode->dataLen;
     BSL_Buffer asn1 = {0};
-    ret = BSL_PEM_DecodePemToAsn1((char **)&buff, &buffLen, &symbol, &(asn1.data), &(asn1.dataLen));
+#ifdef HITLS_BSL_PEM_ENCRYPTED
+    if (!method->isPrivate) {
+        ret = BSL_PEM_DecodePemToAsn1(&buff, &buffLen, &symbol, &asn1.data, &asn1.dataLen);
+    } else {
+        uint8_t *pwdData = pwd != NULL ? pwd->data : NULL;
+        uint32_t pwdLen = pwd != NULL ? pwd->dataLen : 0;
+        ret = BSL_PEM_DecodeEncryptedPemToAsn1(&buff, &buffLen, &symbol, &asn1.data, &asn1.dataLen, pwdData, pwdLen,
+            CRYPT_EAL_ParseEncryptedPem);
+    }
+#else
+    ret = BSL_PEM_DecodePemToAsn1(&buff, &buffLen, &symbol, &asn1.data, &asn1.dataLen);
+#endif
     if (ret != BSL_SUCCESS) {
         BSL_ERR_PUSH_ERROR(ret);
         return ret;
     }
-    ret = CRYPT_EAL_ParseAsn1PubKey(libctx, attrName, type, &asn1, ealPubKey);
-    BSL_SAL_Free(asn1.data);
-    if (ret != CRYPT_SUCCESS) {
-        BSL_ERR_PUSH_ERROR(ret);
-    }
+    ret = method->parse(libctx, attrName, type, &asn1, pwd, key);
+    BSL_SAL_ClearFree(asn1.data, asn1.dataLen);
     return ret;
 }
+#endif
 
-#endif // HITLS_BSL_PEM
-
-int32_t CRYPT_EAL_PubKeyParseBuff(CRYPT_EAL_LibCtx *libctx, const char *attrName, BSL_ParseFormat format, int32_t type,
-    BSL_Buffer *encode, CRYPT_EAL_PkeyCtx **ealPubKey)
+static int32_t ParseKeyBuff(CRYPT_EAL_LibCtx *libctx, const char *attrName, BSL_ParseFormat format, int32_t type,
+                            BSL_Buffer *encode, const BSL_Buffer *pwd, CRYPT_EAL_PkeyCtx **key,
+                            const KeyDecodeMethod *method)
 {
-    if (encode == NULL || encode->data == NULL || encode->dataLen == 0 || ealPubKey == NULL) {
+    if (encode == NULL || encode->data == NULL || encode->dataLen == 0 || key == NULL) {
         BSL_ERR_PUSH_ERROR(CRYPT_INVALID_ARG);
         return CRYPT_INVALID_ARG;
     }
-
-    bool isUnknown = false;
 #ifdef HITLS_BSL_PEM
-    bool isPem = false;
     if (format == BSL_FORMAT_UNKNOWN) {
-        isUnknown = true;
-        isPem = BSL_PEM_IsPemFormat((char *)(encode->data), encode->dataLen);
+        format = BSL_PEM_IsPemFormat((char *)encode->data, encode->dataLen) ? BSL_FORMAT_PEM : BSL_FORMAT_ASN1;
     }
-    if (isPem || format == BSL_FORMAT_PEM) {
-        return CRYPT_EAL_ParsePemPubKey(libctx, attrName, type, encode, ealPubKey);
+    if (format == BSL_FORMAT_PEM) {
+        return ParseKeyPem(libctx, attrName, type, encode, pwd, key, method);
     }
 #endif
-    if (isUnknown || format == BSL_FORMAT_ASN1) {
-        return CRYPT_EAL_ParseAsn1PubKey(libctx, attrName, type, encode, ealPubKey);
+    if (format == BSL_FORMAT_ASN1) {
+        return method->parse(libctx, attrName, type, encode, pwd, key);
     }
     return CRYPT_DECODE_NO_SUPPORT_FORMAT;
+}
+
+int32_t CRYPT_EAL_PriKeyParseBuff(CRYPT_EAL_LibCtx *libctx, const char *attrName, BSL_ParseFormat format, int32_t type,
+                                  BSL_Buffer *encode, const BSL_Buffer *pwd, CRYPT_EAL_PkeyCtx **key)
+{
+    return ParseKeyBuff(libctx, attrName, format, type, encode, pwd, key, &g_prvDecode);
+}
+
+int32_t CRYPT_EAL_PubKeyParseBuff(CRYPT_EAL_LibCtx *libctx, const char *attrName, BSL_ParseFormat format, int32_t type,
+                                  BSL_Buffer *encode, CRYPT_EAL_PkeyCtx **key)
+{
+    return ParseKeyBuff(libctx, attrName, format, type, encode, NULL, key, &g_pubDecode);
 }
 
 int32_t CRYPT_EAL_UnKnownKeyParseBuff(CRYPT_EAL_LibCtx *libctx, const char *attrName, BSL_ParseFormat format,
@@ -557,6 +550,21 @@ int32_t CRYPT_EAL_EncodeAsn1PriKey(CRYPT_EAL_LibCtx *libCtx, const char *attrNam
 }
 
 #ifdef HITLS_BSL_PEM
+static int32_t EncodeKeyPem(BSL_Buffer *asn1, int32_t type, PemSymbolGet getSymbol, BSL_Buffer *encode)
+{
+    BSL_PEM_Symbol symbol = {0};
+    int32_t ret = getSymbol(type, &symbol);
+    if (ret == CRYPT_SUCCESS) {
+        ret = BSL_PEM_EncodeAsn1ToPem(asn1->data, asn1->dataLen, &symbol, (char **)&encode->data, &encode->dataLen);
+        if (ret != BSL_SUCCESS) {
+            BSL_ERR_PUSH_ERROR(ret);
+        }
+    }
+
+    BSL_SAL_ClearFree(asn1->data, asn1->dataLen);
+    return ret;
+}
+
 int32_t CRYPT_EAL_EncodePemPriKey(CRYPT_EAL_LibCtx *libCtx, const char *attrName, CRYPT_EAL_PkeyCtx *ealPriKey,
     const CRYPT_EncodeParam *encodeParam, const BSL_Param *param, int32_t type, BSL_Buffer *encode)
 {
@@ -566,18 +574,7 @@ int32_t CRYPT_EAL_EncodePemPriKey(CRYPT_EAL_LibCtx *libCtx, const char *attrName
         BSL_ERR_PUSH_ERROR(ret);
         return ret;
     }
-    BSL_PEM_Symbol symbol = {0};
-    ret = EAL_GetPemPriKeySymbol(type, &symbol);
-    if (ret != CRYPT_SUCCESS) {
-        BSL_SAL_Free(asn1.data);
-        return ret;
-    }
-    ret = BSL_PEM_EncodeAsn1ToPem(asn1.data, asn1.dataLen, &symbol, (char **)&encode->data, &encode->dataLen);
-    BSL_SAL_ClearFree(asn1.data, asn1.dataLen);
-    if (ret != BSL_SUCCESS) {
-        BSL_ERR_PUSH_ERROR(ret);
-    }
-    return ret;
+    return EncodeKeyPem(&asn1, type, EAL_GetPemPriKeySymbol, encode);
 }
 #endif // HITLS_BSL_PEM
 
@@ -677,50 +674,35 @@ static int32_t CRYPT_EAL_EncodeAsn1PubKey(CRYPT_EAL_PkeyCtx *ealPubKey, int32_t 
     }
 }
 
-#ifdef HITLS_BSL_PEM
-static int32_t CRYPT_EAL_EncodePemPubKey(CRYPT_EAL_PkeyCtx *ealPubKey, int32_t type, bool isComplete,
-    BSL_Buffer *encode)
-{
-    BSL_Buffer asn1 = {0};
-    int32_t ret = CRYPT_EAL_EncodeAsn1PubKey(ealPubKey, type, isComplete, &asn1);
-    if (ret != CRYPT_SUCCESS) {
-        BSL_ERR_PUSH_ERROR(ret);
-        return ret;
-    }
-    BSL_PEM_Symbol symbol = {0};
-    ret = EAL_GetPemPubKeySymbol(type, &symbol);
-    if (ret != CRYPT_SUCCESS) {
-        BSL_SAL_Free(asn1.data);
-        return ret;
-    }
-    ret = BSL_PEM_EncodeAsn1ToPem(asn1.data, asn1.dataLen, &symbol, (char **)&encode->data, &encode->dataLen);
-    BSL_SAL_Free(asn1.data);
-    if (ret != BSL_SUCCESS) {
-        BSL_ERR_PUSH_ERROR(ret);
-    }
-    return ret;
-}
-#endif // HITLS_BSL_PEM
-
 int32_t CRYPT_EAL_EncodePubKeyBuffInternal(CRYPT_EAL_PkeyCtx *ealPubKey, BSL_ParseFormat format, int32_t type,
-    bool isComplete, BSL_Buffer *encode)
+                                           bool isComplete, BSL_Buffer *encode)
 {
     if (ealPubKey == NULL || encode == NULL) {
         BSL_ERR_PUSH_ERROR(CRYPT_INVALID_ARG);
         return CRYPT_INVALID_ARG;
     }
-
-    switch (format) {
-        case BSL_FORMAT_ASN1:
-            return CRYPT_EAL_EncodeAsn1PubKey(ealPubKey, type, isComplete, encode);
+    if (format != BSL_FORMAT_ASN1
 #ifdef HITLS_BSL_PEM
-        case BSL_FORMAT_PEM:
-            return CRYPT_EAL_EncodePemPubKey(ealPubKey, type, isComplete, encode);
-#endif // HITLS_BSL_PEM
-        default:
-            BSL_ERR_PUSH_ERROR(CRYPT_ENCODE_NO_SUPPORT_FORMAT);
-            return CRYPT_ENCODE_NO_SUPPORT_FORMAT;
+        && format != BSL_FORMAT_PEM
+#endif
+    ) {
+        BSL_ERR_PUSH_ERROR(CRYPT_ENCODE_NO_SUPPORT_FORMAT);
+        return CRYPT_ENCODE_NO_SUPPORT_FORMAT;
     }
+#ifdef HITLS_BSL_PEM
+    BSL_Buffer asn1 = {0};
+    int32_t ret = CRYPT_EAL_EncodeAsn1PubKey(ealPubKey, type, isComplete, format == BSL_FORMAT_PEM ? &asn1 : encode);
+    if (format == BSL_FORMAT_ASN1) {
+        return ret;
+    }
+    if (ret != CRYPT_SUCCESS) {
+        BSL_ERR_PUSH_ERROR(ret);
+        return ret;
+    }
+    return EncodeKeyPem(&asn1, type, EAL_GetPemPubKeySymbol, encode);
+#else
+    return CRYPT_EAL_EncodeAsn1PubKey(ealPubKey, type, isComplete, encode);
+#endif
 }
 
 #ifdef HITLS_BSL_SAL_FILE
@@ -732,30 +714,8 @@ static int32_t ProviderEncodeFileKey(CRYPT_EAL_LibCtx *libCtx, const char *attrN
         return CRYPT_INVALID_ARG;
     }
     BSL_Buffer encode = {0};
-    int32_t ret = CRYPT_ENCODE_NO_SUPPORT_TYPE;
-    switch (type) {
-        case CRYPT_PRIKEY_PKCS8_UNENCRYPT:
-        case CRYPT_PRIKEY_PKCS8_ENCRYPT:
-#ifdef HITLS_CRYPTO_RSA
-        case CRYPT_PRIKEY_RSA:
-#endif
-#ifdef HITLS_CRYPTO_ECDSA
-        case CRYPT_PRIKEY_ECC:
-#endif
-            ret = CRYPT_EAL_PriKeyEncodeBuff(libCtx, attrName, ealPKey, encodeParam, param, format, type, &encode);
-            break;
-        case CRYPT_PUBKEY_SUBKEY:
-#ifdef HITLS_CRYPTO_RSA
-        case CRYPT_PUBKEY_RSA:
-#endif
-            ret = CRYPT_EAL_PubKeyEncodeBuff(ealPKey, format, type, &encode);
-            break;
-        default:
-            BSL_ERR_PUSH_ERROR(ret);
-            return ret;
-    }
+    int32_t ret = ProviderEncodeBuffKey(libCtx, attrName, ealPKey, encodeParam, param, format, type, &encode);
     if (ret != BSL_SUCCESS) {
-        BSL_ERR_PUSH_ERROR(ret);
         return ret;
     }
     ret = BSL_SAL_WriteFile(path, encode.data, encode.dataLen);

@@ -50,12 +50,12 @@ int32_t ECP_NistPointDoubleMont(const ECC_Para *para, ECC_Point *r, const ECC_Po
 
     GOTO_ERR_IF(para->method->bnModNistEccSqr(t1, &a->z, para->montP, opt), ret);
 
-    GOTO_ERR_IF(BN_ModSubQuick(t2, &a->x, t1, para->p, opt), ret);
-    GOTO_ERR_IF(BN_ModAddQuick(t1, &a->x, t1, para->p, opt), ret);
+    (void)BN_ModSubQuick(t2, &a->x, t1, para->p);
+    (void)BN_ModAddQuick(t1, &a->x, t1, para->p);
     GOTO_ERR_IF(para->method->bnModNistEccMul(t2, t2, t1, para->montP, opt), ret);
-    GOTO_ERR_IF(BN_ModAddQuick(t3, t2, t2, para->p, opt), ret);
-    GOTO_ERR_IF(BN_ModAddQuick(t2, t3, t2, para->p, opt), ret); // t2 = 3*t2
-    GOTO_ERR_IF(BN_ModAddQuick(&r->y, &a->y, &a->y, para->p, opt), ret);
+    (void)BN_ModAddQuick(t3, t2, t2, para->p);
+    (void)BN_ModAddQuick(t2, t3, t2, para->p); // t2 = 3*t2
+    (void)BN_ModAddQuick(&r->y, &a->y, &a->y, para->p);
     GOTO_ERR_IF(para->method->bnModNistEccMul(&r->z, &r->y, &a->z, para->montP, opt), ret);
     GOTO_ERR_IF(para->method->bnModNistEccSqr(&r->y, &r->y, para->montP, opt), ret);
     GOTO_ERR_IF(para->method->bnModNistEccMul(t3, &r->y, &a->x, para->montP, opt), ret);
@@ -63,12 +63,12 @@ int32_t ECP_NistPointDoubleMont(const ECC_Para *para, ECC_Point *r, const ECC_Po
     GOTO_ERR_IF(para->method->bnModNistEccSqr(&r->x, t2, para->montP, opt), ret);
     GOTO_ERR_IF(para->method->bnModNistEccSqr(&r->y, &r->y, para->montP, opt), ret);
     GOTO_ERR_IF(para->method->bnModNistEccMul(&r->y, &r->y, halfP, para->montP, opt), ret);
-    GOTO_ERR_IF(BN_ModAddQuick(t1, t3, t3, para->p, opt), ret);
-    GOTO_ERR_IF(BN_ModSubQuick(&r->x, &r->x, t1, para->p, opt), ret);
+    (void)BN_ModAddQuick(t1, t3, t3, para->p);
+    (void)BN_ModSubQuick(&r->x, &r->x, t1, para->p);
 
-    GOTO_ERR_IF(BN_ModSubQuick(t1, t3, &r->x, para->p, opt), ret);
+    (void)BN_ModSubQuick(t1, t3, &r->x, para->p);
     GOTO_ERR_IF(para->method->bnModNistEccMul(t1, t1, t2, para->montP, opt), ret);
-    GOTO_ERR_IF(BN_ModSubQuick(&r->y, t1, &r->y, para->p, opt), ret);
+    (void)BN_ModSubQuick(&r->y, t1, &r->y, para->p);
 ERR:
     BN_OptimizerDestroy(opt);
     BN_Destroy(halfP);
@@ -98,9 +98,9 @@ int32_t ECP_NistPointMultDoubleMont(const ECC_Para *para, ECC_Point *r, const EC
     tb = bns[1]; // 1st bn
     tc = bns[2]; // 2nd bn
     tw = bns[3]; // 3rd bn
-    GOTO_ERR_IF(BN_Copy(&r->x, &a->x), ret);
-    GOTO_ERR_IF(BN_ModAddQuick(&r->y, &a->y, &a->y, para->p, opt), ret);
-    GOTO_ERR_IF(BN_Copy(&r->z, &a->z), ret);
+    (void)BN_Copy(&r->x, &a->x);
+    (void)BN_ModAddQuick(&r->y, &a->y, &a->y, para->p);
+    (void)BN_Copy(&r->z, &a->z);
 
     GOTO_ERR_IF(para->method->bnModNistEccSqr(tw, &a->z, para->montP, opt), ret);
     GOTO_ERR_IF(para->method->bnModNistEccSqr(tw, tw, para->montP, opt), ret);
@@ -110,9 +110,9 @@ int32_t ECP_NistPointMultDoubleMont(const ECC_Para *para, ECC_Point *r, const EC
         // 3.1
         // ta = 3*(x^2 - tw)
         GOTO_ERR_IF(para->method->bnModNistEccSqr(ta, &r->x, para->montP, opt), ret);
-        GOTO_ERR_IF(BN_ModSubQuick(tc, ta, tw, para->p, opt), ret);
-        GOTO_ERR_IF(BN_ModAddQuick(ta, tc, tc, para->p, opt), ret);
-        GOTO_ERR_IF(BN_ModAddQuick(ta, ta, tc, para->p, opt), ret);
+        (void)BN_ModSubQuick(tc, ta, tw, para->p);
+        (void)BN_ModAddQuick(ta, tc, tc, para->p);
+        (void)BN_ModAddQuick(ta, ta, tc, para->p);
         // tb = x*(y^2)
         GOTO_ERR_IF(para->method->bnModNistEccSqr(tc, &r->y, para->montP, opt), ret);
         GOTO_ERR_IF(para->method->bnModNistEccMul(tb, tc, &r->x, para->montP, opt), ret);
@@ -120,8 +120,8 @@ int32_t ECP_NistPointMultDoubleMont(const ECC_Para *para, ECC_Point *r, const EC
         // 3.2
         // x = ta^2 - 2*tb
         GOTO_ERR_IF(para->method->bnModNistEccSqr(&r->x, ta, para->montP, opt), ret);
-        GOTO_ERR_IF(BN_ModSubQuick(&r->x, &r->x, tb, para->p, opt), ret);
-        GOTO_ERR_IF(BN_ModSubQuick(&r->x, &r->x, tb, para->p, opt), ret);
+        (void)BN_ModSubQuick(&r->x, &r->x, tb, para->p);
+        (void)BN_ModSubQuick(&r->x, &r->x, tb, para->p);
         // z = zy
         GOTO_ERR_IF(para->method->bnModNistEccMul(&r->z, &r->z, &r->y, para->montP, opt), ret);
 
@@ -136,10 +136,10 @@ int32_t ECP_NistPointMultDoubleMont(const ECC_Para *para, ECC_Point *r, const EC
         }
         // 3.4
         // y = 2*ta*(tb - x) - (y^4)
-        GOTO_ERR_IF(BN_ModSubQuick(&r->y, tb, &r->x, para->p, opt), ret);
+        (void)BN_ModSubQuick(&r->y, tb, &r->x, para->p);
         GOTO_ERR_IF(para->method->bnModNistEccMul(&r->y, &r->y, ta, para->montP, opt), ret);
-        GOTO_ERR_IF(BN_ModAddQuick(&r->y, &r->y, &r->y, para->p, opt), ret);
-        GOTO_ERR_IF(BN_ModSubQuick(&r->y, &r->y, tc, para->p, opt), ret);
+        (void)BN_ModAddQuick(&r->y, &r->y, &r->y, para->p);
+        (void)BN_ModSubQuick(&r->y, &r->y, tc, para->p);
     }
     GOTO_ERR_IF(para->method->bnModNistEccMul(&r->y, &r->y, halfP, para->montP, opt), ret);
 ERR:
@@ -192,8 +192,8 @@ int32_t ECP_NistPointAddMont(const ECC_Para *para, ECC_Point *r, const ECC_Point
     GOTO_ERR_IF(para->method->bnModNistEccMul(&r->y, t3, &r->y, para->montP, opt), ret); // S2 = Y2 * Z1^3
     GOTO_ERR_IF(para->method->bnModNistEccMul(&r->x, t3, &b->x, para->montP, opt), ret); // U2 = Z1^2 * X2
 
-    GOTO_ERR_IF(BN_ModSubQuick(t1, &r->x, t5, para->p, opt), ret); // H = U2 - U1
-    GOTO_ERR_IF(BN_ModSubQuick(t2, &r->y, t6, para->p, opt), ret); // r = S2 - S1
+    (void)BN_ModSubQuick(t1, &r->x, t5, para->p); // H = U2 - U1
+    (void)BN_ModSubQuick(t2, &r->y, t6, para->p); // r = S2 - S1
     if (BN_IsZero(t1) && BN_IsZero(t2)) {
         GOTO_ERR_IF(para->method->pointDouble(para, r, b), ret);
         goto ERR;
@@ -205,13 +205,13 @@ int32_t ECP_NistPointAddMont(const ECC_Para *para, ECC_Point *r, const ECC_Point
     GOTO_ERR_IF(para->method->bnModNistEccMul(t3, t3, t5, para->montP, opt), ret); // t3 = H^2 * U1
     GOTO_ERR_IF(para->method->bnModNistEccSqr(&r->x, t2, para->montP, opt), ret); // r->x = r ^ 2
 
-    GOTO_ERR_IF(BN_ModSubQuick(&r->x, &r->x, t3, para->p, opt), ret); // r ^ 2 - H^2*U1
-    GOTO_ERR_IF(BN_ModSubQuick(&r->x, &r->x, t3, para->p, opt), ret); // r ^ 2 - 2*H^2 * U1
-    GOTO_ERR_IF(BN_ModSubQuick(&r->x, &r->x, t1, para->p, opt), ret); // r ^ 2 - 2*H^2*U1 - H^3
-    GOTO_ERR_IF(BN_ModSubQuick(t3, t3, &r->x, para->p, opt), ret); // H^2 * U1 - X3
+    (void)BN_ModSubQuick(&r->x, &r->x, t3, para->p); // r ^ 2 - H^2*U1
+    (void)BN_ModSubQuick(&r->x, &r->x, t3, para->p); // r ^ 2 - 2*H^2 * U1
+    (void)BN_ModSubQuick(&r->x, &r->x, t1, para->p); // r ^ 2 - 2*H^2*U1 - H^3
+    (void)BN_ModSubQuick(t3, t3, &r->x, para->p); // H^2 * U1 - X3
     GOTO_ERR_IF(para->method->bnModNistEccMul(t3, t2, t3, para->montP, opt), ret); // r * (H^2 * U1 - X3)
     GOTO_ERR_IF(para->method->bnModNistEccMul(t1, t1, t6, para->montP, opt), ret); // t1 = H^3 * S1
-    GOTO_ERR_IF(BN_ModSubQuick(&r->y, t3, t1, para->p, opt), ret); // r * (H^2 * U1 - X3) - H^3 * S1
+    (void)BN_ModSubQuick(&r->y, t3, t1, para->p); // r * (H^2 * U1 - X3) - H^3 * S1
 ERR:
     BN_OptimizerDestroy(opt); // no need to end opt.
     return ret;
@@ -253,8 +253,8 @@ int32_t ECP_NistPointAddAffineMont(const ECC_Para *para, ECC_Point *r, const ECC
     GOTO_ERR_IF(para->method->bnModNistEccMul(t2, t1, &a->z, para->montP, opt), ret); // T2 = Z1^3
     GOTO_ERR_IF(para->method->bnModNistEccMul(t1, t1, &b->x, para->montP, opt), ret); // T1 = X2*T1
     GOTO_ERR_IF(para->method->bnModNistEccMul(t2, t2, &b->y, para->montP, opt), ret); // T2 = Y2*T2
-    GOTO_ERR_IF(BN_ModSubQuick(t1, t1, &a->x, para->p, opt), ret); // T1 = T1-X1
-    GOTO_ERR_IF(BN_ModSubQuick(t2, t2, &a->y, para->p, opt), ret); // T2 = T2-Y1
+    (void)BN_ModSubQuick(t1, t1, &a->x, para->p); // T1 = T1-X1
+    (void)BN_ModSubQuick(t2, t2, &a->y, para->p); // T2 = T2-Y1
 
     // t1 == 0 and t2 == 0 means the two finite points are equal: double the point
     // below instead. The opposite-point case (t1 == 0, t2 != 0) is handled by the
@@ -274,21 +274,21 @@ int32_t ECP_NistPointAddAffineMont(const ECC_Para *para, ECC_Point *r, const ECC
     GOTO_ERR_IF(para->method->bnModNistEccSqr(t3, t1, para->montP, opt), ret); // T3 = T1 ^ 2
     GOTO_ERR_IF(para->method->bnModNistEccMul(t4, t1, t3, para->montP, opt), ret); // T4 = T3 * T1
     GOTO_ERR_IF(para->method->bnModNistEccMul(t3, t3, &a->x, para->montP, opt), ret); // T3 = T3 * X1
-    GOTO_ERR_IF(BN_ModAddQuick(t1, t3, t3, para->p, opt), ret); // T1 = 2 * T3
+    (void)BN_ModAddQuick(t1, t3, t3, para->p); // T1 = 2 * T3
     GOTO_ERR_IF(para->method->bnModNistEccSqr(&r->x, t2, para->montP, opt), ret); // X3 = T2 ^ 2
-    GOTO_ERR_IF(BN_ModSubQuick(&r->x, &r->x, t1, para->p, opt), ret); // X3 = X3 - T1
-    GOTO_ERR_IF(BN_ModSubQuick(&r->x, &r->x, t4, para->p, opt), ret); // X3 = X3 - T4
-    GOTO_ERR_IF(BN_ModSubQuick(t3, t3, &r->x, para->p, opt), ret); // T3 = T3 - X3
+    (void)BN_ModSubQuick(&r->x, &r->x, t1, para->p); // X3 = X3 - T1
+    (void)BN_ModSubQuick(&r->x, &r->x, t4, para->p); // X3 = X3 - T4
+    (void)BN_ModSubQuick(t3, t3, &r->x, para->p); // T3 = T3 - X3
     GOTO_ERR_IF(para->method->bnModNistEccMul(t3, t3, t2, para->montP, opt), ret); // T3 = T3 * T2
     GOTO_ERR_IF(para->method->bnModNistEccMul(t4, t4, &a->y, para->montP, opt), ret); // T4 = T4 * Y1
-    GOTO_ERR_IF(BN_ModSubQuick(&r->y, t3, t4, para->p, opt), ret); // Y3 = T3 - T4
+    (void)BN_ModSubQuick(&r->y, t3, t4, para->p); // Y3 = T3 - T4
 
     // If a is the point at infinity, r = b. Select b with a full-width BN_UINT
     // mask instead of an early return so that the timing does not depend on a->z.
     aIsInfinityMask = (BN_UINT)0 - (BN_UINT)aIsInfinity;
-    GOTO_ERR_IF_EX(BN_CopyWithMask(&r->x, &r->x, &b->x, aIsInfinityMask), ret);
-    GOTO_ERR_IF_EX(BN_CopyWithMask(&r->y, &r->y, &b->y, aIsInfinityMask), ret);
-    GOTO_ERR_IF_EX(BN_CopyWithMask(&r->z, &r->z, &b->z, aIsInfinityMask), ret);
+    (void)BN_CopyWithMask(&r->x, &r->x, &b->x, aIsInfinityMask);
+    (void)BN_CopyWithMask(&r->y, &r->y, &b->y, aIsInfinityMask);
+    (void)BN_CopyWithMask(&r->z, &r->z, &b->z, aIsInfinityMask);
 ERR:
     BN_OptimizerDestroy(opt); // no need to end opt.
     return ret;
@@ -336,10 +336,10 @@ int32_t ECP_PrimePointDoubleMont(const ECC_Para *para, ECC_Point *r, const ECC_P
     GOTO_ERR_IF(para->method->bnModNistEccSqr(t2, t1, para->montP, opt), ret); // Z1^4
     GOTO_ERR_IF(para->method->bnModNistEccMul(t1, t2, para->a, para->montP, opt), ret); // a*Z1^4
     GOTO_ERR_IF(para->method->bnModNistEccSqr(t2, &a->x, para->montP, opt), ret); // X1^2
-    GOTO_ERR_IF(BN_ModAddQuick(t3, t2, t2, para->p, opt), ret); // 2*X1^2
-    GOTO_ERR_IF(BN_ModAddQuick(t2, t3, t2, para->p, opt), ret); // 3*X1^2
-    GOTO_ERR_IF(BN_ModAddQuick(t2, t1, t2, para->p, opt), ret); // t2 = 3*X1^2 + a*Z1^4
-    GOTO_ERR_IF(BN_ModAddQuick(&r->y, &a->y, &a->y, para->p, opt), ret);
+    (void)BN_ModAddQuick(t3, t2, t2, para->p); // 2*X1^2
+    (void)BN_ModAddQuick(t2, t3, t2, para->p); // 3*X1^2
+    (void)BN_ModAddQuick(t2, t1, t2, para->p); // t2 = 3*X1^2 + a*Z1^4
+    (void)BN_ModAddQuick(&r->y, &a->y, &a->y, para->p);
     GOTO_ERR_IF(para->method->bnModNistEccMul(&r->z, &r->y, &a->z, para->montP, opt), ret);
     GOTO_ERR_IF(para->method->bnModNistEccSqr(&r->y, &r->y, para->montP, opt), ret);
     GOTO_ERR_IF(para->method->bnModNistEccMul(t3, &r->y, &a->x, para->montP, opt), ret);
@@ -347,12 +347,12 @@ int32_t ECP_PrimePointDoubleMont(const ECC_Para *para, ECC_Point *r, const ECC_P
     GOTO_ERR_IF(para->method->bnModNistEccSqr(&r->y, &r->y, para->montP, opt), ret);
     GOTO_ERR_IF(para->method->bnModNistEccMul(&r->y, &r->y, halfP, para->montP, opt), ret);
     GOTO_ERR_IF(para->method->bnModNistEccSqr(&r->x, t2, para->montP, opt), ret);
-    GOTO_ERR_IF(BN_ModAddQuick(t1, t3, t3, para->p, opt), ret);
-    GOTO_ERR_IF(BN_ModSubQuick(&r->x, &r->x, t1, para->p, opt), ret);
+    (void)BN_ModAddQuick(t1, t3, t3, para->p);
+    (void)BN_ModSubQuick(&r->x, &r->x, t1, para->p);
 
-    GOTO_ERR_IF(BN_ModSubQuick(t1, t3, &r->x, para->p, opt), ret);
+    (void)BN_ModSubQuick(t1, t3, &r->x, para->p);
     GOTO_ERR_IF(para->method->bnModNistEccMul(t1, t1, t2, para->montP, opt), ret);
-    GOTO_ERR_IF(BN_ModSubQuick(&r->y, t1, &r->y, para->p, opt), ret);
+    (void)BN_ModSubQuick(&r->y, t1, &r->y, para->p);
 ERR:
     BN_Destroy(halfP);
     BN_OptimizerDestroy(opt); // no need to end opt.
@@ -404,33 +404,33 @@ int32_t ECP_PrimePointAddMont(const ECC_Para *para, ECC_Point *r, const ECC_Poin
     GOTO_ERR_IF(para->method->bnModNistEccMul(t4, &a->z, t0, para->montP, opt), ret); // z1 * z1z1
     GOTO_ERR_IF(para->method->bnModNistEccMul(t4, &b->y, t4, para->montP, opt), ret); // s2 = y2 * z1 * z1z1
 
-    GOTO_ERR_IF(BN_ModAddQuick(t0, t0, t5, para->p, opt), ret); // z1z1 + z2z2
-    GOTO_ERR_IF(BN_ModSubQuick(t3, t3, t1, para->p, opt), ret); // h = u2 - u1
-    GOTO_ERR_IF(BN_ModSubQuick(t4, t4, t2, para->p, opt), ret); // s2 - s1
+    (void)BN_ModAddQuick(t0, t0, t5, para->p); // z1z1 + z2z2
+    (void)BN_ModSubQuick(t3, t3, t1, para->p); // h = u2 - u1
+    (void)BN_ModSubQuick(t4, t4, t2, para->p); // s2 - s1
     if (BN_IsZero(t3) && BN_IsZero(t4)) {
         GOTO_ERR_IF(para->method->pointDouble(para, r, b), ret);
         goto ERR;
     }
-    GOTO_ERR_IF(BN_ModAddQuick(t5, t3, t3, para->p, opt), ret); // 2h
-    GOTO_ERR_IF(BN_ModAddQuick(&r->y, t4, t4, para->p, opt), ret); // r = 2(s2 - s1)
+    (void)BN_ModAddQuick(t5, t3, t3, para->p); // 2h
+    (void)BN_ModAddQuick(&r->y, t4, t4, para->p); // r = 2(s2 - s1)
     GOTO_ERR_IF(para->method->bnModNistEccSqr(t5, t5, para->montP, opt), ret); // i = (2h)^2
     GOTO_ERR_IF(para->method->bnModNistEccMul(t4, t3, t5, para->montP, opt), ret); // j = h*i
 
     GOTO_ERR_IF(para->method->bnModNistEccMul(t5, t1, t5, para->montP, opt), ret); // v = u1 * i
-    GOTO_ERR_IF(BN_ModAddQuick(t1, t5, t5, para->p, opt), ret); // 2 * v
-    GOTO_ERR_IF(BN_ModAddQuick(t1, t1, t4, para->p, opt), ret); // 2 * v + j
+    (void)BN_ModAddQuick(t1, t5, t5, para->p); // 2 * v
+    (void)BN_ModAddQuick(t1, t1, t4, para->p); // 2 * v + j
     GOTO_ERR_IF(para->method->bnModNistEccSqr(&r->x, &r->y, para->montP, opt), ret); // rr ^ 2
-    GOTO_ERR_IF(BN_ModSubQuick(&r->x, &r->x, t1, para->p, opt), ret); // r->x = rr ^ 2 - j - z * v
+    (void)BN_ModSubQuick(&r->x, &r->x, t1, para->p); // r->x = rr ^ 2 - j - z * v
 
     GOTO_ERR_IF(para->method->bnModNistEccMul(t2, t2, t4, para->montP, opt), ret); // s1 * j
-    GOTO_ERR_IF(BN_ModAddQuick(t2, t2, t2, para->p, opt), ret); // 2 * s1 * j
-    GOTO_ERR_IF(BN_ModSubQuick(t5, t5, &r->x, para->p, opt), ret); // v = v - x3
+    (void)BN_ModAddQuick(t2, t2, t2, para->p); // 2 * s1 * j
+    (void)BN_ModSubQuick(t5, t5, &r->x, para->p); // v = v - x3
     GOTO_ERR_IF(para->method->bnModNistEccMul(&r->y, &r->y, t5, para->montP, opt), ret); // r * (v - x3)
-    GOTO_ERR_IF(BN_ModSubQuick(&r->y, &r->y, t2, para->p, opt), ret); // r * (v - x3) - 2 * s1 * j
+    (void)BN_ModSubQuick(&r->y, &r->y, t2, para->p); // r * (v - x3) - 2 * s1 * j
 
-    GOTO_ERR_IF(BN_ModAddQuick(&r->z, &a->z, &b->z, para->p, opt), ret); // z1 + z2
+    (void)BN_ModAddQuick(&r->z, &a->z, &b->z, para->p); // z1 + z2
     GOTO_ERR_IF(para->method->bnModNistEccSqr(&r->z, &r->z, para->montP, opt), ret); // (z1 + z2) ^ 2
-    GOTO_ERR_IF(BN_ModSubQuick(&r->z, &r->z, t0, para->p, opt), ret); // (z1 + z2) ^ 2 - z1z1 - z2z2
+    (void)BN_ModSubQuick(&r->z, &r->z, t0, para->p); // (z1 + z2) ^ 2 - z1z1 - z2z2
     GOTO_ERR_IF(para->method->bnModNistEccMul(&r->z, &r->z, t3, para->montP, opt), ret); // r->z * h
 
 ERR:
@@ -464,9 +464,9 @@ int32_t ECP_PrimePointMultDoubleMont(const ECC_Para *para, ECC_Point *r, const E
     tb = bns[3]; // 3rd bn
     tw = bns[4]; // 4th bn
 
-    GOTO_ERR_IF(BN_Copy(&r->x, &a->x), ret);
-    GOTO_ERR_IF(BN_ModAddQuick(&r->y, &a->y, &a->y, para->p, opt), ret);
-    GOTO_ERR_IF(BN_Copy(&r->z, &a->z), ret);
+    (void)BN_Copy(&r->x, &a->x);
+    (void)BN_ModAddQuick(&r->y, &a->y, &a->y, para->p);
+    (void)BN_Copy(&r->z, &a->z);
     GOTO_ERR_IF(para->method->bnMontEnc(halfP, para->montP, opt, false), ret);
 
     GOTO_ERR_IF(para->method->bnModNistEccSqr(tw, &a->z, para->montP, opt), ret);
@@ -475,10 +475,10 @@ int32_t ECP_PrimePointMultDoubleMont(const ECC_Para *para, ECC_Point *r, const E
     while (tm > 0) {
         // A = 3*X^2 + a*W
         GOTO_ERR_IF(para->method->bnModNistEccSqr(t1, &r->x, para->montP, opt), ret); // X^2
-        GOTO_ERR_IF(BN_ModAddQuick(ta, t1, t1, para->p, opt), ret);
-        GOTO_ERR_IF(BN_ModAddQuick(ta, ta, t1, para->p, opt), ret); // 3*X^2
+        (void)BN_ModAddQuick(ta, t1, t1, para->p);
+        (void)BN_ModAddQuick(ta, ta, t1, para->p); // 3*X^2
         GOTO_ERR_IF(para->method->bnModNistEccMul(t2, para->a, tw, para->montP, opt), ret); // a*W
-        GOTO_ERR_IF(BN_ModAddQuick(ta, ta, t2, para->p, opt), ret); // A = 3*X^2 + a*W
+        (void)BN_ModAddQuick(ta, ta, t2, para->p); // A = 3*X^2 + a*W
 
         GOTO_ERR_IF(para->method->bnModNistEccSqr(t1, &r->y, para->montP, opt), ret); // t1 = Y^2
         GOTO_ERR_IF(para->method->bnModNistEccMul(tb, t1, &r->x, para->montP, opt), ret); // B = X*Y^2
@@ -486,8 +486,8 @@ int32_t ECP_PrimePointMultDoubleMont(const ECC_Para *para, ECC_Point *r, const E
         GOTO_ERR_IF(para->method->bnModNistEccSqr(t1, t1, para->montP, opt), ret); // t1 = Y^4
 
         GOTO_ERR_IF(para->method->bnModNistEccSqr(&r->x, ta, para->montP, opt), ret); // A^2
-        GOTO_ERR_IF(BN_ModAddQuick(t2, tb, tb, para->p, opt), ret); // 2*B
-        GOTO_ERR_IF(BN_ModSubQuick(&r->x, &r->x, t2, para->p, opt), ret); // X = A^2 - 2*B
+        (void)BN_ModAddQuick(t2, tb, tb, para->p); // 2*B
+        (void)BN_ModSubQuick(&r->x, &r->x, t2, para->p); // X = A^2 - 2*B
 
         GOTO_ERR_IF(para->method->bnModNistEccMul(&r->z, &r->z, &r->y, para->montP, opt), ret);
 
@@ -496,10 +496,10 @@ int32_t ECP_PrimePointMultDoubleMont(const ECC_Para *para, ECC_Point *r, const E
         if (tm > 0) {
             GOTO_ERR_IF(para->method->bnModNistEccMul(tw, tw, t1, para->montP, opt), ret);
         }
-        GOTO_ERR_IF(BN_ModSubQuick(&r->y, tb, &r->x, para->p, opt), ret);
+        (void)BN_ModSubQuick(&r->y, tb, &r->x, para->p);
         GOTO_ERR_IF(para->method->bnModNistEccMul(&r->y, &r->y, ta, para->montP, opt), ret);
-        GOTO_ERR_IF(BN_ModAddQuick(&r->y, &r->y, &r->y, para->p, opt), ret);
-        GOTO_ERR_IF(BN_ModSubQuick(&r->y, &r->y, t1, para->p, opt), ret);
+        (void)BN_ModAddQuick(&r->y, &r->y, &r->y, para->p);
+        (void)BN_ModSubQuick(&r->y, &r->y, t1, para->p);
     }
     GOTO_ERR_IF(para->method->bnModNistEccMul(&r->y, &r->y, halfP, para->montP, opt), ret);
 ERR:
@@ -543,8 +543,8 @@ int32_t ECP_PrimePointAddAffineMont(const ECC_Para *para, ECC_Point *r, const EC
     GOTO_ERR_IF(para->method->bnModNistEccMul(t2, t1, &a->z, para->montP, op), ret); // Z1^3
     GOTO_ERR_IF(para->method->bnModNistEccMul(t1, t1, &b->x, para->montP, op), ret); // X2*Z1^2
     GOTO_ERR_IF(para->method->bnModNistEccMul(t2, t2, &b->y, para->montP, op), ret); // Y2*Z1^3
-    GOTO_ERR_IF(BN_ModSubQuick(t1, t1, &a->x, para->p, op), ret); // X2*Z1^2 - X1
-    GOTO_ERR_IF(BN_ModSubQuick(t2, t2, &a->y, para->p, op), ret); // Y2*Z1^3 - Y1
+    (void)BN_ModSubQuick(t1, t1, &a->x, para->p); // X2*Z1^2 - X1
+    (void)BN_ModSubQuick(t2, t2, &a->y, para->p); // Y2*Z1^3 - Y1
 
     if (BN_IsZero(t1)) {
         if (BN_IsZero(t2)) {
@@ -552,7 +552,7 @@ int32_t ECP_PrimePointAddAffineMont(const ECC_Para *para, ECC_Point *r, const EC
             GOTO_ERR_IF(para->method->pointDouble(para, r, b), ret);
         } else {
             // Obtain the infinite point.
-            GOTO_ERR_IF(BN_SetLimb(&r->z, 0), ret);
+            (void)BN_SetLimb(&r->z, 0);
         }
         goto ERR;
     }
@@ -561,15 +561,15 @@ int32_t ECP_PrimePointAddAffineMont(const ECC_Para *para, ECC_Point *r, const EC
     GOTO_ERR_IF(para->method->bnModNistEccSqr(t3, t1, para->montP, op), ret); // (X2*Z1^2 - X1)^2
     GOTO_ERR_IF(para->method->bnModNistEccMul(t4, t1, t3, para->montP, op), ret); // (X2*Z1^2 - X1)^3
     GOTO_ERR_IF(para->method->bnModNistEccMul(t3, t3, &a->x, para->montP, op), ret); // X1*(X2*Z1^2 - X1)^2
-    GOTO_ERR_IF(BN_ModAddQuick(t1, t3, t3, para->p, op), ret); // 2*X1*(X2*Z1^2 - X1)^2
+    (void)BN_ModAddQuick(t1, t3, t3, para->p); // 2*X1*(X2*Z1^2 - X1)^2
     GOTO_ERR_IF(para->method->bnModNistEccSqr(&r->x, t2, para->montP, op), ret); // (Y2*Z1^3 - Y1)^2
-    GOTO_ERR_IF(BN_ModSubQuick(&r->x, &r->x, t1, para->p, op), ret); // (Y2*Z1^3-Y1)^2 - 2*X1*(X2*Z1^2-X1)^2
-    GOTO_ERR_IF(BN_ModSubQuick(&r->x, &r->x, t4, para->p, op), ret); // X3
-    GOTO_ERR_IF(BN_ModSubQuick(t3, t3, &r->x, para->p, op), ret); // X1*(X2*Z1^2-X1)^2 - X3
+    (void)BN_ModSubQuick(&r->x, &r->x, t1, para->p); // (Y2*Z1^3-Y1)^2 - 2*X1*(X2*Z1^2-X1)^2
+    (void)BN_ModSubQuick(&r->x, &r->x, t4, para->p); // X3
+    (void)BN_ModSubQuick(t3, t3, &r->x, para->p); // X1*(X2*Z1^2-X1)^2 - X3
     // (Y2*Z1^3-Y1)*(X1*(X2*Z1^2-X1)^2-X3)
     GOTO_ERR_IF(para->method->bnModNistEccMul(t3, t3, t2, para->montP, op), ret);
     GOTO_ERR_IF(para->method->bnModNistEccMul(t4, t4, &a->y, para->montP, op), ret); // Y1*(X2*Z1^2 - X1)^3
-    GOTO_ERR_IF(BN_ModSubQuick(&r->y, t3, t4, para->p, op), ret); // Y3
+    (void)BN_ModSubQuick(&r->y, t3, t4, para->p); // Y3
 ERR:
     BN_OptimizerDestroy(op);
     return ret;
@@ -597,7 +597,7 @@ int32_t ECP_Point2AffineMont(const ECC_Para *para, ECC_Point *r, const ECC_Point
     GOTO_ERR_IF(para->method->bnModNistEccMul(&r->x, &base->x, zz, para->montP, opt), ret);
     GOTO_ERR_IF(para->method->bnModNistEccMul(zz, zz, inv, para->montP, opt), ret);
     GOTO_ERR_IF(para->method->bnModNistEccMul(&r->y, &base->y, zz, para->montP, opt), ret);
-    GOTO_ERR_IF(BN_SetLimb(&r->z, 1), ret);
+    (void)BN_SetLimb(&r->z, 1);
     para->method->bnMontDec(&r->x, para->montP);
     para->method->bnMontDec(&r->y, para->montP);
 ERR:
@@ -633,39 +633,39 @@ static int32_t MontLadderDoubleAndAdd(ECC_Para *para, ECC_Point *r0, ECC_Point *
     GOTO_ERR_IF(para->method->bnModNistEccMul(t2, &r0->x, &r1->z, para->montP, opt), ret); // T3 = X0*Z1
     GOTO_ERR_IF(para->method->bnModNistEccMul(t3, &r0->z, &r1->x, para->montP, opt), ret); // T4 = Z0*X1
     GOTO_ERR_IF(para->method->bnModNistEccMul(&r1->x, para->a, t1, para->montP, opt), ret); // X1 = a*T2
-    GOTO_ERR_IF(BN_ModAddQuick(&r1->x, t0, &r1->x, para->p, opt), ret); // X1 = T1 + X1
-    GOTO_ERR_IF(BN_ModAddQuick(t0, t2, t3, para->p, opt), ret); // T1 = T3 + T4
+    (void)BN_ModAddQuick(&r1->x, t0, &r1->x, para->p); // X1 = T1 + X1
+    (void)BN_ModAddQuick(t0, t2, t3, para->p); // T1 = T3 + T4
     GOTO_ERR_IF(para->method->bnModNistEccMul(&r1->x, &r1->x, t0, para->montP, opt), ret); // X1 = X1*T1
-    GOTO_ERR_IF(BN_ModAddQuick(&r1->x, &r1->x, &r1->x, para->p, opt), ret); // X1 = X1 + X1
+    (void)BN_ModAddQuick(&r1->x, &r1->x, &r1->x, para->p); // X1 = X1 + X1
     GOTO_ERR_IF(para->method->bnModNistEccSqr(t0, t1, para->montP, opt), ret); // T1 = T2^2
     GOTO_ERR_IF(para->method->bnModNistEccMul(t0, t0, para->b, para->montP, opt), ret); // T1 = b*T1
-    GOTO_ERR_IF(BN_ModAddQuick(t0, t0, t0, para->p, opt), ret); // T1 = T1 + T1
-    GOTO_ERR_IF(BN_ModAddQuick(t0, t0, t0, para->p, opt), ret); // T1 = T1 + T1
-    GOTO_ERR_IF(BN_ModAddQuick(&r1->x, &r1->x, t0, para->p, opt), ret); // X1 = X1 + T1
-    GOTO_ERR_IF(BN_ModSubQuick(t2, t2, t3, para->p, opt), ret); // T3 = T3 - T4
+    (void)BN_ModAddQuick(t0, t0, t0, para->p); // T1 = T1 + T1
+    (void)BN_ModAddQuick(t0, t0, t0, para->p); // T1 = T1 + T1
+    (void)BN_ModAddQuick(&r1->x, &r1->x, t0, para->p); // X1 = X1 + T1
+    (void)BN_ModSubQuick(t2, t2, t3, para->p); // T3 = T3 - T4
     GOTO_ERR_IF(para->method->bnModNistEccSqr(&r1->z, t2, para->montP, opt), ret); // Z1' = T3^2
     GOTO_ERR_IF(para->method->bnModNistEccMul(t2, &p->x, &r1->z, para->montP, opt), ret); // T3 = x*Z1'
-    GOTO_ERR_IF(BN_ModSubQuick(&r1->x, &r1->x, t2, para->p, opt), ret); // X1' = X1 - T3
+    (void)BN_ModSubQuick(&r1->x, &r1->x, t2, para->p); // X1' = X1 - T3
 
     GOTO_ERR_IF(para->method->bnModNistEccSqr(t0, &r0->x, para->montP, opt), ret); // T1 = X0^2
     GOTO_ERR_IF(para->method->bnModNistEccSqr(t1, &r0->z, para->montP, opt), ret); // T2 = Z0^2
     GOTO_ERR_IF(para->method->bnModNistEccMul(t2, &r0->x, &r0->z, para->montP, opt), ret); // T3 = X0*Z0
-    GOTO_ERR_IF(BN_ModAddQuick(t2, t2, t2, para->p, opt), ret); // T3 = T3 + T3
-    GOTO_ERR_IF(BN_ModAddQuick(t2, t2, t2, para->p, opt), ret); // T3 = T3 + T3
+    (void)BN_ModAddQuick(t2, t2, t2, para->p); // T3 = T3 + T3
+    (void)BN_ModAddQuick(t2, t2, t2, para->p); // T3 = T3 + T3
     GOTO_ERR_IF(para->method->bnModNistEccMul(t3, para->a, t1, para->montP, opt), ret); // T4 = a*T2
-    GOTO_ERR_IF(BN_ModSubQuick(&r0->x, t0, t3, para->p, opt), ret); // X0 = T1 - T4
-    GOTO_ERR_IF(BN_ModAddQuick(&r0->z, t0, t3, para->p, opt), ret); // Z0 = T1 + T4
+    (void)BN_ModSubQuick(&r0->x, t0, t3, para->p); // X0 = T1 - T4
+    (void)BN_ModAddQuick(&r0->z, t0, t3, para->p); // Z0 = T1 + T4
     GOTO_ERR_IF(para->method->bnModNistEccMul(&r0->z, t2, &r0->z, para->montP, opt), ret); // Z0 = T3*Z0
     GOTO_ERR_IF(para->method->bnModNistEccMul(t3, t2, t1, para->montP, opt), ret); // T4 = T3*T2
     GOTO_ERR_IF(para->method->bnModNistEccMul(t3, t3, para->b, para->montP, opt), ret); // T4 = b*T4
-    GOTO_ERR_IF(BN_ModAddQuick(t3, t3, t3, para->p, opt), ret); // T4 = T4 + T4
+    (void)BN_ModAddQuick(t3, t3, t3, para->p); // T4 = T4 + T4
     GOTO_ERR_IF(para->method->bnModNistEccSqr(&r0->x, &r0->x, para->montP, opt), ret); // X0 = X0^2
-    GOTO_ERR_IF(BN_ModSubQuick(&r0->x, &r0->x, t3, para->p, opt), ret); // X0' = X0 - T4
+    (void)BN_ModSubQuick(&r0->x, &r0->x, t3, para->p); // X0' = X0 - T4
     GOTO_ERR_IF(para->method->bnModNistEccSqr(t3, t1, para->montP, opt), ret); // T4 = T2^2
     GOTO_ERR_IF(para->method->bnModNistEccMul(t3, t3, para->b, para->montP, opt), ret); // T4 = b*T4
-    GOTO_ERR_IF(BN_ModAddQuick(t3, t3, t3, para->p, opt), ret); // T4 = T4 + T4
-    GOTO_ERR_IF(BN_ModAddQuick(t3, t3, t3, para->p, opt), ret); // T4 = T4 + T4
-    GOTO_ERR_IF(BN_ModAddQuick(&r0->z, &r0->z, t3, para->p, opt), ret); // Z0' = Z0 + T4
+    (void)BN_ModAddQuick(t3, t3, t3, para->p); // T4 = T4 + T4
+    (void)BN_ModAddQuick(t3, t3, t3, para->p); // T4 = T4 + T4
+    (void)BN_ModAddQuick(&r0->z, &r0->z, t3, para->p); // Z0' = Z0 + T4
 ERR:
     OptimizerEnd(opt);
     return ret;
@@ -697,7 +697,7 @@ static int32_t MontLadderRecoverYAndToMont(ECC_Para *para, ECC_Point *r1, ECC_Po
         GOTO_ERR_IF(BN_Sub(&r1->y, para->p, &r1->y), ret);
         para->method->bnMontDec(&r1->x, para->montP);
         para->method->bnMontDec(&r1->y, para->montP);
-        GOTO_ERR_IF(BN_SetLimb(&r1->z, 1), ret);
+        (void)BN_SetLimb(&r1->z, 1);
         return CRYPT_SUCCESS;
     }
     (void)OptimizerStart(opt);
@@ -713,27 +713,27 @@ static int32_t MontLadderRecoverYAndToMont(ECC_Para *para, ECC_Point *r1, ECC_Po
     GOTO_ERR_IF(para->method->bnModNistEccSqr(t0, &r1->z, para->montP, opt), ret); // t0 = z1 ^ 2
     GOTO_ERR_IF(para->method->bnModNistEccMul(t0, t0, &r2->z, para->montP, opt), ret); // t0 = z2 * z1^2
 
-    GOTO_ERR_IF(BN_ModAddQuick(t1, para->b, para->b, para->p, opt), ret); // 2b
+    (void)BN_ModAddQuick(t1, para->b, para->b, para->p); // 2b
     GOTO_ERR_IF(para->method->bnModNistEccMul(t1, t0, t1, para->montP, opt), ret); // t1 = 2b*z2*z1^2
 
     GOTO_ERR_IF(para->method->bnModNistEccMul(t2, para->a, &r1->z, para->montP, opt), ret); // t2 = a*z1
     GOTO_ERR_IF(para->method->bnModNistEccMul(&r2->y, &p->x, &r1->x, para->montP, opt), ret); // r2->y = x*x1
     GOTO_ERR_IF(para->method->bnModNistEccMul(&r1->y, &p->x, &r1->z, para->montP, opt), ret); // t4 = x*z1
-    GOTO_ERR_IF(BN_ModAddQuick(t2, t2, &r2->y, para->p, opt), ret); // a*z1 + x*x1
-    GOTO_ERR_IF(BN_ModAddQuick(&r1->y, &r1->y, &r1->x, para->p, opt), ret); // x*z1 + x1
+    (void)BN_ModAddQuick(t2, t2, &r2->y, para->p); // a*z1 + x*x1
+    (void)BN_ModAddQuick(&r1->y, &r1->y, &r1->x, para->p); // x*z1 + x1
     GOTO_ERR_IF(para->method->bnModNistEccMul(t2, t2, &r2->z, para->montP, opt), ret); // (a*z1 + x*x1) * z2
     GOTO_ERR_IF(para->method->bnModNistEccMul(t2, t2, &r1->y, para->montP, opt), ret); // t2=(a*z1+x*x1)*z2*(x*z1+x1)
 
     GOTO_ERR_IF(para->method->bnModNistEccMul(&r2->y, &p->x, &r1->z, para->montP, opt), ret); // x * z1
-    GOTO_ERR_IF(BN_ModSubQuick(&r2->y, &r2->y, &r1->x, para->p, opt), ret); // x * z1 - x1
+    (void)BN_ModSubQuick(&r2->y, &r2->y, &r1->x, para->p); // x * z1 - x1
     GOTO_ERR_IF(para->method->bnModNistEccSqr(&r2->y, &r2->y, para->montP, opt), ret); // (x * z1 - x1) ^ 2
     GOTO_ERR_IF(para->method->bnModNistEccMul(&r2->y, &r2->y, &r2->x, para->montP, opt), ret); // x2 * (x * z1 - x1) ^ 2
-    GOTO_ERR_IF(BN_ModAddQuick(t1, t1, t2, para->p, opt), ret); // 2b*z2*z1^2 + t2
-    GOTO_ERR_IF(BN_ModSubQuick(t1, t1, &r2->y, para->p, opt), ret); // 2b*z2*z1^2 + t2 - r2->y
+    (void)BN_ModAddQuick(t1, t1, t2, para->p); // 2b*z2*z1^2 + t2
+    (void)BN_ModSubQuick(t1, t1, &r2->y, para->p); // 2b*z2*z1^2 + t2 - r2->y
     GOTO_ERR_IF(para->method->bnModNistEccMul(t1, t1, &r1->z, para->montP, opt), ret); // (2b*z2*z1^2 - t2 - r2->y) * z1
 
     GOTO_ERR_IF(para->method->bnModNistEccMul(t2, t0, &p->y, para->montP, opt), ret); // t2 = z2 * z1^2 * y
-    GOTO_ERR_IF(BN_ModAddQuick(t2, t2, t2, para->p, opt), ret); // 2 * y * z2 * z1^2
+    (void)BN_ModAddQuick(t2, t2, t2, para->p); // 2 * y * z2 * z1^2
 
     GOTO_ERR_IF(para->method->bnModNistEccMul(t0, &r1->x, t2, para->montP, opt), ret); // x * (2 * y * z2 * z1^2)
     GOTO_ERR_IF(para->method->bnModNistEccMul(t2, t2, &r1->z, para->montP, opt), ret); // (2 * y * z2 * z1^2) * z1
@@ -747,7 +747,7 @@ static int32_t MontLadderRecoverYAndToMont(ECC_Para *para, ECC_Point *r1, ECC_Po
     GOTO_ERR_IF(para->method->bnModNistEccMul(&r1->y, t1, t2, para->montP, opt), ret);
     para->method->bnMontDec(&r1->x, para->montP);
     para->method->bnMontDec(&r1->y, para->montP);
-    GOTO_ERR_IF(BN_SetLimb(&r1->z, 1), ret); // x * (2 * y * z2 * z1^2)
+    (void)BN_SetLimb(&r1->z, 1); // x * (2 * y * z2 * z1^2)
 ERR:
     OptimizerEnd(opt);
     return ret;
@@ -770,21 +770,21 @@ static int32_t MontLadderDouble(const ECC_Para *para, ECC_Point *r, ECC_Point *p
         return CRYPT_MEM_ALLOC_FAIL;
     }
     GOTO_ERR_IF(para->method->bnModNistEccSqr(t0, &p->x, para->montP, opt), ret); // x^2
-    GOTO_ERR_IF(BN_ModAddQuick(&r->y, &p->x, &p->x, para->p, opt), ret); // 2 * x
-    GOTO_ERR_IF(BN_ModAddQuick(&r->y, &r->y, &r->y, para->p, opt), ret); // ry = 4 * x * z = 4 * x (z = 1)
+    (void)BN_ModAddQuick(&r->y, &p->x, &p->x, para->p); // 2 * x
+    (void)BN_ModAddQuick(&r->y, &r->y, &r->y, para->p); // ry = 4 * x * z = 4 * x (z = 1)
 
-    GOTO_ERR_IF(BN_ModSubQuick(&r->x, t0, para->a, para->p, opt), ret); // t0 - a
-    GOTO_ERR_IF(BN_ModAddQuick(&r->z, t0, para->a, para->p, opt), ret); // t0 + a
+    (void)BN_ModSubQuick(&r->x, t0, para->a, para->p); // t0 - a
+    (void)BN_ModAddQuick(&r->z, t0, para->a, para->p); // t0 + a
 
     GOTO_ERR_IF(para->method->bnModNistEccSqr(&r->x, &r->x, para->montP, opt), ret); // (t0 - a)^2
     GOTO_ERR_IF(para->method->bnModNistEccMul(t0, para->b, &r->y, para->montP, opt), ret); // b * ry
-    GOTO_ERR_IF(BN_ModSubQuick(&r->x, &r->x, t0, para->p, opt), ret); // (t0 - a)^2 - b * ry
-    GOTO_ERR_IF(BN_ModSubQuick(&r->x, &r->x, t0, para->p, opt), ret); // (t0 - a)^2 - 2 * b * ry
+    (void)BN_ModSubQuick(&r->x, &r->x, t0, para->p); // (t0 - a)^2 - b * ry
+    (void)BN_ModSubQuick(&r->x, &r->x, t0, para->p); // (t0 - a)^2 - 2 * b * ry
 
     GOTO_ERR_IF(para->method->bnModNistEccMul(&r->z, &r->y, &r->z, para->montP, opt), ret); // ry * (t0 + a)
-    GOTO_ERR_IF(BN_ModAddQuick(t0, para->b, para->b, para->p, opt), ret); // 2 * b
-    GOTO_ERR_IF(BN_ModAddQuick(t0, t0, t0, para->p, opt), ret); // 4 * b
-    GOTO_ERR_IF(BN_ModAddQuick(&r->z, &r->z, t0, para->p, opt), ret); // ry * (t0 + a) + 4 * b
+    (void)BN_ModAddQuick(t0, para->b, para->b, para->p); // 2 * b
+    (void)BN_ModAddQuick(t0, t0, t0, para->p); // 4 * b
+    (void)BN_ModAddQuick(&r->z, &r->z, t0, para->p); // ry * (t0 + a) + 4 * b
 
 ERR:
     OptimizerEnd(opt);

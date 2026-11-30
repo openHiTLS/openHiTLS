@@ -484,6 +484,7 @@ void REC_DeInit(TLS_Ctx *ctx)
     }
 }
 
+#ifdef HITLS_TLS_PROTO_TLS13_FAMILY
 void REC_SetEarlyDataDiscard(TLS_Ctx *ctx, bool enable)
 {
     if (ctx == NULL || ctx->recCtx == NULL) {
@@ -492,6 +493,7 @@ void REC_SetEarlyDataDiscard(TLS_Ctx *ctx, bool enable)
     ctx->recCtx->discardEarlyData = enable;
     ctx->recCtx->earlyDataDiscardBytes = 0;
 }
+#endif /* HITLS_TLS_PROTO_TLS13_FAMILY */
 
 bool REC_ReadHasPending(const TLS_Ctx *ctx)
 {

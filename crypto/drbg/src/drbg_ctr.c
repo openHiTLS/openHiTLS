@@ -298,19 +298,12 @@ static int32_t BlockCipherDf(DRBG_Ctx *drbg, const CRYPT_Data *in1, const CRYPT_
     temp[6] = 0;
     temp[7] = (uint8_t)ctx->seedLen;
 
-    if ((ret = DRBG_CtrBCCUpdate(drbg, in1, temp, &tempLen)) != CRYPT_SUCCESS) {
-        BSL_ERR_PUSH_ERROR(ret);
-        goto EXIT;
-    }
-
-    if ((ret = DRBG_CtrBCCUpdate(drbg, in2, temp, &tempLen)) != CRYPT_SUCCESS) {
-        BSL_ERR_PUSH_ERROR(ret);
-        goto EXIT;
-    }
-
-    if ((ret = DRBG_CtrBCCUpdate(drbg, in3, temp, &tempLen)) != CRYPT_SUCCESS) {
-        BSL_ERR_PUSH_ERROR(ret);
-        goto EXIT;
+    const CRYPT_Data *inputs[] = {in1, in2, in3};
+    for (uint32_t i = 0; i < sizeof(inputs) / sizeof(inputs[0]); i++) {
+        if ((ret = DRBG_CtrBCCUpdate(drbg, inputs[i], temp, &tempLen)) != CRYPT_SUCCESS) {
+            BSL_ERR_PUSH_ERROR(ret);
+            goto EXIT;
+        }
     }
 
     temp[tempLen++] = 0x80;
@@ -490,21 +483,15 @@ int32_t DRBG_CtrGenerate(DRBG_Ctx *drbg, uint8_t *out, uint32_t outLen, const CR
     Else additional_input = 0seedlen.
     */
     if (adin != NULL && adin->data != NULL && adin->len != 0) {
-        if (!ctx->isUsedDf) {
-            if ((ret = DRBG_CtrUpdate(drbg, adin, NULL)) != CRYPT_SUCCESS) {
-                BSL_ERR_PUSH_ERROR(ret);
+        if (ctx->isUsedDf) {
+            ret = BlockCipherDf(drbg, adin, NULL, NULL, (CRYPT_Data *)(uintptr_t)adin);
+            if (ret != CRYPT_SUCCESS) {
                 return ret;
             }
-        } else {
-            // additional_input = Block_Cipher_df (additional_input, seedlen).
-            if ((ret = BlockCipherDf(drbg, adin, NULL, NULL, (CRYPT_Data *)(uintptr_t)adin)) != CRYPT_SUCCESS) {
-                BSL_ERR_PUSH_ERROR(ret);
-                return ret;
-            }
-            if ((ret = DRBG_CtrUpdate(drbg, adin, NULL)) != CRYPT_SUCCESS) {
-                BSL_ERR_PUSH_ERROR(ret);
-                return ret;
-            }
+        }
+        ret = DRBG_CtrUpdate(drbg, adin, NULL);
+        if (ret != CRYPT_SUCCESS) {
+            return ret;
         }
     }
 
@@ -526,11 +513,7 @@ int32_t DRBG_CtrGenerate(DRBG_Ctx *drbg, uint8_t *out, uint32_t outLen, const CR
     }
 
     // (Key, V) = CTR_DRBG_Update (additional_input, Key, V).
-    if ((ret = DRBG_CtrUpdate(drbg, adin, NULL)) != CRYPT_SUCCESS) {
-        BSL_ERR_PUSH_ERROR(ret);
-    }
-
-    return ret;
+    return DRBG_CtrUpdate(drbg, adin, NULL);
 }
 
 void DRBG_CtrUnInstantiate(DRBG_Ctx *drbg)

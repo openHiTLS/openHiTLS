@@ -107,7 +107,7 @@ int32_t  CRYPT_RSA_PubEnc(const CRYPT_RSA_Ctx *ctx, const uint8_t *input, uint32
     GOTO_ERR_IF_EX(InputRangeCheck(inputBN, pubKey->n), ret);
 
     // pubKey->mont: Ensure that this value is not empty when the public key is set or generated.
-    GOTO_ERR_IF(BN_MontExp(result, inputBN, pubKey->e, pubKey->mont, optimizer), ret);
+    GOTO_ERR_IF_EX(BN_MontExp(result, inputBN, pubKey->e, pubKey->mont, optimizer), ret);
     ret = BN_Bn2BinFixZero(result, out, bytes);
     *outLen = bytes;
 ERR:
@@ -887,8 +887,7 @@ int32_t CRYPT_RSA_SignData(CRYPT_RSA_Ctx *ctx, const uint8_t *data, uint32_t dat
         BSL_ERR_PUSH_ERROR(ret);
     }
 EXIT:
-    BSL_SAL_CleanseData(pad, padLen);
-    BSL_SAL_FREE(pad);
+    BSL_SAL_ClearFree(pad, padLen);
     return ret;
 }
 
@@ -1003,8 +1002,7 @@ int32_t CRYPT_RSA_VerifyData(CRYPT_RSA_Ctx *ctx, const uint8_t *data, uint32_t d
             BSL_ERR_PUSH_ERROR(ret);
     }
 EXIT:
-    (void)BSL_SAL_CleanseData(pad, padLen);
-    BSL_SAL_Free(pad);
+    BSL_SAL_ClearFree(pad, padLen);
     return ret;
 }
 

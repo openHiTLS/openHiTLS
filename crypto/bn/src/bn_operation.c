@@ -234,7 +234,6 @@ int32_t BN_Mul(BN_BigNum *r, const BN_BigNum *a, const BN_BigNum *b, BN_Optimize
     }
     ret = OptimizerStart(opt); // using the Optimizer
     if (ret != CRYPT_SUCCESS) {
-        BSL_ERR_PUSH_ERROR(ret);
         return ret;
     }
     BN_BigNum *t = NULL;
@@ -265,12 +264,8 @@ int32_t BN_Mul(BN_BigNum *r, const BN_BigNum *a, const BN_BigNum *b, BN_Optimize
 #endif
 
     if (r != t) {
-        ret = BN_Copy(r, t);
-        if (ret != CRYPT_SUCCESS) {
-            OptimizerEnd(opt); // release occupation from the optimizer
-            BSL_ERR_PUSH_ERROR(ret);
-            return ret;
-        }
+        /* r already has a->size + b->size limbs. */
+        (void)BN_Copy(r, t);
     }
     r->size = consttime ? BinFixSizeConsttime(r->data, size) : BinFixSize(r->data, size);
     OptimizerEnd(opt);

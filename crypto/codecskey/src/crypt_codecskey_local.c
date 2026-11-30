@@ -17,6 +17,7 @@
 #ifdef HITLS_CRYPTO_CODECSKEY
 
 #include <string.h>
+#include <stddef.h>
 
 #include "bsl_asn1_internal.h"
 #include "bsl_bytes.h"
@@ -30,6 +31,7 @@
 #include "crypt_eal_rand.h"
 #include "crypt_eal_cipher.h"
 #include "crypt_params_key.h"
+#include "crypt_utils.h"
 #include "crypt_codecskey.h"
 #include "crypt_mlkem.h"
 #include "crypt_hss.h"
@@ -1704,6 +1706,23 @@ static bool RsaPrvPubExpIsZero(const CRYPT_RsaPrv *rsaPrv)
 
 int32_t EncodeRsaPrikeyAsn1Buff(CRYPT_EAL_PkeyCtx *ealPriKey, BSL_Buffer *encode)
 {
+    static const struct {
+        uint8_t valueOffset;
+        uint8_t lenOffset;
+    } fields[] = {
+        {offsetof(CRYPT_RsaPrv, n), offsetof(CRYPT_RsaPrv, nLen)},
+        {offsetof(CRYPT_RsaPrv, e), offsetof(CRYPT_RsaPrv, eLen)},
+        {offsetof(CRYPT_RsaPrv, d), offsetof(CRYPT_RsaPrv, dLen)},
+        {offsetof(CRYPT_RsaPrv, p), offsetof(CRYPT_RsaPrv, pLen)},
+        {offsetof(CRYPT_RsaPrv, q), offsetof(CRYPT_RsaPrv, qLen)},
+        {offsetof(CRYPT_RsaPrv, dP), offsetof(CRYPT_RsaPrv, dPLen)},
+        {offsetof(CRYPT_RsaPrv, dQ), offsetof(CRYPT_RsaPrv, dQLen)},
+        {offsetof(CRYPT_RsaPrv, qInv), offsetof(CRYPT_RsaPrv, qInvLen)},
+    };
+    uint8_t version = 0;
+    BSL_ASN1_Buffer asn1[CRYPT_RSA_PRV_OTHER_PRIME_IDX + 1] = {
+        {BSL_ASN1_TAG_INTEGER, sizeof(version), &version},
+    };
     CRYPT_EAL_PkeyPrv rsaPrv = {0};
     int32_t ret = CRYPT_EAL_InitRsaPrv(ealPriKey, &rsaPrv);
     if (ret != CRYPT_SUCCESS) {
@@ -1712,29 +1731,20 @@ int32_t EncodeRsaPrikeyAsn1Buff(CRYPT_EAL_PkeyCtx *ealPriKey, BSL_Buffer *encode
     }
     ret = CRYPT_EAL_PkeyGetPrv(ealPriKey, &rsaPrv);
     if (ret != CRYPT_SUCCESS) {
-        CRYPT_EAL_DeinitRsaPrv(&rsaPrv);
-        BSL_ERR_PUSH_ERROR(ret);
-        return ret;
+        goto ERR;
     }
     if (RsaPrvPubExpIsZero(&rsaPrv.key.rsaPrv)) {
-        CRYPT_EAL_DeinitRsaPrv(&rsaPrv);
-        BSL_ERR_PUSH_ERROR(CRYPT_RSA_ERR_INPUT_VALUE);
-        return CRYPT_RSA_ERR_INPUT_VALUE;
+        ret = CRYPT_RSA_ERR_INPUT_VALUE;
+        goto ERR;
     }
-    uint8_t version = 0;
-    BSL_ASN1_Buffer asn1[CRYPT_RSA_PRV_OTHER_PRIME_IDX + 1] = {
-        {BSL_ASN1_TAG_INTEGER, sizeof(version), &version}, // version
-        {BSL_ASN1_TAG_INTEGER, rsaPrv.key.rsaPrv.nLen, rsaPrv.key.rsaPrv.n}, // n
-        {BSL_ASN1_TAG_INTEGER, rsaPrv.key.rsaPrv.eLen, rsaPrv.key.rsaPrv.e}, // e
-        {BSL_ASN1_TAG_INTEGER, rsaPrv.key.rsaPrv.dLen, rsaPrv.key.rsaPrv.d}, // d
-        {BSL_ASN1_TAG_INTEGER, rsaPrv.key.rsaPrv.pLen, rsaPrv.key.rsaPrv.p}, // p
-        {BSL_ASN1_TAG_INTEGER, rsaPrv.key.rsaPrv.qLen, rsaPrv.key.rsaPrv.q}, // q
-        {BSL_ASN1_TAG_INTEGER, rsaPrv.key.rsaPrv.dPLen, rsaPrv.key.rsaPrv.dP}, // dp
-        {BSL_ASN1_TAG_INTEGER, rsaPrv.key.rsaPrv.dQLen, rsaPrv.key.rsaPrv.dQ}, // dq
-        {BSL_ASN1_TAG_INTEGER, rsaPrv.key.rsaPrv.qInvLen, rsaPrv.key.rsaPrv.qInv}, // qInv
-    };
+    for (uint32_t i = 0; i < sizeof(fields) / sizeof(fields[0]); i++) {
+        asn1[i + 1].tag = BSL_ASN1_TAG_INTEGER;
+        asn1[i + 1].buff = *CRYPT_FIELD_REF(uint8_t *, &rsaPrv.key.rsaPrv, fields[i].valueOffset);
+        asn1[i + 1].len = *CRYPT_FIELD_REF(uint32_t, &rsaPrv.key.rsaPrv, fields[i].lenOffset);
+    }
 
     ret = CRYPT_ENCODE_RsaPrikeyAsn1Buff(asn1, CRYPT_RSA_PRV_OTHER_PRIME_IDX + 1, encode);
+ERR:
     CRYPT_EAL_DeinitRsaPrv(&rsaPrv);
     if (ret != CRYPT_SUCCESS) {
         BSL_ERR_PUSH_ERROR(ret);
@@ -2809,34 +2819,33 @@ static int32_t GetEncodeUint32Param(const BSL_Param *param, int32_t key, uint32_
 static int32_t ParseEncodeParam(const BSL_Param *param, CRYPT_EncodeParam *encodeParam,
     CRYPT_Pbkdf2Param *pkcsParam)
 {
+    static const uint16_t keys[] = {
+        CRYPT_PARAM_ENCODE_DERIVE_MODE, CRYPT_PARAM_ENCODE_PBES_ID, CRYPT_PARAM_ENCODE_PBKDF_ID,
+        CRYPT_PARAM_ENCODE_HMAC_ID,     CRYPT_PARAM_ENCODE_SYM_ID,  CRYPT_PARAM_ENCODE_SALT_LEN,
+        CRYPT_PARAM_ENCODE_ITERATION,
+    };
+    static const uint8_t valueOffsets[] = {
+        0,
+        offsetof(CRYPT_Pbkdf2Param, pbesId),
+        offsetof(CRYPT_Pbkdf2Param, pbkdfId),
+        offsetof(CRYPT_Pbkdf2Param, hmacId),
+        offsetof(CRYPT_Pbkdf2Param, symId),
+        offsetof(CRYPT_Pbkdf2Param, saltLen),
+        offsetof(CRYPT_Pbkdf2Param, itCnt),
+    };
+
     if (param == NULL) {
         BSL_ERR_PUSH_ERROR(CRYPT_NULL_INPUT);
         return CRYPT_NULL_INPUT;
     }
-    const int32_t keys[] = {
-        CRYPT_PARAM_ENCODE_DERIVE_MODE,
-        CRYPT_PARAM_ENCODE_PBES_ID,
-        CRYPT_PARAM_ENCODE_PBKDF_ID,
-        CRYPT_PARAM_ENCODE_HMAC_ID,
-        CRYPT_PARAM_ENCODE_SYM_ID,
-        CRYPT_PARAM_ENCODE_SALT_LEN,
-        CRYPT_PARAM_ENCODE_ITERATION,
-    };
-    uint32_t *values[] = {
-        &encodeParam->deriveMode,
-        &pkcsParam->pbesId,
-        &pkcsParam->pbkdfId,
-        &pkcsParam->hmacId,
-        &pkcsParam->symId,
-        &pkcsParam->saltLen,
-        &pkcsParam->itCnt,
-    };
     for (uint32_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
-        int32_t ret = GetEncodeUint32Param(param, keys[i], values[i]);
+        uint32_t *value = i == 0 ? &encodeParam->deriveMode : CRYPT_FIELD_REF(uint32_t, pkcsParam, valueOffsets[i]);
+        int32_t ret = GetEncodeUint32Param(param, keys[i], value);
         if (ret != CRYPT_SUCCESS) {
             return ret;
         }
     }
+
     const BSL_Param *password = BSL_PARAM_FindConstParam(param, CRYPT_PARAM_ENCODE_PASSWORD);
     if (password == NULL) {
         BSL_ERR_PUSH_ERROR(CRYPT_NULL_INPUT);

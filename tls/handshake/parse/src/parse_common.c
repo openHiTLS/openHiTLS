@@ -185,16 +185,18 @@ int32_t ParseCopyBytesToArray(ParsePacket *pkt, uint8_t *object, uint32_t length
     return HITLS_SUCCESS;
 }
 
-int32_t ParseErrorProcess(TLS_Ctx *ctx, int32_t err, uint32_t logId, const void *format,
-    ALERT_Description description)
-{
-#ifndef HITLS_BSL_LOG
-    (void)logId;
+#ifdef HITLS_BSL_LOG
+int32_t ParseErrorProcess(TLS_Ctx *ctx, int32_t err, uint32_t logId, const void *format, ALERT_Description description)
+#else
+int32_t ParseErrorProcessNoLog(TLS_Ctx *ctx, int32_t err, ALERT_Description description)
 #endif
+{
     BSL_ERR_PUSH_ERROR(err);
+#ifdef HITLS_BSL_LOG
     if (format != NULL) {
         BSL_LOG_BINLOG_FIXLEN(logId, BSL_LOG_LEVEL_ERR, BSL_LOG_BINLOG_TYPE_RUN, format, 0, 0, 0, 0);
     }
+#endif
     if (description != ALERT_UNKNOWN) {
         ctx->method.sendAlert(ctx, ALERT_LEVEL_FATAL, description);
     }

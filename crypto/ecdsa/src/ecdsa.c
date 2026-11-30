@@ -215,7 +215,7 @@ static int32_t EcdsaSignCore(const CRYPT_ECDSA_Ctx *ctx, const BN_BigNum *paraN,
         GOTO_ERR_IF(BN_ModMul(s, ctx->prvkey, r, paraN, opt), ret);
 
         // hash + prvkey * r mod n
-        GOTO_ERR_IF(BN_ModAddQuick(s, d, s, paraN, opt), ret);
+        GOTO_ERR_IF(BN_ModAddQuick(s, d, s, paraN), ret);
 
         // 1/k mod n
         GOTO_ERR_IF_EX(ECC_ModOrderInv(ctx->para, k, k), ret);
@@ -429,9 +429,9 @@ int32_t CRYPT_ECDSA_VerifyData(const CRYPT_ECDSA_Ctx *ctx, const uint8_t *data, 
         goto ERR;
     }
 
-    GOTO_ERR_IF(CRYPT_EAL_DecodeSign(sign, signLen, r, s), ret);
+    GOTO_ERR_IF_EX(CRYPT_EAL_DecodeSign(sign, signLen, r, s), ret);
 
-    GOTO_ERR_IF(VerifyCheckSign(paraN, r, s), ret);
+    GOTO_ERR_IF_EX(VerifyCheckSign(paraN, r, s), ret);
 
     GOTO_ERR_IF(EcdsaVerifyCore(ctx, paraN, d, r, s), ret);
 ERR:

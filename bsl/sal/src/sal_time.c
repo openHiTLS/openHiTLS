@@ -64,7 +64,7 @@ static int64_t BslMkTime64Get(const BSL_TIME *inputTime)
     int32_t hour   = inputTime->hour;
     int32_t minute = inputTime->minute;
     int32_t second = inputTime->second;
-    int32_t monthTable[13] = {0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334, 365};
+    static const uint16_t monthTable[12] = {0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334};
 
     for (i = BSL_TIME_SYSTEM_EPOCH_YEAR; (int32_t)i < year; i++) {
         if (BSL_IsLeapYear(i) == true) {
@@ -73,10 +73,8 @@ static int64_t BslMkTime64Get(const BSL_TIME *inputTime)
     }
 
     unixYear = year - (int32_t)BSL_TIME_SYSTEM_EPOCH_YEAR;
-    if (BSL_IsLeapYear((uint32_t)year) == true) {
-        for (i = BSL_MONTH_FEB; i < BSL_MONTH_DEC; i++) {
-            monthTable[i] = monthTable[i] + 1;
-        }
+    if (month >= (int32_t)BSL_MONTH_FEB && BSL_IsLeapYear((uint32_t)year)) {
+        extraDay++;
     }
 
     unixDay = (unixYear * (int32_t)BSL_TIME_DAY_PER_NONLEAP_YEAR) + monthTable[month] + (day - 1) + extraDay;

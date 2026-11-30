@@ -207,7 +207,13 @@ int32_t ParseCopyBytesToArray(ParsePacket *pkt, uint8_t *object, uint32_t length
 
  * @retval  error code
  */
+#ifdef HITLS_BSL_LOG
 int32_t ParseErrorProcess(TLS_Ctx *ctx, int32_t err, uint32_t logId, const void *format, ALERT_Description description);
+#else
+int32_t ParseErrorProcessNoLog(TLS_Ctx *ctx, int32_t err, ALERT_Description description);
+#define ParseErrorProcess(ctx, err, logId, format, description) \
+    ((void)(logId), (void)(format), ParseErrorProcessNoLog((ctx), (err), (description)))
+#endif
 
 /**
  * @brief   Check whether the peer certificate matches the peer signature algorithm.

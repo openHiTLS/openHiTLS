@@ -247,11 +247,9 @@ int32_t CRYPT_SHA1_Final(CRYPT_SHA1_Ctx *ctx, uint8_t *out, uint32_t *len)
     PUT_UINT32_BE(ctx->lNum, ctx->m, 60);    /* The 60th byte starts to store the lower 32-bit data. */
     (void)SHA1_Step(ctx->m, CRYPT_SHA1_BLOCKSIZE, ctx->h);
 
-    PUT_UINT32_BE(ctx->h[0], out, 0);
-    PUT_UINT32_BE(ctx->h[1], out, 4);
-    PUT_UINT32_BE(ctx->h[2], out, 8);
-    PUT_UINT32_BE(ctx->h[3], out, 12);
-    PUT_UINT32_BE(ctx->h[4], out, 16);
+    for (uint32_t i = 0; i < CRYPT_SHA1_DIGESTSIZE / sizeof(uint32_t); i++) {
+        PUT_UINT32_BE(ctx->h[i], out, i * sizeof(uint32_t));
+    }
     *len = CRYPT_SHA1_DIGESTSIZE;
     return CRYPT_SUCCESS;
 }

@@ -60,15 +60,16 @@ int32_t CRYPT_EAL_PkeyPairCheck(CRYPT_EAL_PkeyCtx *pubKey, CRYPT_EAL_PkeyCtx *pr
         EAL_ERR_REPORT(CRYPT_EVENT_ERR, CRYPT_ALGO_PKEY, CRYPT_PKEY_MAX, CRYPT_NULL_INPUT);
         return CRYPT_NULL_INPUT;
     }
+    int32_t ret;
     if (pubKey->id != prvKey->id) {
-        EAL_ERR_REPORT(CRYPT_EVENT_ERR, CRYPT_ALGO_PKEY, pubKey->id, CRYPT_EAL_ERR_ALGID);
-        return CRYPT_EAL_ERR_ALGID;
+        ret = CRYPT_EAL_ERR_ALGID;
+    } else if (pubKey->method.check == NULL) {
+        ret = CRYPT_EAL_ALG_NOT_SUPPORT;
+    } else {
+        return pubKey->method.check(CRYPT_PKEY_CHECK_KEYPAIR, pubKey->key, prvKey->key);
     }
-    if (pubKey->method.check == NULL) {
-        EAL_ERR_REPORT(CRYPT_EVENT_ERR, CRYPT_ALGO_PKEY, pubKey->id, CRYPT_EAL_ALG_NOT_SUPPORT);
-        return CRYPT_EAL_ALG_NOT_SUPPORT;
-    }
-    return pubKey->method.check(CRYPT_PKEY_CHECK_KEYPAIR, pubKey->key, prvKey->key);
+    EAL_ERR_REPORT(CRYPT_EVENT_ERR, CRYPT_ALGO_PKEY, pubKey->id, ret);
+    return ret;
 }
 
 int32_t CRYPT_EAL_PkeyPrvCheck(CRYPT_EAL_PkeyCtx *prvKey)

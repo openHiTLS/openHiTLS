@@ -359,7 +359,7 @@ int32_t CRYPT_SM2_KapComputeKey(const CRYPT_SM2_Ctx *selfCtx, const CRYPT_SM2_Ct
     GOTO_ERR_IF(BN_Add(xp, xp, twoPowerW), ret);
     /* Forth: Caculate t */
     GOTO_ERR_IF(BN_ModMul(t, xs, selfCtx->r, order, opt), ret);
-    GOTO_ERR_IF(BN_ModAddQuick(t, t, selfCtx->pkey->prvkey, order, opt), ret);
+    GOTO_ERR_IF(BN_ModAddQuick(t, t, selfCtx->pkey->prvkey, order), ret);
     /* Fifth: Caculate V or U */
     GOTO_ERR_IF(ECC_PointMul(peerCtx->pkey->para, uorv, xp, peerCtx->pointR), ret);
     /* P + [x]R */

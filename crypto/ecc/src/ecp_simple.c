@@ -731,27 +731,28 @@ static int32_t EncodePointParaCheck(const ECC_Para *para, const ECC_Point *pt, c
 }
 
 // Currently, only prime number curves are supported. Other curves need to be expanded.
+static int32_t EncodeCoordinate(const BN_BigNum *bn, uint8_t *data, uint32_t dataLen, uint32_t curveBytes)
+{
+    uint32_t off = curveBytes - BN_Bytes(bn);
+    memset(data, 0, off);
+    uint32_t len = dataLen - off;
+    return BN_Bn2Bin(bn, data + off, &len);
+}
+
 int32_t ECC_EncodePoint(const ECC_Para *para, ECC_Point *pt, uint8_t *data, uint32_t *dataLen,
     CRYPT_PKEY_PointFormat format)
 {
     int32_t ret;
     bool z = false;
-    uint32_t bytes, off, lastLen, i, curveBytes;
+    uint32_t curveBytes;
     GOTO_ERR_IF(EncodePointParaCheck(para, pt, data, dataLen, format), ret);
     // Convert the point to affine.
     if (!BN_IsOne(&pt->z)) {
         GOTO_ERR_IF(para->method->point2Affine(para, pt, pt), ret);
     }
     z = BN_GetBit(&pt->y, 0);
-    bytes = BN_Bytes(&pt->x);
     curveBytes = BN_Bytes(para->p);
-    off = curveBytes - bytes;
-    for (i = 0; i < off; i++) {
-        // Padded 0s to the most significant bits.
-        data[i + 1] = 0;
-    }
-    lastLen = *dataLen - off - 1;
-    GOTO_ERR_IF(BN_Bn2Bin(&pt->x, &data[off + 1], &lastLen), ret);
+    GOTO_ERR_IF_EX(EncodeCoordinate(&pt->x, data + 1, *dataLen - 1, curveBytes), ret);
     /**
      * ANS X9.62–2005 A.5.5
      * If the compressed form is used PC is either 02 or 03.
@@ -769,14 +770,7 @@ int32_t ECC_EncodePoint(const ECC_Para *para, ECC_Point *pt, uint8_t *data, uint
         // Set the bit zP to be equal to 0 if PC = 06, or 1 if PC = 07.
         data[0] = z ? 0x07 : 0x06;
     }
-    bytes = BN_Bytes(&pt->y);
-    off = curveBytes - bytes;
-    for (i = 0; i < off; i++) {
-        // Padded 0s to the most significant bits.
-        data[i + curveBytes + 1] = 0;
-    }
-    lastLen = *dataLen - off - curveBytes - 1;
-    GOTO_ERR_IF(BN_Bn2Bin(&pt->y, &data[off + curveBytes + 1], &lastLen), ret);
+    GOTO_ERR_IF_EX(EncodeCoordinate(&pt->y, data + curveBytes + 1, *dataLen - curveBytes - 1, curveBytes), ret);
     *dataLen = (curveBytes << 1) + 1;
 ERR:
     return ret;
@@ -879,18 +873,12 @@ int32_t ECC_DecodePoint(const ECC_Para *para, ECC_Point *pt, const uint8_t *data
     bool pcBit = ((data[0] & 0x01) == 1); // Parity check. If it's odd, return true. If it's even, return false.
 
     GOTO_ERR_IF(BN_SetLimb(&pt->z, 1), ret);
+    GOTO_ERR_IF_EX(BN_Bin2Bn(&pt->x, &data[1], curveBytes), ret);
     if (format == CRYPT_POINT_COMPRESSED) {
-        GOTO_ERR_IF(BN_Bin2Bn(&pt->x, &data[1], curveBytes), ret);
-        // The y-coordinate information is obtained through calculation.
         GOTO_ERR_IF(GetYData(para, pt, pcBit), ret);
-    } else if (format == CRYPT_POINT_UNCOMPRESSED) {
-        GOTO_ERR_IF(BN_Bin2Bn(&pt->x, &data[1], curveBytes), ret);
-        GOTO_ERR_IF(BN_Bin2Bn(&pt->y, &data[1 + curveBytes], curveBytes), ret);
-    } else if (format == CRYPT_POINT_HYBRID) {
-        GOTO_ERR_IF(BN_Bin2Bn(&pt->x, &data[1], curveBytes), ret);
-        GOTO_ERR_IF(BN_Bin2Bn(&pt->y, &data[1 + curveBytes], curveBytes), ret);
-        // The parity information on the coded information is inconsistent.
-        if (BN_GetBit(&pt->y, 0) != pcBit) {
+    } else {
+        GOTO_ERR_IF_EX(BN_Bin2Bn(&pt->y, &data[1 + curveBytes], curveBytes), ret);
+        if (format == CRYPT_POINT_HYBRID && BN_GetBit(&pt->y, 0) != pcBit) {
             BSL_ERR_PUSH_ERROR(CRYPT_ECC_ERR_POINT_CODE);
             ret = CRYPT_ECC_ERR_POINT_CODE;
             goto ERR;

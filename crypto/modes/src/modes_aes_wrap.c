@@ -137,8 +137,7 @@ static int32_t WRAP_Decrypt(MODES_CipherWRAPCtx *ctx, const uint8_t *in, uint8_t
             ret = ctx->ciphMeth->decryptBlock(ctx->ciphCtx, decBuf, decBuf, AES_ENCRYPT_BUF_SIZE);
             if (ret != CRYPT_SUCCESS) {
                 BSL_SAL_CleanseData(out, outLen);
-                BSL_SAL_CleanseData(decBuf, AES_ENCRYPT_BUF_SIZE);
-                return ret;
+                goto EXIT;
             }
             memcpy(ptr, decBuf + CRYPT_WRAP_BLOCKSIZE, CRYPT_WRAP_BLOCKSIZE);
             ptr -= CRYPT_WRAP_BLOCKSIZE;
@@ -152,6 +151,7 @@ static int32_t WRAP_Decrypt(MODES_CipherWRAPCtx *ctx, const uint8_t *in, uint8_t
         BSL_ERR_PUSH_ERROR(CRYPT_MODES_WRAP_DEC_ERROR);
         ret = CRYPT_MODES_WRAP_DEC_ERROR;
     }
+EXIT:
     BSL_SAL_CleanseData(decBuf, AES_ENCRYPT_BUF_SIZE);
     return ret;
 }
