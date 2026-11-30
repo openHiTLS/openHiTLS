@@ -27,6 +27,7 @@ target_include_directories(_hitls_crypto_paillier
     PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src
         ${PROJECT_SOURCE_DIR}/crypto/bn/include
+        ${PROJECT_SOURCE_DIR}/crypto/bn/src
 )
 
 hitls_register_objects(CRYPTO _hitls_crypto_paillier)

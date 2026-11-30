@@ -64,6 +64,7 @@ static CRYPT_PAILLIER_PubKey *PaillierPubKeyDupCtx(CRYPT_PAILLIER_PubKey *pubKey
     GOTO_ERR_IF_SRC_NOT_NULL(newPubKey->n, pubKey->n, BN_Dup(pubKey->n), CRYPT_MEM_ALLOC_FAIL);
     GOTO_ERR_IF_SRC_NOT_NULL(newPubKey->g, pubKey->g, BN_Dup(pubKey->g), CRYPT_MEM_ALLOC_FAIL);
     GOTO_ERR_IF_SRC_NOT_NULL(newPubKey->n2, pubKey->n2, BN_Dup(pubKey->n2), CRYPT_MEM_ALLOC_FAIL);
+    newPubKey->useFastGenerator = pubKey->useFastGenerator;
 
     return newPubKey;
 
@@ -86,7 +87,8 @@ static CRYPT_PAILLIER_PrvKey *PaillierPrvKeyDupCtx(CRYPT_PAILLIER_PrvKey *prvKey
     GOTO_ERR_IF_SRC_NOT_NULL(newPrvKey->lambda, prvKey->lambda, BN_Dup(prvKey->lambda), CRYPT_MEM_ALLOC_FAIL);
     GOTO_ERR_IF_SRC_NOT_NULL(newPrvKey->mu, prvKey->mu, BN_Dup(prvKey->mu), CRYPT_MEM_ALLOC_FAIL);
     GOTO_ERR_IF_SRC_NOT_NULL(newPrvKey->n2, prvKey->n2, BN_Dup(prvKey->n2), CRYPT_MEM_ALLOC_FAIL);
-
+    (void)BN_SetFlag(newPrvKey->mu, CRYPT_BN_FLAG_CONSTTIME);
+    (void)BN_SetFlag(newPrvKey->lambda, CRYPT_BN_FLAG_CONSTTIME);
     return newPrvKey;
 ERR:
     PAILLIER_FREE_PRV_KEY(newPrvKey);
@@ -349,7 +351,10 @@ CRYPT_PAILLIER_PrvKey *Paillier_NewPrvKey(uint32_t bits)
     if (prvKey->n == NULL || prvKey->lambda == NULL || prvKey->mu == NULL || prvKey->n2 == NULL) {
         BSL_ERR_PUSH_ERROR(CRYPT_MEM_ALLOC_FAIL);
         PAILLIER_FREE_PRV_KEY(prvKey);
+        return NULL;
     }
+    (void)BN_SetFlag(prvKey->mu, CRYPT_BN_FLAG_CONSTTIME);
+    (void)BN_SetFlag(prvKey->lambda, CRYPT_BN_FLAG_CONSTTIME);
     return prvKey;
 }
 
@@ -363,6 +368,7 @@ CRYPT_PAILLIER_PubKey *Paillier_NewPubKey(uint32_t bits)
     pubKey->n = BN_Create(bits);
     pubKey->g = BN_Create(bits);
     pubKey->n2 = BN_Create(bits);
+    pubKey->useFastGenerator = false;
     if (pubKey->n == NULL || pubKey->g == NULL || pubKey->n2 == NULL) {
         BSL_ERR_PUSH_ERROR(CRYPT_MEM_ALLOC_FAIL);
         PAILLIER_FREE_PUB_KEY(pubKey);
@@ -400,6 +406,8 @@ static int32_t Paillier_CalcPubKey(CRYPT_PAILLIER_PubKey *pubKey, CRYPT_PAILLIER
     ret = BN_Sqr(pubKey->n2, pubKey->n, optimizer);
     if (ret != CRYPT_SUCCESS) {
         BSL_ERR_PUSH_ERROR(ret);
+    } else {
+        pubKey->useFastGenerator = true;
     }
     return ret;
 }

@@ -260,8 +260,9 @@ int32_t BN_Zeroize(BN_BigNum *a)
         BSL_ERR_PUSH_ERROR(CRYPT_NULL_INPUT);
         return CRYPT_NULL_INPUT;
     }
+    uint32_t numCleanLimbs = BN_IsFlag(a, CRYPT_BN_FLAG_CONSTTIME) ? a->room : a->size;
+    BSL_SAL_CleanseData(a->data, numCleanLimbs * sizeof(BN_UINT));
     // clear sensitive information
-    BSL_SAL_CleanseData(a->data, a->size * sizeof(BN_UINT));
     a->sign = false;
     a->size = 0;
     return CRYPT_SUCCESS;
@@ -405,7 +406,7 @@ int32_t BnExtend(BN_BigNum *a, uint32_t words)
     if (a->room >= words) {
         return CRYPT_SUCCESS;
     }
-    if (a->flag == CRYPT_BN_FLAG_STATIC) {
+    if (BN_IsFlag(a, CRYPT_BN_FLAG_STATIC)) {
         BSL_ERR_PUSH_ERROR(CRYPT_BN_NOT_SUPPORT_EXTENSION);
         return CRYPT_BN_NOT_SUPPORT_EXTENSION;
     }

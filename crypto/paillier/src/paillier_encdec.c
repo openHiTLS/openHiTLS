@@ -23,6 +23,7 @@
 #include "crypt_errno.h"
 #include "bsl_sal.h"
 #include "bsl_err_internal.h"
+#include "bn_bincal.h"
 
 static int32_t CRYPT_PAILLIER_PubEnc(const CRYPT_PAILLIER_Ctx *ctx, const uint8_t *input, uint32_t inputLen,
     uint8_t *out, uint32_t *outLen)
@@ -44,20 +45,20 @@ static int32_t CRYPT_PAILLIER_PubEnc(const CRYPT_PAILLIER_Ctx *ctx, const uint8_
 
     BN_BigNum *m = BN_Create(bits);
     BN_BigNum *r = BN_Create(bits);
-
-    BN_BigNum *gm = BN_Create(bits);
+    BN_BigNum *gm = BN_Create(BN_Bits(pubKey->n2));
     BN_BigNum *rn = BN_Create(bits);
 
     BN_BigNum *result = BN_Create(bits);
     BN_BigNum *gcd_result = BN_Create(bits);
 
-    bool createFailed = (m == NULL || r == NULL || gm == NULL || rn == NULL || result == NULL || gcd_result == NULL);
+    bool createFailed = (m == NULL || r == NULL || rn == NULL || result == NULL || gcd_result == NULL || gm == NULL);
     if (createFailed) {
         BSL_ERR_PUSH_ERROR(CRYPT_MEM_ALLOC_FAIL);
         ret = CRYPT_MEM_ALLOC_FAIL;
         goto EXIT;
     }
-
+    (void)BN_SetFlag(m, CRYPT_BN_FLAG_CONSTTIME);
+    (void)BN_SetFlag(gm, CRYPT_BN_FLAG_CONSTTIME);
     ret = BN_Bin2Bn(m, input, inputLen);
     if (ret != CRYPT_SUCCESS) {
         BSL_ERR_PUSH_ERROR(ret);
@@ -93,13 +94,21 @@ static int32_t CRYPT_PAILLIER_PubEnc(const CRYPT_PAILLIER_Ctx *ctx, const uint8_
             goto EXIT;
         }
     }
-
-    ret = BN_ModExp(gm, pubKey->g, m, pubKey->n2, optimizer);
+    if (pubKey->useFastGenerator) {
+        ret = BN_Extend(gm, m->room + pubKey->n->size + 1);
+        if (ret != CRYPT_SUCCESS) {
+            goto EXIT;
+        }
+        /* (1 + n)^m is congruent to 1 + mn modulo n^2. */
+        (void)BinMul(gm->data, gm->room, m->data, m->room, pubKey->n->data, pubKey->n->size);
+        (void)BinInc(gm->data, gm->data, gm->room, 1);
+        gm->size = BinFixSizeConsttime(gm->data, gm->room);
+    } else {
+        ret = BN_ModExp(gm, pubKey->g, m, pubKey->n2, optimizer);
+    }
     if (ret != CRYPT_SUCCESS) {
-        BSL_ERR_PUSH_ERROR(ret);
         goto EXIT;
     }
-
     ret = BN_ModExp(rn, r, pubKey->n, pubKey->n2, optimizer);
     if (ret != CRYPT_SUCCESS) {
         BSL_ERR_PUSH_ERROR(ret);
@@ -124,10 +133,10 @@ static int32_t CRYPT_PAILLIER_PubEnc(const CRYPT_PAILLIER_Ctx *ctx, const uint8_
 EXIT:
     BN_Destroy(m);
     BN_Destroy(r);
-    BN_Destroy(gm);
     BN_Destroy(rn);
     BN_Destroy(result);
     BN_Destroy(gcd_result);
+    BN_Destroy(gm);
     BN_OptimizerDestroy(optimizer);
     return ret;
 }
