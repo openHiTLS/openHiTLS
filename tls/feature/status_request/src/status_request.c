@@ -386,10 +386,9 @@ int32_t ParseClientStatusRequest(ParsePacket *pkt, ClientHelloMsg *msg)
 
 /* TLS 1.2: fetch the EE certificate's OCSP response from the per-certificate
  * callback once the certificate chain has been selected (called after
- * ProcessCertCallback in ServerPostProcessClientHello). The response and the
- * resulting staplingResult are cached so the ServerHello acknowledgment and the
- * CertificateStatus packing reuse them; the callback runs at most once per
- * handshake for the EE certificate. */
+ * ProcessCertCallback in ServerPostProcessClientHello). The response is cached
+ * so the ServerHello acknowledgment and the CertificateStatus packing reuse it;
+ * the callback runs at most once per handshake for the EE certificate. */
 int32_t ServerFetchStaplingEeResp(TLS_Ctx *ctx)
 {
     if (!IsStreamTlsStatusRequest(ctx) || !ctx->statusExpected) {
@@ -408,12 +407,8 @@ int32_t ServerFetchStaplingEeResp(TLS_Ctx *ctx)
         }
     }
     ctx->staplingResp = (cbRet == HITLS_STAPLING_SEND) ? resp : NULL;
-    ctx->staplingResult = (cbRet == HITLS_STAPLING_SEND && resp != NULL) ? HITLS_STAPLING_SEND : HITLS_STAPLING_SKIP;
     return HITLS_SUCCESS;
 }
-#endif /* HITLS_TLS_HOST_SERVER */
-
-#ifdef HITLS_TLS_HOST_SERVER
 #endif /* HITLS_TLS_HOST_SERVER */
 
 #ifdef HITLS_TLS_HOST_SERVER
@@ -684,56 +679,28 @@ void CleanOcspStapling(TLS_Ctx *ctx)
     /* staplingResp is borrowed from the application, do not release it. */
     ctx->staplingResp = NULL;
     ctx->statusExpected = false;
-    ctx->staplingResult = HITLS_STAPLING_SKIP;
 }
 
 #ifdef HITLS_TLS_HOST_SERVER
-/* Reports whether the server will send a CertificateStatus message (stream TLS
- * up to 1.2). TLS 1.3 embeds OCSP responses into CertificateEntry extensions
- * instead and is excluded here; that path is handled by PackCertEntryOcspStatus.
- * The EE response was already fetched and validated against the EE certificate
- * by ServerFetchStaplingEeResp (via ServerStaplingCbInvoke, which folds "no
- * response" and "no matching CertID" into SKIP); a SEND staplingResult means a
- * matched response is ready.
- *
- * The match outcome is folded into ctx->staplingResult so that the TLS 1.2
- * send_certificate state transition can reuse it instead of re-running the
- * (expensive) match check: matched keeps SEND, every "not sent" path sets SKIP.
- * This function is invoked once per handshake (during ServerHello packing).
- * The TLS 1.3 branch must leave staplingResult untouched: it answers through
- * PackCertEntryOcspStatus. */
+/* Server: true when the server sends a CertificateStatus message (stream TLS up
+ * to 1.2; TLS 1.3 embeds the response in CertificateEntry instead). The response
+ * is NULL unless the per-certificate callback returned a matched one. */
 bool ServerNeedSendCertificateStatus(const TLS_Ctx *ctx)
 {
-    HITLS_CERT_X509 *eeCert = NULL;
     if (IS_TLS13_FAMILY_CTX(ctx)) {
         return false;
     }
 #ifdef HITLS_TLS_FEATURE_SESSION
-    /* An abbreviated handshake (session resumption) does not send a Certificate
-     * message, so it cannot carry CertificateStatus. Acknowledging status_request
-     * in that handshake would promise stapling that is never delivered (RFC 6066
-     * section 8), so it is not acknowledged. */
+    /* An abbreviated handshake sends no Certificate message, so it cannot carry
+     * CertificateStatus (RFC 6066 section 8). */
     if (ctx->negotiatedInfo.isResume) {
-        goto OCSP_NOT_SENT;
+        return false;
     }
 #endif
-    if (ctx->staplingResult != HITLS_STAPLING_SEND || !ctx->statusExpected || ctx->staplingResp == NULL) {
-        goto OCSP_NOT_SENT;
+    if (!ctx->statusExpected || ctx->staplingResp == NULL) {
+        return false;
     }
-    eeCert = HITLS_GetCertificate(ctx);
-    if (eeCert == NULL) {
-        goto OCSP_NOT_SENT;
-    }
-    /* The callback response is already validated against the certificate by
-     * ServerStaplingCbInvoke (ServerFetchStaplingEeResp); a SEND result means
-     * the response matches, so nothing to re-check here. */
-    return true;
-OCSP_NOT_SENT:
-    /* No CertificateStatus will be sent: fold the decision into staplingResult
-     * (SKIP) so send_certificate does not reuse the callback-time SEND and
-     * wrongly enter the send state. */
-    ((TLS_Ctx *)(uintptr_t)ctx)->staplingResult = HITLS_STAPLING_SKIP;
-    return false;
+    return HITLS_GetCertificate(ctx) != NULL;
 }
 #endif /* HITLS_TLS_HOST_SERVER */
 #endif /* HITLS_TLS_FEATURE_STATUS_REQUEST */

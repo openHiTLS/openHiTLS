@@ -1404,9 +1404,8 @@ static int32_t PackServerExtensions(const TLS_Ctx *ctx, PackPacket *pkt)
     const TLS_NegotiatedInfo *negoInfo = &ctx->negotiatedInfo;
     (void)negoInfo;
 #ifdef HITLS_TLS_FEATURE_STATUS_REQUEST
-    /* Evaluated outside the table; the decision is already folded into
-     * staplingResult by ServerFetchStaplingEeResp, so only a boolean
-     * "send CertificateStatus" flag is returned here. */
+    /* Evaluated outside the table; the response cached by ServerFetchStaplingEeResp
+     * decides whether the ServerHello acknowledges status_request. */
     bool statusRequestNeedPack = ServerNeedSendCertificateStatus(ctx);
 #endif /* HITLS_TLS_FEATURE_STATUS_REQUEST */
     PackExtInfo extMsgList[] = {

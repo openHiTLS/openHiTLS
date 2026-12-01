@@ -26,6 +26,9 @@
 #include "hs_kx.h"
 #include "pack.h"
 #include "send_process.h"
+#ifdef HITLS_TLS_FEATURE_STATUS_REQUEST
+#include "status_request.h"
+#endif
 #ifdef HITLS_TLS_FEATURE_QUIC_TLS
 #include "quic_tls_internal.h"
 #endif
@@ -66,11 +69,9 @@ int32_t SendCertificateProcess(TLS_Ctx *ctx)
     }
 #ifdef HITLS_TLS_HOST_SERVER
 #ifdef HITLS_TLS_FEATURE_STATUS_REQUEST
-    /* The match check ran once during ServerHello packing and its outcome was
-     * folded into staplingResult: SEND means "callback agreed + response
-     * available + CertID matched the EE certificate". Reuse it here so the
-     * response validity check does not run twice per handshake. */
-    if (ctx->staplingResult == HITLS_STAPLING_SEND && ctx->statusExpected) {
+    /* Same predicate as during ServerHello packing: true means the callback
+     * chose to staple and its response is ready for the EE certificate. */
+    if (ServerNeedSendCertificateStatus(ctx)) {
         return HS_ChangeState(ctx, TRY_SEND_CERTIFICATE_STATUS);
     }
 #endif

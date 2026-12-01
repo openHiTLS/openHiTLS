@@ -22,6 +22,9 @@
  * are status-type agnostic. The OCSP data interfaces (OCSP response list set/get)
  * operate on HITLS_CERT_OcspResp opaque handles, which is the only status type
  * defined by RFC 6066.
+ *
+ * @note Built only with HITLS_TLS_FEATURE_STATUS_REQUEST; TLS 1.2 and 1.3 only (a
+ *       DTLS or TLCP config stores the setting but never uses it).
  */
 
 #ifndef HITLS_STATUS_REQUEST_H
@@ -64,16 +67,19 @@ extern "C" {
  * @retval HITLS_STATUS_REJECT, the response failed to parse or the certificate is revoked;
  *         the library aborts with bad_certificate_status_response.
  * @retval HITLS_STATUS_ERROR, an internal error occurred; the library aborts with internal_error.
+ *
+ * @note The library only parses the OCSPResponse; signature, freshness and status
+ *       are not verified, and without a callback nothing is checked.
+ * @note It also runs when the peer sent no response (the list is then empty), so
+ *       enforcing mandatory stapling is up to the application.
  */
 typedef int32_t (*HITLS_StatusCb)(HITLS_Ctx *ctx, void *arg);
 
 /**
  * @ingroup hitls_status_request
- * @brief Server per-certificate stapling callback. Invoked once per certificate
- *        whose status is being delivered (TLS 1.2: the EE certificate only;
- *        TLS 1.3: every certificate in the chain, chainidx 0 being the EE
- *        certificate) so the application can supply that certificate's OCSP
- *        response directly.
+ * @brief Server per-certificate stapling callback, invoked only when the client
+ *        requested a status: the EE certificate on TLS 1.2, and each
+ *        non-self-signed chain certificate on TLS 1.3 (chainidx 0 = EE).
  *
  * @param ctx      [IN] TLS connection handle
  * @param cert     [IN] The certificate whose response is requested (borrowed)
@@ -83,7 +89,8 @@ typedef int32_t (*HITLS_StatusCb)(HITLS_Ctx *ctx, void *arg);
  *                      must keep it alive until the handshake completes; NULL means
  *                      no response for this certificate
  * @param arg      [IN] User data registered with the callback
- * @retval HITLS_STAPLING_SEND, staple the response in *outResp (if non-NULL).
+ * @retval HITLS_STAPLING_SEND, staple the response in *outResp. A NULL or
+ *         CertID-mismatched response is dropped; an unverifiable one is sent.
  * @retval HITLS_STAPLING_SKIP, do not staple this certificate; the handshake continues.
  * @retval HITLS_STAPLING_ERROR, an internal error occurred; the handshake is aborted.
  */
@@ -114,6 +121,7 @@ int32_t HITLS_CFG_SetStatusRequestType(HITLS_Config *config, int32_t type);
  * @param arg    [IN] User data passed to the callback
  * @retval HITLS_SUCCESS, success.
  * @retval HITLS_NULL_INPUT, config is NULL.
+ * @note cb == NULL unregisters a previously set callback.
  */
 int32_t HITLS_CFG_SetStatusCb(HITLS_Config *config, HITLS_StatusCb cb, void *arg);
 
@@ -129,6 +137,8 @@ int32_t HITLS_CFG_SetStatusCb(HITLS_Config *config, HITLS_StatusCb cb, void *arg
  * @param arg [IN] User data passed to the callback
  * @retval HITLS_SUCCESS, success.
  * @retval HITLS_NULL_INPUT, ctx is NULL.
+ * @note cb == NULL unregisters a previously set callback.
+ * @note Call it before the handshake: the callback is read from the config during it.
  */
 int32_t HITLS_SetStatusCb(HITLS_Ctx *ctx, HITLS_StatusCb cb, void *arg);
 
@@ -142,6 +152,7 @@ int32_t HITLS_SetStatusCb(HITLS_Ctx *ctx, HITLS_StatusCb cb, void *arg);
  * @param arg    [IN] User data passed to the callback
  * @retval HITLS_SUCCESS, success.
  * @retval HITLS_NULL_INPUT, config is NULL.
+ * @note cb == NULL unregisters a previously set callback.
  */
 int32_t HITLS_CFG_SetStaplingOneCertCb(HITLS_Config *config, HITLS_StaplingOneCertCb cb, void *arg);
 
@@ -157,21 +168,21 @@ int32_t HITLS_CFG_SetStaplingOneCertCb(HITLS_Config *config, HITLS_StaplingOneCe
  * @param arg [IN] User data passed to the callback
  * @retval HITLS_SUCCESS, success.
  * @retval HITLS_NULL_INPUT, ctx is NULL.
+ * @note cb == NULL unregisters a previously set callback.
+ * @note Call it before the handshake: the callback is read from the config during it.
  */
 int32_t HITLS_SetStaplingOneCertCb(HITLS_Ctx *ctx, HITLS_StaplingOneCertCb cb, void *arg);
 
 /**
  * @ingroup hitls_status_request
  * @brief Obtain the OCSP responses stapled by the peer.
- *        TLS 1.2 returns one entry; TLS 1.3 returns one entry per certificate
- *        (chainidx 0 is the EE certificate). The returned array is a borrowed
- *        reference owned by the ctx and is only valid while the handshake is in
- *        progress; once the handshake completes the stapling state is released,
- *        so a call after the handshake returns *list = NULL and *count = 0.
- *        The application must not free the array. Each element
- *        is a parsed HITLS_CERT_OcspResp (an opaque handle; cast to the pki
- *        HITLS_OCSP_Resp when the application uses the pki module); a NULL element
- *        means the certificate at that chain index carried no status_request
+ *        TLS 1.2 returns one entry; TLS 1.3 indexes by chain depth up to the
+ *        deepest certificate that carried a response (0 = EE). The array is
+ *        borrowed ctx state, valid only while the handshake runs; a later call
+ *        returns *list = NULL and *count = 0. The application must not free the
+ *        array or its elements. Each element is a parsed HITLS_CERT_OcspResp
+ *        (an opaque handle, cast to the pki HITLS_OCSP_Resp if the pki module is
+ *        used); a NULL element means that certificate carried no status_request
  *        extension.
  *
  * @param ctx   [IN] TLS connection handle

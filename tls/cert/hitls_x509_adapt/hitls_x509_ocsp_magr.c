@@ -101,9 +101,14 @@ static int32_t ExtractCertSerialAndIssuerDn(const TLS_Ctx *ctx, HITLS_CERT_X509 
     ret = SAL_CERT_X509Ctrl((HITLS_Config *)(uintptr_t)&ctx->config.tlsConfig, cert,
                             CERT_CTRL_GET_ENCODE_ISSUER_DN, NULL, issuerDn);
     if (ret != HITLS_SUCCESS) {
-        /* Propagate the encoder error; the caller only treats any non-success
-         * as "not matching". */
+        /* Propagate the encoder error; SAL_CERT_OcspRespMatchCert treats any
+         * non-success as "cannot validate" and still delivers the response. The
+         * encoder may have allocated into issuerDn before failing, so release
+         * both buffers. */
         BSL_SAL_FREE(serial->data);
+        BSL_SAL_FREE(issuerDn->data);
+        serial->dataLen = 0;
+        issuerDn->dataLen = 0;
         return ret;
     }
     return HITLS_SUCCESS;
@@ -132,8 +137,10 @@ static int32_t OcspCertIdMatchesCert(const HITLS_OCSP_CertId *certId, const BSL_
      * Use MdNewCtx so the digest CPU capability check (CRYPT_ASMCAP_Md) applies. */
     CRYPT_EAL_MdCtx *md = CRYPT_EAL_MdNewCtx(hashAlg);
     if (md == NULL) {
-        BSL_ERR_PUSH_ERROR(HITLS_MEMALLOC_FAIL);
-        return HITLS_MEMALLOC_FAIL;
+        /* NULL also means the CertID carries an unsupported hash OID, so this is
+         * not necessarily an allocation failure. */
+        BSL_ERR_PUSH_ERROR(HITLS_OCSP_ERR_MD_UNSUPPORT);
+        return HITLS_OCSP_ERR_MD_UNSUPPORT;
     }
     uint8_t digest[64] = {0}; /* SHA-512 is the largest supported digest */
     uint32_t digestLen = sizeof(digest);
@@ -146,7 +153,11 @@ static int32_t OcspCertIdMatchesCert(const HITLS_OCSP_CertId *certId, const BSL_
     }
     CRYPT_EAL_MdFreeCtx(md);
     if (ret != CRYPT_SUCCESS) {
-        return ret;
+        /* Report in the OCSP namespace: the caller only special-cases
+         * CERTID_NOT_FOUND, and a raw CRYPT_* code must never be compared with
+         * that value. */
+        BSL_ERR_PUSH_ERROR(HITLS_OCSP_ERR_MD_UNSUPPORT);
+        return HITLS_OCSP_ERR_MD_UNSUPPORT;
     }
     if (respIssuerHash.dataLen != digestLen ||
         memcmp(respIssuerHash.data, digest, digestLen) != 0) {
@@ -159,11 +170,16 @@ static int32_t OcspCertIdMatchesCert(const HITLS_OCSP_CertId *certId, const BSL_
  * certificate. Returns true when the response is delivered: it matches the
  * certificate, or it cannot be validated against it (a non-successful status,
  * a missing BasicOCSPResponse/SingleResponse, or an extraction failure -- such
- * a response is still handed to the client). Returns false only when the
- * response is valid but contains no CertID matching this certificate (a
- * genuine non-match, so the caller skips stapling for this certificate). */
+ * a response is still handed to the client). Returns false when the response is
+ * valid but contains no CertID matching this certificate (a genuine non-match,
+ * so the caller skips stapling for this certificate), or when an argument is
+ * NULL. */
 bool SAL_CERT_OcspRespMatchCert(const HITLS_Ctx *ctx, const HITLS_CERT_OcspResp *resp, HITLS_CERT_X509 *cert)
 {
+    if (ctx == NULL || resp == NULL || cert == NULL) {
+        /* Nothing can be matched: skip stapling rather than dereference. */
+        return false;
+    }
     const TLS_Ctx *tlsCtx = (const TLS_Ctx *)(uintptr_t)ctx;
     /* This helper is best-effort: a failure to validate the response must not
      * surface as an error, since the response is still delivered (return true).
