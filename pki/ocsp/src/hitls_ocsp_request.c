@@ -640,6 +640,12 @@ static int32_t OcspParseSingleReq(uint32_t layer, BSL_ASN1_Buffer *asn, void *cb
     (void)layer;
     (void)cbParam;
 
+    /* Cap the count while decoding so an attacker-supplied request cannot
+     * force the whole list to be built before it is rejected. */
+    if (BSL_LIST_COUNT(list) >= HITLS_OCSP_MAX_SINGLE_REQ) {
+        return HITLS_OCSP_ERR_TOO_MANY;
+    }
+
     BSL_ASN1_Buffer reqAsns[REQUEST_DEC_MAX_IDX] = {0};
     BSL_ASN1_Template reqTempl = {g_ocspRequestDecTempl,
                                    sizeof(g_ocspRequestDecTempl) / sizeof(g_ocspRequestDecTempl[0])};
@@ -647,17 +653,14 @@ static int32_t OcspParseSingleReq(uint32_t layer, BSL_ASN1_Buffer *asn, void *cb
     uint32_t len = asn->len;
     int32_t ret = BSL_ASN1_DecodeTemplate(&reqTempl, OcspTagGetOrCheck, &buff, &len, reqAsns, REQUEST_DEC_MAX_IDX);
     if (ret != BSL_SUCCESS) {
-        BSL_ERR_PUSH_ERROR(ret);
         return ret;
     }
     if (len != 0) {
-        BSL_ERR_PUSH_ERROR(HITLS_OCSP_ERR_INVALID_REQUEST);
         return HITLS_OCSP_ERR_INVALID_REQUEST;
     }
 
     HITLS_OCSP_CertId_Internal *certId = BSL_SAL_Calloc(1, sizeof(HITLS_OCSP_CertId_Internal));
     if (certId == NULL) {
-        BSL_ERR_PUSH_ERROR(BSL_MALLOC_FAIL);
         return BSL_MALLOC_FAIL;
     }
     ret = OcspParseReqCertId(&reqAsns[REQUEST_DEC_CERTID_IDX], certId);
@@ -667,7 +670,6 @@ static int32_t OcspParseSingleReq(uint32_t layer, BSL_ASN1_Buffer *asn, void *cb
     }
     HITLS_OCSP_SingleReq_Internal *singleReq = BSL_SAL_Calloc(1, sizeof(HITLS_OCSP_SingleReq_Internal));
     if (singleReq == NULL) {
-        BSL_ERR_PUSH_ERROR(BSL_MALLOC_FAIL);
         HITLS_OCSP_CertIdFree((HITLS_OCSP_CertId *)certId);
         return BSL_MALLOC_FAIL;
     }
@@ -675,7 +677,6 @@ static int32_t OcspParseSingleReq(uint32_t layer, BSL_ASN1_Buffer *asn, void *cb
     if (reqAsns[REQUEST_DEC_SINGLE_EXT_IDX].tag != 0) {
         ret = OcspDecodeExt(&reqAsns[REQUEST_DEC_SINGLE_EXT_IDX], &singleReq->ext);
         if (ret == HITLS_OCSP_ERR_MALFORMED) {
-            BSL_ERR_PUSH_ERROR(HITLS_OCSP_ERR_INVALID_REQUEST);
             HITLS_OCSP_SingleReqFree((HITLS_OCSP_SingleReq *)singleReq);
             return HITLS_OCSP_ERR_INVALID_REQUEST;
         }
@@ -686,7 +687,6 @@ static int32_t OcspParseSingleReq(uint32_t layer, BSL_ASN1_Buffer *asn, void *cb
     }
     ret = BSL_LIST_AddElement((BslList *)list, singleReq, BSL_LIST_POS_END);
     if (ret != BSL_SUCCESS) {
-        BSL_ERR_PUSH_ERROR(ret);
         HITLS_OCSP_SingleReqFree((HITLS_OCSP_SingleReq *)singleReq);
         return ret;
     }
@@ -740,6 +740,16 @@ static int32_t OcspParseReqSignature(BSL_ASN1_Buffer *asns, const BSL_Buffer *en
         BSL_ERR_PUSH_ERROR(ret);
         return ret;
     }
+    /* An empty BIT STRING is well-formed DER (X.690 8.6.2.3 allows 03 01 00) but can
+     * never be a valid signature, and a non-zero unused-bit count is forbidden for
+     * signatures (RFC 3279 §2.2.3). Reject both here: BSL_SAL_Dump(size == 0) returns
+     * NULL by design, which would otherwise be misreported as BSL_MALLOC_FAIL. */
+    if (internal->signature.len == 0 || internal->signature.unusedBits != 0) {
+        BSL_ERR_PUSH_ERROR(HITLS_OCSP_ERR_INVALID_REQUEST);
+        internal->signature.buff = NULL; /* borrowed from encode->data; must not be freed */
+        internal->signature.len = 0;
+        return HITLS_OCSP_ERR_INVALID_REQUEST;
+    }
     uint8_t *sigCopy = BSL_SAL_Dump(internal->signature.buff, internal->signature.len);
     if (sigCopy == NULL) {
         BSL_ERR_PUSH_ERROR(BSL_MALLOC_FAIL);
@@ -783,6 +793,13 @@ static int32_t OcspParseReqFields(BSL_ASN1_Buffer *asns, HITLS_OCSP_Req_Internal
     }
 
     if (asns[OCSP_REQ_DEC_REQUESTOR_NAME_IDX].tag != 0) {
+        /* Bound the GeneralName blob before the shared X.509 parser (which does
+         * not limit directoryName RDN/AVA nodes); this also bounds the retained
+         * requestorName copy. */
+        if (asns[OCSP_REQ_DEC_REQUESTOR_NAME_IDX].len > HITLS_OCSP_MAX_NAME_DER_LEN) {
+            BSL_ERR_PUSH_ERROR(HITLS_OCSP_ERR_FIELD_TOO_LONG);
+            return HITLS_OCSP_ERR_FIELD_TOO_LONG;
+        }
         /* The [1] EXPLICIT wrapper is unwrapped by the template; the leaf holds the inner
          * GeneralName TLV. OCSP carries exactly one, checked here before the parser so that a
          * malformed request cannot make it allocate a node per name. */
@@ -855,12 +872,6 @@ static int32_t OcspParseReqRequestList(BSL_ASN1_Buffer *asns, HITLS_OCSP_Req_Int
     if (BSL_LIST_COUNT(internal->singleReqs) == 0) {
         BSL_ERR_PUSH_ERROR(HITLS_OCSP_ERR_EMPTY_REQUEST);
         return HITLS_OCSP_ERR_EMPTY_REQUEST;
-    }
-    /* Cap the parsed count like the encode-side ADD_SINGLEREQ ctrl, so an
-     * attacker-controlled request cannot force unbounded allocation. */
-    if (BSL_LIST_COUNT(internal->singleReqs) > HITLS_OCSP_MAX_SINGLE_REQ) {
-        BSL_ERR_PUSH_ERROR(HITLS_OCSP_ERR_TOO_MANY);
-        return HITLS_OCSP_ERR_TOO_MANY;
     }
     return HITLS_PKI_SUCCESS;
 }
@@ -1016,6 +1027,11 @@ static int32_t OcspGenRequestorName(HITLS_OCSP_Req_Internal *internal, const HIT
     if (ret != BSL_SUCCESS) {
         BSL_ERR_PUSH_ERROR(ret);
         return ret;
+    }
+    if (gnDerLen > HITLS_OCSP_MAX_NAME_DER_LEN) {
+        BSL_SAL_Free(gnDer);
+        BSL_ERR_PUSH_ERROR(HITLS_OCSP_ERR_FIELD_TOO_LONG);
+        return HITLS_OCSP_ERR_FIELD_TOO_LONG;
     }
     /* Re-signing a parsed request overwrites requestorName: release the old buffer first. */
     BSL_SAL_FREE(internal->requestorName.data);

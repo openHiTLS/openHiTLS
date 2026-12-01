@@ -398,6 +398,11 @@ int32_t OcspDecodeExt(BSL_ASN1_Buffer *extSeqof, HITLS_X509_Ext **ext)
     int32_t ret = HITLS_X509_ParseExt(&ownedBuf, extTmp);
     if (ret != BSL_SUCCESS) {
         HITLS_X509_ExtFree(extTmp);
+        /* The shared X.509 parser caps the extension count; surface it as the
+         * OCSP "too many" code so OCSP callers see a uniform limit error. */
+        if (ret == HITLS_X509_ERR_EXT_COUNT_EXCEEDED) {
+            ret = HITLS_OCSP_ERR_TOO_MANY;
+        }
         BSL_ERR_PUSH_ERROR(ret);
         return ret;
     }
@@ -490,6 +495,10 @@ int32_t OcspEncodeCerts(BslList *certs, BSL_ASN1_Buffer *certsV)
         certsV->buff = NULL;
         return HITLS_PKI_SUCCESS;
     }
+    if (BSL_LIST_COUNT(certs) > HITLS_OCSP_MAX_CERTS) {
+        BSL_ERR_PUSH_ERROR(HITLS_OCSP_ERR_TOO_MANY);
+        return HITLS_OCSP_ERR_TOO_MANY;
+    }
 
     BSL_Buffer *certData = NULL;
     uint32_t ci = 0;
@@ -557,6 +566,11 @@ int32_t OcspParseCerts(BSL_ASN1_Buffer *certsAsn, BslList **certs)
 
     uint32_t pos = 0;
     while (pos < valLen) {
+        if (BSL_LIST_COUNT(certList) >= HITLS_OCSP_MAX_CERTS) {
+            BSL_ERR_PUSH_ERROR(HITLS_OCSP_ERR_TOO_MANY);
+            ret = HITLS_OCSP_ERR_TOO_MANY;
+            break;
+        }
         uint32_t dataLen = valLen - pos;
         ret = BSL_ASN1_GetCompleteLen(buff + pos, &dataLen);
         if (ret != BSL_SUCCESS) {
@@ -626,6 +640,14 @@ int32_t OcspRefUpSignerCerts(const HITLS_X509_Cert *signerCert, const HITLS_X509
     if (signerCert == NULL || dst == NULL || *dst != NULL) {
         BSL_ERR_PUSH_ERROR(HITLS_OCSP_ERR_NULL_POINTER);
         return HITLS_OCSP_ERR_NULL_POINTER;
+    }
+
+    /* The embedded certs field holds signerCert plus every entry of src, and is capped at
+     * HITLS_OCSP_MAX_CERTS. Reject before taking any reference so the certs list is left
+     * unchanged and the caller can retry with a shorter one. */
+    if (src != NULL && BSL_LIST_COUNT(src) + 1 > HITLS_OCSP_MAX_CERTS) {
+        BSL_ERR_PUSH_ERROR(HITLS_OCSP_ERR_TOO_MANY);
+        return HITLS_OCSP_ERR_TOO_MANY;
     }
 
     BslList *newList = BSL_LIST_New(sizeof(HITLS_X509_Cert *));

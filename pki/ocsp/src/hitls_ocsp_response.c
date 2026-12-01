@@ -422,7 +422,10 @@ static int32_t OcspSingleRespSetCtrl(HITLS_OCSP_SingleResp_Internal *internal, i
                 BSL_ERR_PUSH_ERROR(HITLS_OCSP_ERR_INVALID_PARAM);
                 return HITLS_OCSP_ERR_INVALID_PARAM;
             }
-            if (valLen != sizeof(BSL_TIME)) {
+            /* Same structural validation as thisUpdate (SingleRespNew) and nextUpdate
+             * (OcspCheckNextUpdateOrder): reject a malformed BSL_TIME here instead of
+             * letting it fail later in the ASN.1 encoder. */
+            if (valLen != sizeof(BSL_TIME) || !BSL_DateTimeCheck((const BSL_TIME *)val)) {
                 BSL_ERR_PUSH_ERROR(HITLS_OCSP_ERR_INVALID_PARAM);
                 return HITLS_OCSP_ERR_INVALID_PARAM;
             }
@@ -936,6 +939,12 @@ static int32_t OcspResponderIdNewFromCert(const HITLS_X509_Cert *cert, HITLS_OCS
                                   sizeof(BSL_Buffer *));
         if (ret != HITLS_PKI_SUCCESS) {
             BSL_ERR_PUSH_ERROR(ret);
+            goto EXIT;
+        }
+        if (dnDer.dataLen > HITLS_OCSP_MAX_NAME_DER_LEN) {
+            BSL_SAL_Free(dnDer.data);
+            BSL_ERR_PUSH_ERROR(HITLS_OCSP_ERR_FIELD_TOO_LONG);
+            ret = HITLS_OCSP_ERR_FIELD_TOO_LONG;
             goto EXIT;
         }
         rid->value.byName.data = dnDer.data;
@@ -2114,17 +2123,22 @@ static int32_t OcspParseSingleResp(uint32_t layer, BSL_ASN1_Buffer *asn, void *c
     (void)layer;
     (void)cbParam;
 
+    /* Cap the count while decoding so an attacker-supplied response cannot
+     * force the whole list to be built before it is rejected. The caller
+     * pushes the returned code, so do not duplicate it here. */
+    if (BSL_LIST_COUNT(list) >= HITLS_OCSP_MAX_SINGLE_RESP) {
+        return HITLS_OCSP_ERR_TOO_MANY;
+    }
+
     BSL_ASN1_Buffer asns[SINGLE_RESP_DEC_MAX_IDX] = {0};
     BSL_ASN1_Template tmpl = {g_ocspSingleRespTempl, sizeof(g_ocspSingleRespTempl) / sizeof(g_ocspSingleRespTempl[0])};
     uint8_t *buff = asn->buff;
     uint32_t len = asn->len;
     int32_t ret = BSL_ASN1_DecodeTemplate(&tmpl, OcspTagGetOrCheck, &buff, &len, asns, SINGLE_RESP_DEC_MAX_IDX);
     if (ret != BSL_SUCCESS) {
-        BSL_ERR_PUSH_ERROR(ret);
         return ret;
     }
     if (len != 0) {
-        BSL_ERR_PUSH_ERROR(HITLS_OCSP_ERR_INVALID_RESPONSE);
         return HITLS_OCSP_ERR_INVALID_RESPONSE;
     }
 
@@ -2136,7 +2150,6 @@ static int32_t OcspParseSingleResp(uint32_t layer, BSL_ASN1_Buffer *asn, void *c
 
     ret = BSL_LIST_AddElement((BslList *)list, sr, BSL_LIST_POS_END);
     if (ret != BSL_SUCCESS) {
-        BSL_ERR_PUSH_ERROR(ret);
         HITLS_OCSP_SingleRespFree((HITLS_OCSP_SingleResp *)sr);
         return ret;
     }
@@ -2171,6 +2184,14 @@ static int32_t OcspParseResponderID(BSL_ASN1_Buffer *ridAsn, HITLS_OCSP_BasicRes
     }
 
     if (ridAsn->tag == (BSL_ASN1_CLASS_CTX_SPECIFIC | BSL_ASN1_TAG_CONSTRUCTED | 1)) {
+        /* Bound the blob before handing it to the shared X.509 name parser, which
+         * does not limit the number of RDN/AVA nodes. ridAsn->len is the whole
+         * inner Name SEQUENCE TLV. */
+        if (ridAsn->len > HITLS_OCSP_MAX_NAME_DER_LEN) {
+            BSL_ERR_PUSH_ERROR(HITLS_OCSP_ERR_FIELD_TOO_LONG);
+            BSL_SAL_Free(rid);
+            return HITLS_OCSP_ERR_FIELD_TOO_LONG;
+        }
         /* byName [1] Name: the content must be exactly one Name SEQUENCE (no
          * non-Name type, no trailing bytes), and its RDNSequence structure must
          * parse (RFC 5280 section 4.1.2.4). The parser's own semantics apply: an
@@ -2293,12 +2314,6 @@ static int32_t OcspParseResponseData(const BSL_ASN1_Buffer *tbsContent, HITLS_OC
         BSL_ERR_PUSH_ERROR(HITLS_OCSP_ERR_EMPTY_RESPONSE);
         return HITLS_OCSP_ERR_EMPTY_RESPONSE;
     }
-    /* Cap the parsed count like the encode-side ADD_SINGLERESP ctrl, so an
-     * attacker-controlled response cannot force unbounded allocation. */
-    if (BSL_LIST_COUNT(internal->responses) > HITLS_OCSP_MAX_SINGLE_RESP) {
-        BSL_ERR_PUSH_ERROR(HITLS_OCSP_ERR_TOO_MANY);
-        return HITLS_OCSP_ERR_TOO_MANY;
-    }
     if (asns[RESP_DATA_DEC_EXTENSIONS_IDX].tag != 0) {
         ret = OcspDecodeExt(&asns[RESP_DATA_DEC_EXTENSIONS_IDX], &internal->ext);
         if (ret == HITLS_OCSP_ERR_MALFORMED) {
@@ -2347,6 +2362,16 @@ static int32_t OcspParseRespSignature(BSL_ASN1_Buffer *asns, HITLS_OCSP_BasicRes
     if (ret != BSL_SUCCESS) {
         BSL_ERR_PUSH_ERROR(ret);
         return ret;
+    }
+    /* An empty BIT STRING is well-formed DER (X.690 8.6.2.3 allows 03 01 00) but can
+     * never be a valid signature, and a non-zero unused-bit count is forbidden for
+     * signatures (RFC 3279 §2.2.3). Reject both here: BSL_SAL_Dump(size == 0) returns
+     * NULL by design, which would otherwise be misreported as BSL_MALLOC_FAIL. */
+    if (internal->signature.len == 0 || internal->signature.unusedBits != 0) {
+        BSL_ERR_PUSH_ERROR(HITLS_OCSP_ERR_INVALID_RESPONSE);
+        internal->signature.buff = NULL; /* borrowed from the input buffer; must not be freed */
+        internal->signature.len = 0;
+        return HITLS_OCSP_ERR_INVALID_RESPONSE;
     }
     /* ParseBitString borrows the pointer into input buffer; deep-copy for ownership */
     uint8_t *sigCopy = BSL_SAL_Dump(internal->signature.buff, internal->signature.len);

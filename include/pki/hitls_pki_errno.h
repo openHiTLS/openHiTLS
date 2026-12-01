@@ -321,12 +321,17 @@ typedef enum {
     HITLS_OCSP_ERR_INVALID_VERSION,
     HITLS_OCSP_ERR_LENGTH_MISMATCH,
     HITLS_OCSP_ERR_HTTP_STATUS, /**< The OCSP responder returned a non-200 HTTP status. */
-    HITLS_OCSP_ERR_TOO_MANY, /**< The number of single requests/responses exceeds the limit. */
+    HITLS_OCSP_ERR_TOO_MANY, /**< An OCSP count limit was exceeded: more than 1024 SingleRequest or
+                                  1024 SingleResponse entries, more than 16 extensions in an Extensions
+                                  sequence, or more than 16 certificates in the optional certs field. */
     HITLS_OCSP_ERR_REQUESTOR_NAME_UNSUPPORT, /**< The requestorName is not the supported directoryName form. */
     HITLS_OCSP_ERR_INVALID_REQUEST, /**< The OCSPRequest data is malformed (parse failure). */
     HITLS_OCSP_ERR_MALFORMED, /**< The OCSP data is malformed (neutral internal parse-failure code). */
     HITLS_OCSP_ERR_NO_SIGN_KEYUSAGE, /**< The delegated responder certificate lacks digitalSignature KeyUsage. */
     HITLS_OCSP_ERR_UNSUPPORT_CRITICAL_EXT, /**< An unrecognized critical extension was rejected. */
+    HITLS_OCSP_ERR_FIELD_TOO_LONG, /**< An OCSP name field exceeds its DER length limit: responderID
+                                        byName (Name) or requestorName (GeneralName) longer than 4096
+                                        bytes. */
 } HITLS_X509_ERRNO;
 
 #ifdef __cplusplus

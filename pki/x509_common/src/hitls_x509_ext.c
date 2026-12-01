@@ -1708,11 +1708,18 @@ int32_t HITLS_X509_ParseExtItem(BSL_ASN1_Buffer *extItem, HITLS_X509_ExtEntry *e
 
 static int32_t ParseExtAsnItem(BSL_ASN1_Buffer *asn, void *param, BSL_ASN1_List *list)
 {
-    if (BSL_LIST_COUNT(list) >= HITLS_X509_EXT_MAX_COUNT) {
+    HITLS_X509_Ext *ext = param;
+    /* Reject oversized lists while decoding: the duplicate-OID scan below is linear,
+     * so checking only after the whole list is built would be quadratic in the
+     * attacker-supplied count and would also hold all entries in memory. OCSP
+     * messages carry only a handful of extensions, so they get a tighter cap. */
+    uint32_t limit = (ext->type == HITLS_X509_EXT_TYPE_OCSP) ? HITLS_OCSP_MAX_EXT_COUNT
+                                                             : HITLS_X509_EXT_MAX_COUNT;
+    if ((uint32_t)BSL_LIST_COUNT(list) >= limit) {
         BSL_ERR_PUSH_ERROR(HITLS_X509_ERR_EXT_COUNT_EXCEEDED);
         return HITLS_X509_ERR_EXT_COUNT_EXCEEDED;
     }
-    HITLS_X509_Ext *ext = param;
+
     HITLS_X509_ExtEntry extEntry = {0};
     int32_t ret = HITLS_X509_ParseExtItem(asn, &extEntry);
     if (ret != HITLS_PKI_SUCCESS) {

@@ -36,6 +36,7 @@ extern "C" {
 #endif
 
 /**
+ * @ingroup pki_ocsp_http
  * @brief Create an OCSP-over-HTTP request context (a generic HTTP Client ctx).
  * @param uio  [IN] Connected UIO handle (TCP).
  * @param path [IN] Request path (e.g. "/responder/ocsp").
@@ -51,6 +52,7 @@ extern "C" {
 HITLS_HTTP_ReqCtx *HITLS_OCSP_HttpReqCtxNew(BSL_UIO *uio, const char *path, const HITLS_OCSP_Req *req);
 
 /**
+ * @ingroup pki_ocsp_http
  * @brief Drive one non-blocking step of the HTTP exchange and, on completion,
  *        decode the OCSP response.
  * @param ctx  [IN] OCSP-over-HTTP context (from HITLS_OCSP_HttpReqCtxNew).
@@ -69,6 +71,7 @@ HITLS_HTTP_ReqCtx *HITLS_OCSP_HttpReqCtxNew(BSL_UIO *uio, const char *path, cons
 int32_t HITLS_OCSP_HttpReqCtxExchange(HITLS_HTTP_ReqCtx *ctx, HITLS_OCSP_Resp **resp);
 
 /**
+ * @ingroup pki_ocsp_http
  * @brief Release the OCSP-over-HTTP context.
  * @param ctx [IN] Context (from HITLS_OCSP_HttpReqCtxNew); NULL safe.
  * @note Alias of HITLS_HTTP_ReqCtxFree: the OCSP-over-HTTP context IS a

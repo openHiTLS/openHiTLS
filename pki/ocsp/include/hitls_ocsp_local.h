@@ -34,11 +34,31 @@ extern "C" {
 #define HITLS_OCSP_NONCE_DEFAULT_LEN 32
 #define HITLS_OCSP_REVOKED_REASON_UNUSED 7  // RFC 5280 CRLReason: value 7 is unused
 
-/* Upper bound on the number of SingleRequest / SingleResponse entries a request
- * or response may accumulate. Applied at the ADD ctrl; keeps the encode-side
- * "count * 2" leaf array from overflowing uint32. */
+/*
+ * OCSP size limits (RFC 6960), enforced both when parsing untrusted input and
+ * when encoding caller-provided data:
+ *
+ *   - SingleRequest / SingleResponse entries: 1024. Also applied at the ADD
+ *     ctrl; that cap keeps the encode-side "count * 2" leaf array from
+ *     overflowing uint32.
+ *   - Certificate entries in the optional certs field: 16. A responder includes
+ *     a short chain (request Signature.certs / response
+ *     BasicOCSPResponse.certs), not an arbitrary certificate list.
+ *   - Extensions in any Extensions sequence: 16 (HITLS_OCSP_MAX_EXT_COUNT,
+ *     defined in hitls_x509_local.h).
+ *   - responderID byName / requestorName DER length: 4096 bytes. The shared
+ *     X.509 name parser does not bound the number of RDN/AVA nodes, so the raw
+ *     blob is capped before parsing.
+ *
+ * Exceeding a count limit fails with HITLS_OCSP_ERR_TOO_MANY; an over-long name
+ * fails with HITLS_OCSP_ERR_FIELD_TOO_LONG. The public comments of these two
+ * codes in include/pki/hitls_pki_errno.h restate the same numbers, keep them in
+ * sync.
+ */
 #define HITLS_OCSP_MAX_SINGLE_REQ  1024
 #define HITLS_OCSP_MAX_SINGLE_RESP 1024
+#define HITLS_OCSP_MAX_CERTS 16
+#define HITLS_OCSP_MAX_NAME_DER_LEN 4096
 
 /*
  * ResponderID CHOICE type (RFC 6960 Section 4.2.1)

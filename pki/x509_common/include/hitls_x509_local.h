@@ -47,6 +47,12 @@ extern "C" {
 
 #define HITLS_X509_EXT_MAX_COUNT 200
 
+/* OCSP messages only carry a handful of extensions (nonce and similar). The cap
+ * applies to every Extensions SEQUENCE (request, single request, response, single
+ * response) and bounds both the memory footprint and the O(n^2) duplicate-OID
+ * scan in ParseExtAsnItem(). */
+#define HITLS_OCSP_MAX_EXT_COUNT 16
+
 /* Identifies the keyusage extension in the current structure */
 #define HITLS_X509_EXT_FLAG_KUSAGE (1 << 0)
 /* Identifies the basic constraints extension in the current structure */

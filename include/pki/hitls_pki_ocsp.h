@@ -24,9 +24,7 @@
 
 #include <stdint.h>
 #include <stdbool.h>
-#include "bsl_obj.h"
 #include "bsl_sal.h"
-#include "bsl_uio.h"
 #include "crypt_types.h"
 #include "crypt_eal_md.h"
 #include "crypt_eal_pkey.h"
@@ -76,11 +74,6 @@ typedef struct BasicResp_St HITLS_OCSP_BasicResp;
  */
 typedef struct Resp_St HITLS_OCSP_Resp;
 
-/**
- * @ingroup hitls_pki_ocsp
- * @brief OCSP response and request opaque types.
- */
-
 /* ===== Enumerations ===== */
 
 /**
@@ -114,7 +107,7 @@ typedef enum {
 typedef enum {
     HITLS_OCSP_REQ_GET_NONCE = 0x0100,
     HITLS_OCSP_REQ_ADD_SINGLEREQ = 0x0200,
-    /**< Set the request nonce.
+    /** Set the request nonce.
      * val = uint8_t* (raw bytes, length in valLen; data is copied).
      * If val == NULL and valLen == 0, a random nonce of 32 bytes
      * is generated automatically; if val == NULL and valLen > 0, valLen random bytes are
@@ -330,6 +323,10 @@ int32_t HITLS_OCSP_ReqGenBuff(int32_t format, const HITLS_OCSP_Req *req, BSL_Buf
  * @param encode [IN]  DER-encoded data.
  * @param req    [OUT] Decoded OCSPRequest. Caller must free with HITLS_OCSP_ReqFree.
  *
+ * @note Parsing enforces the OCSP limits: at most 1024 SingleRequests, 16 extensions per
+ *       Extensions sequence, 16 certificates in the certs field, and 4096 bytes for
+ *       requestorName (see HITLS_OCSP_ERR_TOO_MANY and HITLS_OCSP_ERR_FIELD_TOO_LONG).
+ *
  * @retval #HITLS_PKI_SUCCESS, success.
  *         #HITLS_OCSP_ERR_INVALID_REQUEST, the OCSPRequest DER is malformed.
  *         Error codes can be found in hitls_pki_errno.h
@@ -395,6 +392,10 @@ int32_t HITLS_OCSP_ReqIsSigned(const HITLS_OCSP_Req *req, bool *isSigned);
  *
  * @note requestorName is generated as a GeneralName directoryName from requestorCert's Subject DN.
  *       This module supports only the directoryName form of requestorName.
+ * @note The generated requestorName is rejected when its DER encoding exceeds 4096 bytes, and the
+ *       embedded certs field is rejected when it would hold more than 16 certificates (requestorCert
+ *       included; not applicable with HITLS_OCSP_SIGN_NOCERTS), mirroring the parse limits.
+ *       See HITLS_OCSP_ERR_FIELD_TOO_LONG and HITLS_OCSP_ERR_TOO_MANY.
  *
  * @retval #HITLS_PKI_SUCCESS, success.
  *         Error codes can be found in hitls_pki_errno.h
@@ -554,6 +555,11 @@ void HITLS_OCSP_BasicRespFree(HITLS_OCSP_BasicResp *bs);
  * @param bs        [IN] BasicOCSPResponse to sign.
  * @param flags     [IN] HITLS_OCSP_SignFlag control flags.
  *
+ * @note The generated responderID byName is rejected when its DER encoding exceeds 4096 bytes, and the
+ *       embedded certs field is rejected when it would hold more than 16 certificates (signerCert
+ *       included; not applicable with HITLS_OCSP_SIGN_NOCERTS), mirroring the parse limits. See
+ *       HITLS_OCSP_ERR_FIELD_TOO_LONG and HITLS_OCSP_ERR_TOO_MANY.
+ *
  * @retval #HITLS_PKI_SUCCESS, success.
  *         Error codes can be found in hitls_pki_errno.h
  */
@@ -683,6 +689,10 @@ int32_t HITLS_OCSP_RespGenBuff(int32_t format, const HITLS_OCSP_Resp *resp, BSL_
  * @param format [IN]  Decoding format: BSL_FORMAT_ASN1.
  * @param encode [IN]  DER-encoded data.
  * @param resp   [OUT] Decoded OCSPResponse. Caller must free with HITLS_OCSP_RespFree.
+ *
+ * @note Parsing enforces the OCSP limits: at most 1024 SingleResponses, 16 extensions per
+ *       Extensions sequence, 16 certificates in the certs field, and 4096 bytes for the
+ *       responderID byName (see HITLS_OCSP_ERR_TOO_MANY and HITLS_OCSP_ERR_FIELD_TOO_LONG).
  *
  * @retval #HITLS_PKI_SUCCESS, success.
  *         #HITLS_OCSP_ERR_INVALID_RESPONSE, the OCSPResponse DER is malformed.
