@@ -54,9 +54,6 @@ static bool IsHttpVersionLine(const char *line)
  * here. */
 int32_t HttpParseStatusLine(char *line, uint32_t *statusCode)
 {
-    if (line == NULL || statusCode == NULL) {
-        return BSL_HTTP_ERR_RESP_PARSE;
-    }
     if (!IsHttpVersionLine(line)) {
         return BSL_HTTP_ERR_RESP_PARSE;
     }
@@ -93,18 +90,15 @@ int32_t HttpParseStatusLine(char *line, uint32_t *statusCode)
      * whitespace) and be consumed entirely - a non-whitespace character right
      * after the code (e.g. "200OK") is rejected by its end-of-string check. */
     uint32_t code = 0;
-    if (HttpParseDecimal(codeStart, &code) != HITLS_HTTP_DECIMAL_PARSE_OK) {
+    if (HttpParseDecimal(codeStart, &code) != BSL_SUCCESS) {
         return BSL_HTTP_ERR_RESP_PARSE;
     }
     *statusCode = code;
-    return HITLS_HTTP_STATUS_PARSE_OK;
+    return BSL_SUCCESS;
 }
 
 int32_t HttpParseHeaderLine(char *line, const char **name, const char **value)
 {
-    if (line == NULL || name == NULL || value == NULL) {
-        return BSL_HTTP_ERR_RESP_PARSE;
-    }
     if (*line == ' ' || *line == '\t') {
         /* RFC 7230 §3.2.4 obs-fold: a continuation line starting with SP/HTAB.
          * Senders must not generate it; receiving it is a parsing ambiguity
@@ -128,10 +122,13 @@ int32_t HttpParseHeaderLine(char *line, const char **name, const char **value)
         v++;
     }
     if (*v == '\0') {
-        /* Only whitespace follows the colon: skipping the leading whitespace
-         * would consume the line terminator here and leave no value, so the
-         * line is dropped without processing it. */
-        return HITLS_HTTP_HEADER_PARSE_IGNORE;
+        /* Empty field value. Keep the name/value pair so framing headers
+         * (Content-Length/Transfer-Encoding/Content-Type) are rejected by the
+         * caller instead of being silently dropped, which would change body
+         * framing (RFC 9112 Section 6.3). */
+        *name = line;
+        *value = v;
+        return HITLS_HTTP_HEADER_PARSE_OK;
     }
     /* Cut the value at the first CR/LF before comparing it. */
     char *vEnd = v;
@@ -156,9 +153,6 @@ int32_t HttpParseHeaderLine(char *line, const char **name, const char **value)
 
 int32_t HttpParseDecimal(const char *value, uint32_t *len)
 {
-    if (value == NULL || len == NULL) {
-        return BSL_HTTP_ERR_RESP_PARSE;
-    }
     /* HTTP numeric field values are 1*DIGIT (RFC 7230 Section 3.2.5): strtoul
      * would accept a sign or leading whitespace, so require a digit up front
      * (a leading '-' would otherwise wrap into a huge value on 32-bit). */
@@ -185,7 +179,7 @@ int32_t HttpParseDecimal(const char *value, uint32_t *len)
         return BSL_HTTP_ERR_RESP_PARSE;
     }
     *len = (uint32_t)num;
-    return HITLS_HTTP_DECIMAL_PARSE_OK;
+    return BSL_SUCCESS;
 }
 
 #endif /* HITLS_BSL_HTTP */

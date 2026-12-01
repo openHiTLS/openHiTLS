@@ -25,6 +25,7 @@
 #include "bsl_err_internal.h"
 #include "bsl_sal.h"
 #include "bsl_uio.h"
+#include "bsl_buffer.h"
 #include "bsl_http.h"
 #include "bsl_http_internal.h"
 
@@ -121,7 +122,8 @@ static bool HttpIsValidToken(const char *s)
         return false;
     }
     for (; *s != '\0'; s++) {
-        if (strchr(tchar, *s) == NULL) {
+        /* strchr takes an int that must be representable as unsigned char. */
+        if (strchr(tchar, (unsigned char)*s) == NULL) {
             return false;
         }
     }
@@ -141,7 +143,8 @@ static bool HttpStrCaseEqN(const char *a, const char *b, size_t n)
 /* Case-insensitive media type match: a full-string match always passes;
  * otherwise parameters after ';' in the received value are ignored, but only
  * when the expected type carries no parameters itself and the value up to
- * ';' is exactly the expected string. */
+ * ';' is exactly the expected string. The prefix is compared by length, so
+ * "type/subtype ; param" does not match while "type/subtype; param" does. */
 static bool HttpMediaTypeMatch(const char *value, const char *expected)
 {
     if (BSL_SAL_StrcaseCmp(value, expected) == 0) {
@@ -183,22 +186,13 @@ static int32_t HttpHdrAppend(HITLS_HTTP_ReqCtx *ctx, const char *s)
     return BSL_SUCCESS;
 }
 
-/* Mirror of the internal BSL_BufMem returned by the memory UIO (same layout:
- * { size_t length; char *data; size_t max; }) so the header content can be read
- * without depending on an internal header. */
-typedef struct {
-    size_t length;
-    char *data;
-    size_t max;
-} HttpBufMem;
-
 const uint8_t *HttpGetRespBody(const HITLS_HTTP_ReqCtx *ctx, uint32_t *len)
 {
     if (ctx == NULL || ctx->respMem == NULL || len == NULL) {
         return NULL;
     }
-    HttpBufMem *bm = NULL;
-    if (BSL_UIO_Ctrl(ctx->respMem, BSL_UIO_MEM_GET_PTR, (int32_t)sizeof(HttpBufMem *), &bm) != BSL_SUCCESS ||
+    BSL_BufMem *bm = NULL;
+    if (BSL_UIO_Ctrl(ctx->respMem, BSL_UIO_MEM_GET_PTR, (int32_t)sizeof(BSL_BufMem *), &bm) != BSL_SUCCESS ||
         bm == NULL) {
         return NULL;
     }
@@ -474,12 +468,18 @@ static int32_t HttpCtrlSetExpectedCt(HITLS_HTTP_ReqCtx *ctx, void *val, uint32_t
         return BSL_HTTP_ERR_PARAM;
     }
     const char *ct = (const char *)val;
-    if (val != NULL && (strlen(ct) > HITLS_HTTP_MAX_CONTENT_TYPE_LEN || HttpHasValueCtlChar(ct))) {
-        BSL_ERR_PUSH_ERROR(BSL_HTTP_ERR_PARAM);
-        return BSL_HTTP_ERR_PARAM;
-    }
     char *dup = NULL;
-    if (val != NULL) {
+    if (ct != NULL) {
+        size_t len = strlen(ct);
+        /* The response parser strips the OWS around a Content-Type value, so an
+         * expectation with leading or trailing OWS (including an empty or
+         * all-OWS value) could never match and would fail every later transfer
+         * with BSL_HTTP_ERR_CONTENT_TYPE. */
+        bool hasEdgeOws = len == 0 || ct[0] == ' ' || ct[0] == '\t' || ct[len - 1] == ' ' || ct[len - 1] == '\t';
+        if (hasEdgeOws || len > HITLS_HTTP_MAX_CONTENT_TYPE_LEN || HttpHasValueCtlChar(ct)) {
+            BSL_ERR_PUSH_ERROR(BSL_HTTP_ERR_PARAM);
+            return BSL_HTTP_ERR_PARAM;
+        }
         dup = HttpStrDup(ct);
         if (dup == NULL) {
             BSL_ERR_PUSH_ERROR(BSL_MALLOC_FAIL);
@@ -494,11 +494,11 @@ static int32_t HttpCtrlSetExpectedCt(HITLS_HTTP_ReqCtx *ctx, void *val, uint32_t
 /* HITLS_HTTP_CTRL_SET_TIMEOUT: set the absolute transfer deadline (UTC seconds). */
 static int32_t HttpCtrlSetTimeout(HITLS_HTTP_ReqCtx *ctx, void *val, uint32_t valLen)
 {
-    if (val == NULL || valLen != sizeof(uint32_t)) {
-        BSL_ERR_PUSH_ERROR(BSL_HTTP_ERR_PARAM);
+    uint32_t *seconds = HttpCtrlU32Param(val, valLen);
+    if (seconds == NULL) {
         return BSL_HTTP_ERR_PARAM;
     }
-    if (*(uint32_t *)val == 0) {
+    if (*seconds == 0) {
         ctx->deadline = 0;
         return BSL_SUCCESS;
     }
@@ -508,7 +508,7 @@ static int32_t HttpCtrlSetTimeout(HITLS_HTTP_ReqCtx *ctx, void *val, uint32_t va
         BSL_ERR_PUSH_ERROR(BSL_HTTP_ERR_PARAM);
         return BSL_HTTP_ERR_PARAM;
     }
-    ctx->deadline = nowUtc + (int64_t) * (uint32_t *)val;
+    ctx->deadline = nowUtc + (int64_t)*seconds;
     return BSL_SUCCESS;
 }
 
@@ -630,8 +630,8 @@ static int32_t HttpWriteRequestHeader(HITLS_HTTP_ReqCtx *ctx)
     }
     /* The request header is read straight out of the memory UIO (GET_PTR gives
      * a non-consuming view, so a partial write can retry from reqHdrSent). */
-    HttpBufMem *bm = NULL;
-    ret = BSL_UIO_Ctrl(ctx->reqHdrMem, BSL_UIO_MEM_GET_PTR, (int32_t)sizeof(HttpBufMem *), &bm);
+    BSL_BufMem *bm = NULL;
+    ret = BSL_UIO_Ctrl(ctx->reqHdrMem, BSL_UIO_MEM_GET_PTR, (int32_t)sizeof(BSL_BufMem *), &bm);
     if (ret != BSL_SUCCESS) {
         return ret;
     }
@@ -682,7 +682,7 @@ static int32_t HttpFlush(HITLS_HTTP_ReqCtx *ctx)
  * is recorded in lineConsumed for HttpDropLine. A line is delimited by '\n';
  * a preceding '\r' is stripped, while a bare '\n' (without a preceding '\r')
  * is accepted as a tolerant parse of a non-CRLF terminator. */
-static int32_t HttpExtractLine(HITLS_HTTP_ReqCtx *ctx)
+static int32_t HttpExtractLine(HITLS_HTTP_ReqCtx *ctx, uint32_t *lineLen)
 {
     uint32_t idx = 0;
     while (idx < ctx->lineBufLen && ctx->lineBuf[idx] != '\n') {
@@ -697,7 +697,27 @@ static int32_t HttpExtractLine(HITLS_HTTP_ReqCtx *ctx)
     }
     ctx->lineBuf[lineEnd] = '\0';
     ctx->lineConsumed = idx + 1;
+    *lineLen = lineEnd;
     return 1;
+}
+
+/* Reject NUL and control characters in a status/header line before any
+ * C-string parsing. RFC 9110 Section 5.5 restricts field values to field-vchar
+ * (VCHAR / obs-text) plus SP/HTAB; NUL and the remaining CTLs are not allowed.
+ * Without this check, strchr()/strlen() truncate at NUL and the line can be
+ * silently dropped or a field value (notably Content-Length/Content-Type) can
+ * be truncated, contradicting RFC 9112 Section 6.3's requirement to treat an
+ * invalid Content-Length as an unrecoverable error. HTAB is valid in field
+ * values and in the reason-phrase, so it is allowed here. */
+static bool HttpLineHasInvalidChar(const HITLS_HTTP_ReqCtx *ctx, uint32_t len)
+{
+    for (uint32_t i = 0; i < len; i++) {
+        unsigned char c = ctx->lineBuf[i];
+        if ((c < 0x20 && c != '\t') || c == 0x7f) {
+            return true;
+        }
+    }
+    return false;
 }
 
 /* Drop the line at the start of lineBuf (counted through its '\n'). */
@@ -747,6 +767,13 @@ static int32_t HttpProcessResponseHeaderLine(HITLS_HTTP_ReqCtx *ctx, const char 
         return BSL_HTTP_ERR_RESP_PARSE;
     }
     if (BSL_SAL_StrcaseCmp(name, "Content-Type") == 0) {
+        if (*value == '\0') {
+            /* RFC 9110 Section 8.3 requires a non-empty media type; an empty
+             * Content-Type cannot satisfy the expected-type check and must not
+             * be treated as a valid header. */
+            BSL_ERR_PUSH_ERROR(BSL_HTTP_ERR_RESP_PARSE);
+            return BSL_HTTP_ERR_RESP_PARSE;
+        }
         if (ctx->expectedCt != NULL && !HttpMediaTypeMatch(value, ctx->expectedCt)) {
             BSL_ERR_PUSH_ERROR(BSL_HTTP_ERR_CONTENT_TYPE);
             return BSL_HTTP_ERR_CONTENT_TYPE;
@@ -769,7 +796,7 @@ static int32_t HttpProcessResponseHeaderLine(HITLS_HTTP_ReqCtx *ctx, const char 
         ctx->respCt = dup;
     } else if (BSL_SAL_StrcaseCmp(name, "Content-Length") == 0) {
         uint32_t len = 0;
-        if (HttpParseDecimal(value, &len) != HITLS_HTTP_DECIMAL_PARSE_OK) {
+        if (HttpParseDecimal(value, &len) != BSL_SUCCESS) {
             BSL_ERR_PUSH_ERROR(BSL_HTTP_ERR_RESP_PARSE);
             return BSL_HTTP_ERR_RESP_PARSE;
         }
@@ -789,7 +816,7 @@ static int32_t HttpProcessHeaderLine(HITLS_HTTP_ReqCtx *ctx)
 {
     char *line = (char *)ctx->lineBuf;
     if (ctx->firstHdrLine) {
-        if (HttpParseStatusLine(line, &ctx->respStatusCode) != HITLS_HTTP_STATUS_PARSE_OK) {
+        if (HttpParseStatusLine(line, &ctx->respStatusCode) != BSL_SUCCESS) {
             BSL_ERR_PUSH_ERROR(BSL_HTTP_ERR_RESP_PARSE);
             return BSL_HTTP_ERR_RESP_PARSE;
         }
@@ -902,7 +929,12 @@ static int32_t HttpReadChunk(HITLS_HTTP_ReqCtx *ctx, uint8_t *buf, uint32_t want
 static int32_t HttpReadResponseHeader(HITLS_HTTP_ReqCtx *ctx)
 {
     for (;;) {
-        if (HttpExtractLine(ctx) == 1) {
+        uint32_t lineLen = 0;
+        if (HttpExtractLine(ctx, &lineLen) == 1) {
+            if (HttpLineHasInvalidChar(ctx, lineLen)) {
+                BSL_ERR_PUSH_ERROR(BSL_HTTP_ERR_RESP_PARSE);
+                return BSL_HTTP_ERR_RESP_PARSE;
+            }
             int32_t r = HttpProcessHeaderLine(ctx);
             if (r != BSL_SUCCESS) {
                 return r;

@@ -29,6 +29,7 @@ target_include_directories(_hitls_bsl_http
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src
+        ${PROJECT_SOURCE_DIR}/bsl/buffer/include
 )
 
 hitls_register_objects(BSL _hitls_bsl_http)

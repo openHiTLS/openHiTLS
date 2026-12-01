@@ -32,8 +32,10 @@ extern "C" {
 #define HITLS_HTTP_MAX_LINE_LEN 4096
 #define HITLS_HTTP_MIN_LINE_LEN 256
 /* Chunk size used when filling the response header line buffer and reading the
- * response body into the memory UIO. */
-#define HITLS_HTTP_READ_CHUNK 256
+ * response body into the memory UIO. It bounds a single uio read, not a line or
+ * the body: the header path additionally caps each read at the space left in the
+ * line buffer, so a small SET_MAX_LINE_LEN still rejects long lines. */
+#define HITLS_HTTP_READ_CHUNK 1024
 /* Defaults for the SET_MAX_RESP_LEN / SET_MAX_RESP_HDR_LINES controls (the
  * public header documents them in the HITLS_HTTP_CtrlCmd enum comments). */
 #define HITLS_HTTP_DEFAULT_MAX_RESP_LEN       (100 * 1024)
@@ -66,7 +68,7 @@ struct HITLS_HTTP_ReqCtx_St {
 
     /* Limits and expectations. */
     uint32_t maxRespLen; /* Max response body size (default 100KB). */
-    uint32_t maxHdrLines; /* Max response header lines (default 256). */
+    uint32_t maxHdrLines; /* Max response header lines / custom request headers (default 256, shared). */
     uint32_t maxLineLen; /* Max response line length (default 4KB, settable [MIN, MAX]). */
     int64_t deadline; /* Absolute transfer deadline as UTC seconds (0 = no deadline). */
     char *expectedCt; /* Expected Content-Type (NULL = skip check). */
@@ -98,17 +100,15 @@ struct HITLS_HTTP_ReqCtx_St {
     int32_t errCode; /* Latched error code returned by later HITLS_HTTP_ReqCtxExchange calls. */
 };
 
-/* HITLS_HTTP_STATUS_PARSE_OK: HttpParseStatusLine succeeded. HITLS_HTTP_STATUS_OK: HTTP 200. */
-#define HITLS_HTTP_STATUS_PARSE_OK 0
-#define HITLS_HTTP_STATUS_OK       200
+/* HITLS_HTTP_STATUS_OK: HTTP 200 status code. */
+#define HITLS_HTTP_STATUS_OK 200
 
 /**
- * @brief Validate and parse the HTTP status line. Must start with "HTTP/1.";
- *        the code is parsed with strtoul and the whole code token must be
- *        decimal.
+ * @brief HTTP status line. Must start with "HTTP/1."; the code must be exactly
+ *        three decimal digits (RFC 7230 Section 3.1.2).
  * @param line       [IN] NUL-terminated status line (modified in place).
  * @param statusCode [OUT] Parsed numeric status code.
- * @retval HITLS_HTTP_STATUS_PARSE_OK on success, error code on failure.
+ * @retval BSL_SUCCESS on success, error code on failure.
  */
 int32_t HttpParseStatusLine(char *line, uint32_t *statusCode);
 
@@ -121,11 +121,9 @@ int32_t HttpParseStatusLine(char *line, uint32_t *statusCode);
  * @param line  [IN] NUL-terminated header line (modified in place).
  * @param name  [OUT] Pointer to the header name (within line).
  * @param value [OUT] Pointer to the header value (within line).
- * @retval HITLS_HTTP_HEADER_PARSE_OK on success, HITLS_HTTP_HEADER_PARSE_IGNORE
- *         when the line has no ':' or only whitespace after the colon (the
- *         caller must skip such lines), HITLS_HTTP_HEADER_PARSE_ERR on a
- *         malformed line (e.g. obs-fold, RFC 7230 §3.2.4), error code on
- *         NULL input.
+ * @retval HITLS_HTTP_HEADER_PARSE_OK on success (an empty value is returned as
+ *         name plus an empty value), IGNORE when there is no ':' or the name is
+ *         empty, ERR on a malformed line.
  */
 #define HITLS_HTTP_HEADER_PARSE_OK     0
 #define HITLS_HTTP_HEADER_PARSE_IGNORE 1
@@ -140,18 +138,19 @@ int32_t HttpParseHeaderLine(char *line, const char **name, const char **value);
  *        to have been stripped by the caller (HttpParseHeaderLine).
  * @param value [IN] NUL-terminated decimal string.
  * @param len   [OUT] Parsed value.
- * @retval 0 on success, error code on empty/garbled/out-of-range input.
+ * @retval BSL_SUCCESS on success, error code on empty/garbled/out-of-range input.
  */
-#define HITLS_HTTP_DECIMAL_PARSE_OK 0
 int32_t HttpParseDecimal(const char *value, uint32_t *len);
 
 /**
- * @brief Return the accumulated response body bytes (deep view into the response
- *        body memory UIO) and their length. NULL/0 until the body has been read.
+ * @brief Return the accumulated response body bytes and their length. The
+ *        pointer is a shallow reference into the response body memory UIO, so
+ *        it is invalidated if the buffer grows; only use it once the transfer
+ *        is done.
  * @param ctx [IN] Context.
- * @param len [OUT] Length of the returned bytes.
- * @retval Pointer into the ctx response body memory UIO (valid until the ctx is
- *         freed), or NULL on error / empty body.
+ * @param len [OUT] Length of the returned bytes; untouched on failure.
+ * @retval Pointer into the response body memory UIO, or NULL on error / empty
+ *         body.
  */
 const uint8_t *HttpGetRespBody(const HITLS_HTTP_ReqCtx *ctx, uint32_t *len);
 

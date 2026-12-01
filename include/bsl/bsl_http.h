@@ -18,6 +18,8 @@
  * @ingroup bsl
  * @brief Generic HTTP/1.x client (request construction, send/receive state machine,
  *        response parsing and security limits). Used by the OCSP-HTTP adapter layer.
+ * @note A context is not thread-safe and must be driven by one thread at a time;
+ *       the caller-owned uio must stay valid until HITLS_HTTP_ReqCtxFree.
  */
 
 #ifndef BSL_HTTP_H
@@ -25,6 +27,7 @@
 
 #include <stdint.h>
 #include "bsl_uio.h"
+#include "bsl_errno.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -47,6 +50,9 @@ typedef enum {
 /**
  * @ingroup bsl_http
  * @brief Ctrl commands for HITLS_HTTP_ReqCtx.
+ * @note valLen must match the command: SET_MAX_RESP_LEN, SET_MAX_RESP_HDR_LINES,
+ *       SET_MAX_LINE_LEN, SET_TIMEOUT and every GET_* require valLen == sizeof(uint32_t);
+ *       SET_EXP_CONTENT_TYPE requires valLen == 0.
  */
 typedef enum {
     HITLS_HTTP_CTRL_SET_MAX_RESP_LEN = 0x0100, /**< val = uint32_t*, set max response body size.
@@ -59,8 +65,12 @@ typedef enum {
                                                     Default 4096; range [256, 4096]. */
     HITLS_HTTP_CTRL_GET_MAX_LINE_LEN, /**< val = uint32_t*, get max response line length. */
     HITLS_HTTP_CTRL_SET_EXP_CONTENT_TYPE, /**< val = const char* (valLen = 0), expected Content-Type
-                                                              (NULL = skip check; max 128 chars). */
-    HITLS_HTTP_CTRL_SET_TIMEOUT, /**< val = uint32_t*, transfer deadline in seconds; 0 disables it. */
+                                                              (NULL = skip the check entirely; max 128 bytes, no
+                                                              leading/trailing OWS). Case-insensitive; parameters
+                                                              are ignored unless the expected value has them; OWS
+                                                              before ';' is not ignored. */
+    HITLS_HTTP_CTRL_SET_TIMEOUT, /**< val = uint32_t*, transfer time budget in seconds, counted from
+                                      this ctrl call until the transfer completes; 0 disables it. */
     HITLS_HTTP_CTRL_GET_RESP_STATUS, /**< val = uint32_t*, get the HTTP response status code
                                         (valid after the status line was parsed). */
 } HITLS_HTTP_CtrlCmd;
@@ -74,10 +84,11 @@ typedef enum {
  * @param method [IN] HTTP method; only HITLS_HTTP_METHOD_POST is currently
  *                    accepted (other methods are reserved for future extension
  *                    and are rejected).
- * @param path   [IN] Request path (e.g. "/responder/ocsp", must be non-empty;
- *                    an empty path would produce a malformed request line).
- * @retval HITLS_HTTP_ReqCtx * on success, NULL on failure (uio/path is NULL, path is empty,
- *         an unsupported method, or OOM).
+ * @param path   [IN] Request path (e.g. "/responder/ocsp"); non-empty, at most
+ *                    1024 bytes, and free of SP and CTL (incl. DEL). Other bytes
+ *                    are sent as-is, so the caller must percent-encode.
+ * @retval HITLS_HTTP_ReqCtx * on success, NULL on failure (uio/path is NULL, path is empty or
+ *         invalid, an unsupported method, or OOM).
  * @note No Host header is sent by default (HTTP/1.0, RFC 1945); set one with
  *       HITLS_HTTP_ReqCtxAddHeader(ctx, "Host", ...) before the transfer when needed.
  */
@@ -97,10 +108,12 @@ void HITLS_HTTP_ReqCtxFree(HITLS_HTTP_ReqCtx *ctx);
  *        Can be called only once, before the transfer starts; a repeated call
  *        (the request body cannot be replaced) is rejected.
  * @param ctx         [IN] Context.
- * @param contentType [IN] Content-Type (e.g. "application/ocsp-request").
+ * @param contentType [IN] Content-Type (e.g. "application/ocsp-request"); non-NULL,
+ *                    not empty or all-OWS, at most 128 bytes and free of CTL
+ *                    (HTAB excepted) and DEL characters.
  * @param req         [IN] Request body data (DER encoded); may be NULL for an empty body.
  * @param reqLen      [IN] Request body length (must be 0 when req is NULL).
- * @retval BSL_SUCCESS / error code.
+ * @retval BSL_SUCCESS / error code (BSL_HTTP_ERR_PARAM for an invalid contentType).
  */
 int32_t HITLS_HTTP_ReqCtxSetReq(HITLS_HTTP_ReqCtx *ctx, const char *contentType, const uint8_t *req, uint32_t reqLen);
 
@@ -116,9 +129,12 @@ int32_t HITLS_HTTP_ReqCtxSetReq(HITLS_HTTP_ReqCtx *ctx, const char *contentType,
  *        The count shares the max_hdr_lines limit (default 256), which also caps
  *        the response header lines.
  * @param ctx   [IN] Context.
- * @param name  [IN] Header name, must be a valid RFC 7230 token (e.g. "Accept").
- * @param value [IN] Header value (e.g. "application/ocsp-response").
- * @retval BSL_SUCCESS / error code (invalid parameter / header count overflow).
+ * @param name  [IN] Header name, must be a valid RFC 7230 token (e.g. "Accept"),
+ *                  at most 128 bytes.
+ * @param value [IN] Header value (e.g. "application/ocsp-response"), at most 4096
+ *                  bytes and free of CTL (HTAB excepted) and DEL characters.
+ * @retval BSL_SUCCESS / error code (invalid parameter / over-long name or value /
+ *         reserved header / header count overflow).
  */
 int32_t HITLS_HTTP_ReqCtxAddHeader(HITLS_HTTP_ReqCtx *ctx, const char *name, const char *value);
 
@@ -148,8 +164,15 @@ int32_t HITLS_HTTP_ReqCtxAddHeader(HITLS_HTTP_ReqCtx *ctx, const char *name, con
  *         BSL_HTTP_ERR_PARAM is also returned when *respBody is non-NULL or *respLen is non-zero on input.
  * @retval BSL_HTTP_ERR_REQ_NOT_SET = the request body has not been set with
  *         HITLS_HTTP_ReqCtxSetReq yet (a POST always carries a body).
+ * @note Response status/header lines containing NUL or another CTL (HTAB is
+ *       allowed in field values) are rejected with BSL_HTTP_ERR_RESP_PARSE, as
+ *       are empty or otherwise invalid Content-Length/Content-Type values.
+ *       This follows RFC 9110 Section 5.5 and RFC 9112 Section 6.3.
  * @note When ret == BSL_SUCCESS, *respBody points to the ctx internal buffer (shallow reference).
  *       When ret != BSL_SUCCESS, *respBody = NULL, *respLen = 0.
+ * @note Only identity framing is supported: a response carrying Transfer-Encoding
+ *       (e.g. chunked) is rejected with BSL_HTTP_ERR_RESP_PARSE; the body must be
+ *       framed by Content-Length or by connection close.
  */
 int32_t HITLS_HTTP_ReqCtxExchange(HITLS_HTTP_ReqCtx *ctx, const uint8_t **respBody, uint32_t *respLen);
 
@@ -161,8 +184,12 @@ int32_t HITLS_HTTP_ReqCtxExchange(HITLS_HTTP_ReqCtx *ctx, const uint8_t **respBo
  *        HITLS_HTTP_ReqCtxExchange call; the GET_* commands may be called at any time.
  * @param ctx    [IN] Context.
  * @param cmd    [IN] Ctrl command (see HITLS_HTTP_CtrlCmd).
- * @param val    [IN/OUT] Data pointer (type depends on cmd).
- * @param valLen [IN] Data length.
+ * @param val    [IN/OUT] Data pointer (type depends on cmd; only the GET_* commands
+ *               write through it, to a uint32_t). For SET_EXP_CONTENT_TYPE it is a
+ *               string and valLen must be 0; NULL clears the expectation and
+ *               disables the response Content-Type check. In C++ a string literal
+ *               has to be cast explicitly.
+ * @param valLen [IN] Data length (see the per-command rules in HITLS_HTTP_CtrlCmd).
  * @retval BSL_SUCCESS / error code.
  */
 int32_t HITLS_HTTP_ReqCtxCtrl(HITLS_HTTP_ReqCtx *ctx, int32_t cmd, void *val, uint32_t valLen);
