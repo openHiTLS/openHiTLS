@@ -285,3 +285,111 @@ EXIT:
 #endif
 }
 /* END_CASE */
+
+/* @
+* @test  SDV_CRYPTO_MLDSA_SET_PRVKEY_RANGE_TC001
+* @spec  NIST.FIPS.204 Section 7.2
+* @title  Private keys with out-of-range s1 or s2 fields are rejected
+* @precon  nan
+* @brief
+* 1. Generate a private key from a fixed seed and export the key blob.
+* 2. Overwrite one packed s1 or s2 field with a value above 2*eta. The field
+*    is the first field of s1 or s2, a cross-byte field of s1, or the last
+*    field of s2.
+* 3. Set the modified blob with CRYPT_ML_DSA_SetPrvKey or CRYPT_ML_DSA_SetPrvKeyEx.
+* @expect
+* 1. A field value up to 2*eta is accepted.
+* 2. A field value above 2*eta returns CRYPT_MLDSA_INVALID_PRVKEY.
+* 3. The error is pushed on the error stack exactly once.
+* @prior  nan
+* @auto  FALSE
+@ */
+/* BEGIN_CASE */
+void SDV_CRYPTO_MLDSA_SET_PRVKEY_RANGE_TC001(int type, int region, int field, int path, int ret)
+{
+#if !defined(HITLS_CRYPTO_MLDSA)
+    (void)type;
+    (void)region;
+    (void)field;
+    (void)path;
+    (void)ret;
+    SKIP_TEST();
+#else
+    TestMemInit();
+    CRYPT_ML_DSA_Ctx *gen = CRYPT_ML_DSA_NewCtx();
+    CRYPT_ML_DSA_Ctx *ctx = CRYPT_ML_DSA_NewCtx();
+    uint8_t seed[MLDSA_SEED_BYTES_LEN] = {0};
+    uint8_t *prv = NULL;
+    uint32_t bitLen = 0;
+    uint32_t off = 0;
+    int32_t keyType = (int32_t)type;
+    CRYPT_MlDsaPrv prvKey = {0};
+
+    ASSERT_TRUE(gen != NULL && ctx != NULL);
+    ASSERT_EQ(CRYPT_ML_DSA_Ctrl(gen, CRYPT_CTRL_SET_PARA_BY_ID, &keyType, sizeof(keyType)), CRYPT_SUCCESS);
+    ASSERT_EQ(CRYPT_ML_DSA_Ctrl(ctx, CRYPT_CTRL_SET_PARA_BY_ID, &keyType, sizeof(keyType)), CRYPT_SUCCESS);
+
+    for (uint32_t i = 0; i < sizeof(seed); i++) {
+        seed[i] = (uint8_t)(i + 1);
+    }
+    BSL_Param seedParam[] = {
+        {CRYPT_PARAM_ML_DSA_PRVKEY_SEED, BSL_PARAM_TYPE_OCTETS, seed, sizeof(seed), 0},
+        BSL_PARAM_END
+    };
+    ASSERT_EQ(CRYPT_ML_DSA_SetPrvKeyEx(gen, seedParam), CRYPT_SUCCESS);
+
+    prv = BSL_SAL_Malloc(gen->info->privateKeyLen);
+    ASSERT_TRUE(prv != NULL);
+    prvKey.data = prv;
+    prvKey.len = gen->info->privateKeyLen;
+    ASSERT_EQ(CRYPT_ML_DSA_GetPrvKey(gen, &prvKey), CRYPT_SUCCESS);
+
+    // region 0 targets the first s1 field, region 1 the first s2 field,
+    // region 2 keeps the blob unchanged, region 3 the s1 field that crosses
+    // the first byte boundary (field 2, eta = 2 only), and region 4 the last
+    // field of the last s2 polynomial.
+    bitLen = (gen->info->eta == 2) ? 3 : 4;
+    off = MLDSA_PUBLIC_SEED_LEN + MLDSA_SIGNING_SEED_LEN + MLDSA_PRIVATE_SEED_LEN;
+    if (region == 1) {
+        off += (uint32_t)gen->info->l * MLDSA_N_BYTE * bitLen;
+    }
+    if (region == 3) {
+        ASSERT_TRUE(bitLen == 3);
+        prv[off] = (uint8_t)((prv[off] & 0x3F) | (((uint8_t)field & 0x3u) << 6));
+        prv[off + 1] = (uint8_t)((prv[off + 1] & 0xFE) | ((uint8_t)field >> 2));
+    } else if (region == 4) {
+        off += ((uint32_t)gen->info->l + gen->info->k - 1) * MLDSA_N_BYTE * bitLen + MLDSA_N_BYTE * bitLen - 1;
+        if (bitLen == 3) {
+            prv[off] = (uint8_t)((prv[off] & 0x1F) | ((uint8_t)field << 5));
+        } else {
+            prv[off] = (uint8_t)((prv[off] & 0x0F) | ((uint8_t)field << 4));
+        }
+    } else if (region != 2) {
+        prv[off] = (uint8_t)((prv[off] & (uint8_t)(0xFFu << bitLen)) | (uint8_t)field);
+    }
+
+    if (path == 0) {
+        ASSERT_EQ(CRYPT_ML_DSA_SetPrvKey(ctx, &prvKey), ret);
+    } else {
+        BSL_Param prvParam[] = {
+            {CRYPT_PARAM_ML_DSA_PRVKEY, BSL_PARAM_TYPE_OCTETS, prv, prvKey.len, 0},
+            BSL_PARAM_END
+        };
+        ASSERT_EQ(CRYPT_ML_DSA_SetPrvKeyEx(ctx, prvParam), ret);
+    }
+    if (ret != CRYPT_SUCCESS) {
+#ifdef HITLS_BSL_ERR
+        // The error must be pushed exactly once: the first pop returns it and the second finds an empty stack.
+        ASSERT_EQ(BSL_ERR_GetLastError(), ret);
+        ASSERT_EQ(BSL_ERR_GetLastError(), BSL_SUCCESS);
+#endif
+        TestErrClear();
+    }
+
+EXIT:
+    CRYPT_ML_DSA_FreeCtx(gen);
+    CRYPT_ML_DSA_FreeCtx(ctx);
+    BSL_SAL_Free(prv);
+#endif
+}
+/* END_CASE */

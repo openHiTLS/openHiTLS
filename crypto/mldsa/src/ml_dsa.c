@@ -439,6 +439,34 @@ static int32_t MLDSA_VerifyArgCheck(CRYPT_ML_DSA_Ctx *ctx, const uint8_t *data, 
     return CRYPT_SUCCESS;
 }
 
+/* FIPS 204 (NIST.FIPS.204) Section 7.2: skDecode may return s1 or s2
+ * values outside [-eta, eta] for malformed input, so reject such keys. */
+static bool MLDSACheckPrvKeyRange(const CRYPT_ML_DSA_Ctx *ctx, const uint8_t *prv)
+{
+    uint32_t bitLen = (ctx->info->eta == 2) ? 3 : 4; /* bitlen of one eta field */
+    uint32_t len = (uint32_t)(ctx->info->l + ctx->info->k) * MLDSA_N_BYTE * bitLen;
+    /* s1 is packed after rho, K and tr */
+    const uint8_t *s = prv + (MLDSA_PUBLIC_SEED_LEN + MLDSA_SIGNING_SEED_LEN + MLDSA_PRIVATE_SEED_LEN);
+    uint32_t bad = 0;
+
+    for (uint32_t i = 0; i < len; i += bitLen) {
+        /* A field is above 2 * eta only when its highest bit and a lower bit are both set. */
+        uint32_t v = (uint32_t)s[i] | ((uint32_t)s[i + 1] << 8) | ((uint32_t)s[i + 2] << 16);
+        uint32_t msbs;
+        uint32_t mask;
+        if (bitLen == 3) {
+            msbs = v & 0x924924u; /* highest bit of each 3-bit field */
+            mask = (msbs >> 1) | (msbs >> 2);
+        } else {
+            v |= (uint32_t)s[i + 3] << 24;
+            msbs = v & 0x88888888u; /* highest bit of each 4-bit field */
+            mask = (msbs >> 1) | (msbs >> 2) | (msbs >> 3);
+        }
+        bad |= mask & v;
+    }
+    return bad == 0;
+}
+
 int32_t CRYPT_ML_DSA_SetPrvKey(CRYPT_ML_DSA_Ctx *ctx, CRYPT_MlDsaPrv *prv)
 {
     if (ctx == NULL || prv == NULL || prv->data == NULL) {
@@ -456,6 +484,10 @@ int32_t CRYPT_ML_DSA_SetPrvKey(CRYPT_ML_DSA_Ctx *ctx, CRYPT_MlDsaPrv *prv)
     if (prv->len != ctx->info->privateKeyLen) {
         BSL_ERR_PUSH_ERROR(CRYPT_MLDSA_KEYLEN_ERROR);
         return CRYPT_MLDSA_KEYLEN_ERROR;
+    }
+    if (MLDSACheckPrvKeyRange(ctx, prv->data) != true) {
+        BSL_ERR_PUSH_ERROR(CRYPT_MLDSA_INVALID_PRVKEY);
+        return CRYPT_MLDSA_INVALID_PRVKEY;
     }
     ctx->prvKey = BSL_SAL_Malloc(ctx->info->privateKeyLen);
     if (ctx->prvKey == NULL) {
@@ -524,7 +556,7 @@ int32_t CRYPT_ML_DSA_SetPrvKeyEx(CRYPT_ML_DSA_Ctx *ctx, const BSL_Param *para)
     // private key only
     ret = CRYPT_ML_DSA_SetPrvKey(ctx, &prvKey);
     if (ret != CRYPT_SUCCESS) {
-        BSL_ERR_PUSH_ERROR(ret);
+        // CRYPT_ML_DSA_SetPrvKey has already pushed this error.
         return ret;
     }
     ret = MLDSA_KeyConsistenceCheck(ctx);
