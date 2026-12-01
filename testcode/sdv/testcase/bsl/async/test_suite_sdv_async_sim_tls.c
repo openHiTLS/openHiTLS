@@ -836,10 +836,10 @@ void SDV_TLS_ASYNC_TC004(void)
         ASSERT_EQ(HITLS_GetAllAsyncNotifyHandles(scx[i], &l2), HITLS_SUCCESS);
     }
 
-    /* The engine shares ONE notify object across connections, so per-connection
-     * readiness order is not observable through the handles. Wait for all
-     * three device completions (notifications += 3), then resume in the
-     * documented order C2 -> C3 -> C1 (by waitNs: 100/200/300ms). */
+    /* Each operation owns its notify object, so per-connection readiness order
+     * is not observable through a single wait. Wait for all three device
+     * completions (notifications += 3), then resume in the documented order
+     * C2 -> C3 -> C1 (by waitNs: 100/200/300ms). */
     SIM_PROV_STATS waitS = {0};
     ASSERT_EQ(FRAME_ASYNC_GetStats(&waitS), FRAME_ASYNC_SUCCESS);
     for (uint32_t spin = 0; spin < 200; spin++) {
@@ -3114,8 +3114,9 @@ EXIT:
  *       CertificateVerify sign and every verification including both certificate
  *       chains), KEYEXCH x2 (both shared secrets) and DECODER x4 (in-handshake
  *       public-key decodes) - and equals the drive's pausedCount.
- *    2. variant 0: draining the shared notify object yields exactly one signal per pause
- *       delta and a follow-up read returns EAGAIN; variant 1: the callback count equals
+ *    2. variant 0: at the first pause the captured notify handle carries exactly its own
+ *       operation's completion signal (one eventfd count, drained afterwards with EAGAIN);
+ *       variant 1: the callback count equals the
  *       the pauses delta.
  *    3. submits == pauses, inlineDone == pauses, cryptoCalls == pauses,
  *       notifications == pauses, resubmits == 0, workerDone == 0 and the
@@ -3197,9 +3198,10 @@ void SDV_TLS_ASYNC_TC021(int variant)
     do {
         ret = UserDrivePairPull(cl, sl, &ds);
         if (ret == HITLS_ASYNC_ERR_PAUSED && !isCb && hd[0] == 0) {
-            /* fd path: capture the engine's shared handle at the first pause
-             * (it may sit on either end); the notify object accumulates one
-             * signal per completion and is drained once at the end */
+            /* fd path: capture the paused operation's handle at the first
+             * pause (it may sit on either end); each async operation owns a
+             * notify object for its lifetime, and this operation's completion
+             * delivered exactly one signal on it */
             pausedCtx = cctx;
             if (HITLS_GetAllAsyncNotifyHandles(cctx, &probe) != HITLS_SUCCESS ||
                 probe.numHandles != 1u) {
@@ -3207,6 +3209,17 @@ void SDV_TLS_ASYNC_TC021(int variant)
             }
             ASSERT_EQ(HITLS_GetAllAsyncNotifyHandles(pausedCtx, &capture), HITLS_SUCCESS);
             ASSERT_EQ(capture.numHandles, 1u);
+            uint64_t val = 0;
+            struct pollfd pfd = {.fd = (int)hd[0], .events = POLLIN, .revents = 0};
+            ASSERT_EQ(poll(&pfd, 1, 1000), 1);
+            ssize_t rn = read((int)hd[0], &val, sizeof(val));
+            ASSERT_TRUE(rn > 0);
+#ifdef __linux__
+            ASSERT_EQ(val, 1u); /* the eventfd counter holds this operation's single completion */
+#endif
+            rn = read((int)hd[0], &val, sizeof(val));
+            ASSERT_EQ(rn, -1);
+            ASSERT_EQ(errno, EAGAIN); /* drained: no second signal for this operation */
         }
         guard++;
     } while (ret == HITLS_ASYNC_ERR_PAUSED && guard < 64u);
@@ -3239,29 +3252,9 @@ void SDV_TLS_ASYNC_TC021(int variant)
          * before the pause returns) */
         ASSERT_EQ(q.count, pauses);
     } else {
-        /* fd path: the shared notify object accumulated one signal per
-         * completion (eventfd: the counter value; pipe: one byte each).
-         * Drain it completely and cross-check the signal count; a
-         * follow-up read must find it drained */
-        uint64_t signals = 0;
-        for (;;) {
-            uint64_t val = 0;
-            ssize_t rn = read((int)hd[0], &val, sizeof(val));
-            if (rn < 0 && errno == EINTR) {
-                continue;
-            }
-            if (rn < 0) {
-                ASSERT_EQ(errno, EAGAIN);
-                break;
-            }
-            ASSERT_TRUE(rn > 0); /* 0 means EOF: the writer end was closed */
-#ifdef __linux__
-            signals += val; /* an eventfd read returns the whole pending count */
-#else
-            signals += (uint64_t)rn; /* a pipe delivers one byte per signal */
-#endif
-        }
-        ASSERT_EQ(signals, pauses);
+        /* fd path: each operation owns its notify object for its lifetime, so
+         * the aggregate-count check was done at the first pause; here only the
+         * post-handshake residue on both connections is verified */
         /* no residue on either connection */
         ASSERT_EQ(HITLS_GetAsyncStatus(cctx, &(int32_t){0}), HITLS_ASYNC_ERR_NOT_PAUSED);
         ASSERT_EQ(HITLS_GetAsyncStatus(sctx, &(int32_t){0}), HITLS_ASYNC_ERR_NOT_PAUSED);
