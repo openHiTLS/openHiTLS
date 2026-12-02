@@ -16,6 +16,7 @@
 /* BEGIN_HEADER */
 
 #include "bsl_sal.h"
+#include "bsl_err.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -2463,5 +2464,42 @@ EXIT:
     (void)expected;
     SKIP_TEST();
 #endif
+}
+/* END_CASE */
+
+
+/**
+ * @test SDV_PKI_OCSP_GET_TLS_FEATURE_TC001
+ * @brief Decode ordered TLS Feature integers and reject malformed encodings.
+ */
+/* BEGIN_CASE */
+void SDV_PKI_OCSP_GET_TLS_FEATURE_TC001(Hex *der, int expectedRet, int count, int first, int second)
+{
+    HITLS_X509_Cert *cert = NULL;
+    HITLS_X509_ExtTlsFeature out = {0};
+    BslListNode *node = NULL;
+    int32_t *value = NULL;
+    int expected[] = {first, second};
+    uint32_t i = 0;
+
+    TestMemInit();
+
+    ASSERT_EQ(HITLS_X509_CertParseBuff(BSL_FORMAT_ASN1, (BSL_Buffer *)der, &cert), 0);
+    ASSERT_EQ(HITLS_X509_CertCtrl(cert, HITLS_X509_EXT_GET_TLSFEATURE, &out, sizeof(out)), expectedRet);
+    if (expectedRet == 0) {
+        ASSERT_EQ(BSL_LIST_COUNT(out.features), count);
+        for (node = BSL_LIST_FirstNode(out.features); node != NULL; node = BSL_LIST_GetNextNode(out.features, node)) {
+            ASSERT_TRUE(i < sizeof(expected) / sizeof(expected[0]));
+            value = BSL_LIST_GetData(node);
+            ASSERT_EQ(*value, expected[i++]);
+        }
+    } else {
+        ASSERT_TRUE(out.features == NULL);
+    }
+
+EXIT:
+    HITLS_X509_ClearTlsFeature(&out);
+    HITLS_X509_CertFree(cert);
+    BSL_ERR_ClearError();
 }
 /* END_CASE */

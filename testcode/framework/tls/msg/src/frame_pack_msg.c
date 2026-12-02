@@ -215,7 +215,7 @@ static int32_t PackInteger48(const FRAME_Integer *field, uint8_t *buf, uint32_t 
 static int32_t PackArray8(const FRAME_Array8 *field, uint8_t *buf, uint32_t bufLen, uint32_t *offset)
 {
     // No assembly required
-    if (field->state == MISSING_FIELD) {
+    if (field->state == MISSING_FIELD || field->size == 0) {
         return HITLS_SUCCESS;
     }
 
@@ -757,6 +757,7 @@ static int32_t PackClientHelloMsg(const FRAME_ClientHelloMsg *clientHello, uint8
 {
     uint32_t offset = 0;
     uint32_t bufOffset;
+    int32_t ret = HITLS_SUCCESS;
 
     PackInteger16(&clientHello->version, &buf[offset], bufLen, &offset);
     PackArray8(&clientHello->randomValue, &buf[offset], bufLen - offset, &offset);
@@ -775,28 +776,38 @@ static int32_t PackClientHelloMsg(const FRAME_ClientHelloMsg *clientHello, uint8
         if (clientHello->extensionLen.state == SET_LEN_TO_ONE_BYTE) {
             goto EXIT;
         }
-        PackHsExtArrayForList(&clientHello->serverName, &buf[offset], bufLen - offset, &offset);
-        PackHsExtUint16(&clientHello->recordSizeLimit, &buf[offset], bufLen - offset, &offset);
-        PackHsExtArray16(&clientHello->signatureAlgorithms, &buf[offset], bufLen - offset, &offset);
-        PackHsExtArray16(&clientHello->supportedGroups, &buf[offset], bufLen - offset, &offset);
-        PackHsExtArray8(&clientHello->pointFormats, &buf[offset], bufLen - offset, &offset);
-        PackHsExtSupportedVersion(&clientHello->supportedVersion, &buf[offset], bufLen - offset, &offset);
-        PackHsExtArrayForList(&clientHello->tls13Cookie, &buf[offset], bufLen - offset, &offset);
-        PackHsExtArray8(&clientHello->extendedMasterSecret, &buf[offset], bufLen - offset, &offset);
-        PackHsExtArrayForList(&clientHello->alpn, &buf[offset], bufLen - offset, &offset);
-        PackHsExtArray8(&clientHello->pskModes, &buf[offset], bufLen - offset, &offset);
-        PackHsExtKeyShare(&clientHello->keyshares, &buf[offset], bufLen - offset, &offset);
-        /* 1. Preserve extension 33 fields so tests can emit empty, nonempty, or absent offers. */
-        PackHsExtArray8(&clientHello->certWithExternalPsk, &buf[offset], bufLen - offset, &offset);
-        PackHsExtArray8(&clientHello->secRenego, &buf[offset], bufLen - offset, &offset);
-        PackHsExtOpaqueArray8(&clientHello->sessionTicket, &buf[offset], bufLen - offset, &offset);
-        PackHsExtArray8(&clientHello->encryptThenMac, &buf[offset], bufLen - offset, &offset);
-        PackHsExtArray8(&clientHello->connectionId, &buf[offset], bufLen - offset, &offset);
-        PackHsExtOpaqueArray8(&clientHello->quicTransportParams, &buf[offset], bufLen - offset, &offset);
-        /* 2. Include early_data mutations so tests can exercise its forbidden combination with extension 33. */
-        PackHsExtArray8(&clientHello->earlyData, &buf[offset], bufLen - offset, &offset);
-        PackHsExtOfferedPsks(&clientHello->psks, &buf[offset], bufLen - offset, &offset);
-        PackHsExtCaList(&clientHello->caList, &buf[offset], bufLen - offset, &offset);
+        if (clientHello->extensions.state == ASSIGNED_FIELD) {
+            if (clientHello->extensions.size != 0) {
+                ret = PackArray8(&clientHello->extensions, &buf[offset], bufLen - offset, &offset);
+                if (ret != HITLS_SUCCESS) {
+                    return ret;
+                }
+            }
+        } else {
+            PackHsExtArrayForList(&clientHello->serverName, &buf[offset], bufLen - offset, &offset);
+            PackHsExtOpaqueArray8(&clientHello->statusRequest, &buf[offset], bufLen - offset, &offset);
+            PackHsExtUint16(&clientHello->recordSizeLimit, &buf[offset], bufLen - offset, &offset);
+            PackHsExtArray16(&clientHello->signatureAlgorithms, &buf[offset], bufLen - offset, &offset);
+            PackHsExtArray16(&clientHello->supportedGroups, &buf[offset], bufLen - offset, &offset);
+            PackHsExtArray8(&clientHello->pointFormats, &buf[offset], bufLen - offset, &offset);
+            PackHsExtSupportedVersion(&clientHello->supportedVersion, &buf[offset], bufLen - offset, &offset);
+            PackHsExtArrayForList(&clientHello->tls13Cookie, &buf[offset], bufLen - offset, &offset);
+            PackHsExtArray8(&clientHello->extendedMasterSecret, &buf[offset], bufLen - offset, &offset);
+            PackHsExtArrayForList(&clientHello->alpn, &buf[offset], bufLen - offset, &offset);
+            PackHsExtArray8(&clientHello->pskModes, &buf[offset], bufLen - offset, &offset);
+            PackHsExtKeyShare(&clientHello->keyshares, &buf[offset], bufLen - offset, &offset);
+            /* 1. Preserve extension 33 fields so tests can emit empty, nonempty, or absent offers. */
+            PackHsExtArray8(&clientHello->certWithExternalPsk, &buf[offset], bufLen - offset, &offset);
+            PackHsExtArray8(&clientHello->secRenego, &buf[offset], bufLen - offset, &offset);
+            PackHsExtOpaqueArray8(&clientHello->sessionTicket, &buf[offset], bufLen - offset, &offset);
+            PackHsExtArray8(&clientHello->encryptThenMac, &buf[offset], bufLen - offset, &offset);
+            PackHsExtArray8(&clientHello->connectionId, &buf[offset], bufLen - offset, &offset);
+            PackHsExtOpaqueArray8(&clientHello->quicTransportParams, &buf[offset], bufLen - offset, &offset);
+            /* 2. Include early_data mutations so tests can exercise its forbidden combination with extension 33. */
+            PackHsExtArray8(&clientHello->earlyData, &buf[offset], bufLen - offset, &offset);
+            PackHsExtOfferedPsks(&clientHello->psks, &buf[offset], bufLen - offset, &offset);
+            PackHsExtCaList(&clientHello->caList, &buf[offset], bufLen - offset, &offset);
+        }
         if (clientHello->extensionLen.state == INITIAL_FIELD) {
             uint32_t extensionLen = offset - sizeof(uint16_t) - bufOffset;
             BSL_Uint16ToByte(extensionLen, &buf[bufOffset]);
@@ -855,6 +866,7 @@ static int32_t PackServerHelloMsg(const FRAME_ServerHelloMsg *serverHello, uint8
 {
     uint32_t offset = 0;
     uint32_t bufOffset;
+    int32_t ret = HITLS_SUCCESS;
 
     PackInteger16(&serverHello->version, &buf[offset], bufLen, &offset);
     PackArray8(&serverHello->randomValue, &buf[offset], bufLen - offset, &offset);
@@ -865,27 +877,90 @@ static int32_t PackServerHelloMsg(const FRAME_ServerHelloMsg *serverHello, uint8
 
     bufOffset = offset;
     PackInteger16(&serverHello->extensionLen, &buf[offset], bufLen - offset, &offset);
-    PackHsExtArrayForList(&serverHello->serverName, &buf[offset], bufLen - offset, &offset);
-    PackHsExtUint16(&serverHello->recordSizeLimit, &buf[offset], bufLen - offset, &offset);
-    PackHsExtArrayForList(&serverHello->tls13Cookie, &buf[offset], bufLen - offset, &offset);
-    PackHsExtOpaqueArray8(&serverHello->sessionTicket, &buf[offset], bufLen - offset, &offset);
-    PackHsExtUint16(&serverHello->supportedVersion, &buf[offset], bufLen - offset, &offset);
-    PackHsExtArray8(&serverHello->extendedMasterSecret, &buf[offset], bufLen - offset, &offset);
-    PackHsExtArrayForList(&serverHello->alpn, &buf[offset], bufLen - offset, &offset);
-    PackHsExtServerKeyShare(&serverHello->keyShare, &buf[offset], bufLen - offset, &offset);
-    /* 1. Preserve extension 33 fields when repacking ServerHello or HRR test messages. */
-    PackHsExtArray8(&serverHello->certWithExternalPsk, &buf[offset], bufLen - offset, &offset);
-    // hello retry request key share
-    PackHsExtArray8(&serverHello->secRenego, &buf[offset], bufLen - offset, &offset);
-    PackHsExtArray8(&serverHello->pointFormats, &buf[offset], bufLen - offset, &offset);
-    PackHsExtUint16(&serverHello->pskSelectedIdentity, &buf[offset], bufLen - offset, &offset);
-    // encrypt then mac
-    PackHsExtArray8(&serverHello->encryptThenMac, &buf[offset], bufLen - offset, &offset);
-    PackHsExtArray8(&serverHello->connectionId, &buf[offset], bufLen - offset, &offset);
-
-	if (serverHello->extensionLen.state == INITIAL_FIELD) {
+    if (serverHello->extensions.state == ASSIGNED_FIELD) {
+        if (serverHello->extensions.size != 0) {
+            ret = PackArray8(&serverHello->extensions, &buf[offset], bufLen - offset, &offset);
+            if (ret != HITLS_SUCCESS) {
+                return ret;
+            }
+        }
+    } else {
+        PackHsExtArrayForList(&serverHello->serverName, &buf[offset], bufLen - offset, &offset);
+        PackHsExtOpaqueArray8(&serverHello->statusRequest, &buf[offset], bufLen - offset, &offset);
+        PackHsExtUint16(&serverHello->recordSizeLimit, &buf[offset], bufLen - offset, &offset);
+        PackHsExtArrayForList(&serverHello->tls13Cookie, &buf[offset], bufLen - offset, &offset);
+        PackHsExtOpaqueArray8(&serverHello->sessionTicket, &buf[offset], bufLen - offset, &offset);
+        PackHsExtUint16(&serverHello->supportedVersion, &buf[offset], bufLen - offset, &offset);
+        PackHsExtArray8(&serverHello->extendedMasterSecret, &buf[offset], bufLen - offset, &offset);
+        PackHsExtArrayForList(&serverHello->alpn, &buf[offset], bufLen - offset, &offset);
+        PackHsExtServerKeyShare(&serverHello->keyShare, &buf[offset], bufLen - offset, &offset);
+        /* 1. Preserve extension 33 fields when repacking ServerHello or HRR test messages. */
+        PackHsExtArray8(&serverHello->certWithExternalPsk, &buf[offset], bufLen - offset, &offset);
+        // hello retry request key share
+        PackHsExtArray8(&serverHello->secRenego, &buf[offset], bufLen - offset, &offset);
+        PackHsExtArray8(&serverHello->pointFormats, &buf[offset], bufLen - offset, &offset);
+        PackHsExtUint16(&serverHello->pskSelectedIdentity, &buf[offset], bufLen - offset, &offset);
+        // encrypt then mac
+        PackHsExtArray8(&serverHello->encryptThenMac, &buf[offset], bufLen - offset, &offset);
+        PackHsExtArray8(&serverHello->connectionId, &buf[offset], bufLen - offset, &offset);
+    }
+    if (serverHello->extensionLen.state == INITIAL_FIELD) {
         uint32_t extensionLen = offset - sizeof(uint16_t) - bufOffset;
         BSL_Uint16ToByte(extensionLen, &buf[bufOffset]);
+    }
+    *usedLen = offset;
+    return HITLS_SUCCESS;
+}
+
+static int32_t PackCertificateStatusMsg(const FRAME_CertificateStatusMsg *status, uint8_t *buf,
+    uint32_t bufLen, uint32_t *usedLen)
+{
+    uint32_t offset = 0;
+    uint32_t lengthOffset = 0;
+    int32_t ret = PackInteger8(&status->statusType, buf, bufLen, &offset);
+    if (ret != HITLS_SUCCESS) {
+        return ret;
+    }
+    lengthOffset = offset;
+    ret = PackInteger24(&status->responseLen, buf + offset, bufLen - offset, &offset);
+    if (ret != HITLS_SUCCESS) {
+        return ret;
+    }
+    uint32_t payloadOffset = offset;
+    ret = PackArray8(&status->response, buf + offset, bufLen - offset, &offset);
+    if (ret != HITLS_SUCCESS) {
+        return ret;
+    }
+    if (status->responseLen.state == INITIAL_FIELD) {
+        uint32_t length = offset - payloadOffset;
+        if (length > 0xffffffu) {
+            return HITLS_INTERNAL_EXCEPTION;
+        }
+        BSL_Uint24ToByte(length, buf + lengthOffset);
+    }
+    *usedLen = offset;
+    return HITLS_SUCCESS;
+}
+
+static int32_t PackEncryptedExtensionsMsg(const FRAME_EncryptedExtensionsMsg *extensions, uint8_t *buf,
+    uint32_t bufLen, uint32_t *usedLen)
+{
+    uint32_t offset = 0;
+    int32_t ret = PackInteger16(&extensions->extensionLen, buf, bufLen, &offset);
+    if (ret != HITLS_SUCCESS) {
+        return ret;
+    }
+    uint32_t payloadOffset = offset;
+    ret = PackArray8(&extensions->extensions, buf + offset, bufLen - offset, &offset);
+    if (ret != HITLS_SUCCESS) {
+        return ret;
+    }
+    if (extensions->extensionLen.state == INITIAL_FIELD) {
+        uint32_t length = offset - payloadOffset;
+        if (length > UINT16_MAX) {
+            return HITLS_INTERNAL_EXCEPTION;
+        }
+        BSL_Uint16ToByte((uint16_t)length, buf);
     }
     *usedLen = offset;
     return HITLS_SUCCESS;
@@ -912,7 +987,9 @@ static int32_t PackCertificateMsg(FRAME_Type *type, const FRAME_CertificateMsg *
         PackArray8(&next->cert, &buf[offset], bufLen - offset, &offset);
         if (type->versionType == HITLS_VERSION_TLS13) {
             PackInteger16(&next->extensionLen, &buf[offset], bufLen - offset, &offset);
-            PackArray8(&next->extension, &buf[offset], bufLen - offset, &offset);
+            if (next->extension.size != 0) {
+                PackArray8(&next->extension, &buf[offset], bufLen - offset, &offset);
+            }
         }
         next = next->next;
     }
@@ -1211,6 +1288,10 @@ static int32_t PackHsMsgBody(FRAME_Type *type, const FRAME_Msg *msg,
             return PackClientHelloMsg(&(hsMsg->body.clientHello), buf, bufLen, usedLen);
         case SERVER_HELLO:
             return PackServerHelloMsg(&(hsMsg->body.serverHello), buf, bufLen, usedLen);
+        case ENCRYPTED_EXTENSIONS:
+            return PackEncryptedExtensionsMsg(&hsMsg->body.encryptedExtensions, buf, bufLen, usedLen);
+        case CERTIFICATION_STATUS:
+            return PackCertificateStatusMsg(&hsMsg->body.certificateStatus, buf, bufLen, usedLen);
         case CERTIFICATE:
             return PackCertificateMsg(type, &(hsMsg->body.certificate), buf, bufLen, usedLen);
         case SERVER_KEY_EXCHANGE:
@@ -1243,6 +1324,11 @@ static int32_t PackHandShakeMsg(FRAME_Type *type, const FRAME_Msg *msg,
     uint32_t bodyLen = 0;
 
     if (IS_TRANSTYPE_DATAGRAM(type->transportType)) { // DTLS
+        /* A partial ClientHello only contains snapshots of complete extensions. */
+        if (type->handshakeType == CLIENT_HELLO && hsMsg->length.state == INITIAL_FIELD &&
+            hsMsg->fragmentLength.state == INITIAL_FIELD && hsMsg->fragmentLength.data < hsMsg->length.data) {
+            return HITLS_INTERNAL_EXCEPTION;
+        }
         if (bufLen < DTLS_HS_MSG_HEADER_SIZE) {
             return HITLS_INTERNAL_EXCEPTION;
         }

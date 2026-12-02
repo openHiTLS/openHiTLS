@@ -1414,6 +1414,8 @@ void SDV_TLS_DTLS13_HANDSHAKE_CONSISTENCY_FUNC_TC012(void)
 
     client = FRAME_CreateLink(config, BSL_UIO_UDP);
     ASSERT_TRUE(client != NULL);
+    // Keep the ClientHello with the HRR cookie in one datagram for inspection.
+    ASSERT_EQ(HITLS_SetMtu(client->ssl, 2048), HITLS_SUCCESS);
     server = FRAME_CreateLink(config, BSL_UIO_UDP);
     ASSERT_TRUE(server != NULL);
 

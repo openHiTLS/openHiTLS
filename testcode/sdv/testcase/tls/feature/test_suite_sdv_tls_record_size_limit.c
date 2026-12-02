@@ -867,6 +867,7 @@ static void Test_RecordSizeLimit_add(HITLS_Ctx *ctx, uint8_t *data, uint32_t *le
     *len = offset;
 
 EXIT:
+    FRAME_CleanMsg(&frameType, &frameMsg);
     return;
 }
 /* BEGIN_CASE */

@@ -2550,8 +2550,10 @@ static void Test_CertificateExtensionError001(HITLS_Ctx *ctx, uint8_t *data, uin
     ASSERT_EQ(frameMsg.body.hsMsg.type.data, CERTIFICATE);
     FrameCertItem *certItem = frameMsg.body.hsMsg.body.certificate.certItem;
 
-    // status_request Certificate Allowed Extensions. type(2) + len(2) + ctx(len)
-    uint8_t certExtension[] = {0x00, 0x05, 0x00, 0x05, 0x01, 0x00, 0x00, 0x00, 0x00};
+    // Unsolicited status_request carrying a DER-encoded OCSP tryLater response.
+    const uint8_t certExtension[] = {
+        0x00, 0x05, 0x00, 0x09, 0x01, 0x00, 0x00, 0x05, 0x30, 0x03, 0x0a, 0x01, 0x03
+    };
     uint32_t extensionLen = sizeof(certExtension);
 
     uint8_t *extensionData = BSL_SAL_Calloc(extensionLen, sizeof(uint8_t));

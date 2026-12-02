@@ -354,10 +354,134 @@ static int32_t ParseHsExtUint16(const uint8_t *buffer, uint32_t bufLen, FRAME_Hs
     return HITLS_SUCCESS;
 }
 
-static int32_t ParseClientHelloMsg(FRAME_Type *frameType, const uint8_t *buffer, uint32_t bufLen,
-    FRAME_ClientHelloMsg *clientHello, uint32_t *parseLen)
+static int32_t ParseCertificateStatusMsg(const uint8_t *buffer, uint32_t bufLen,
+    FRAME_CertificateStatusMsg *status, uint32_t *parseLen)
 {
     uint32_t offset = 0;
+    int32_t ret = HITLS_SUCCESS;
+    if (bufLen < 4) {
+        return HITLS_PARSE_INVALID_MSG_LEN;
+    }
+    ParseFieldInteger8(buffer, bufLen, &status->statusType, &offset);
+    ParseFieldInteger24(buffer + offset, bufLen - offset, &status->responseLen, &offset);
+    if (status->responseLen.data != bufLen - offset) {
+        return HITLS_PARSE_INVALID_MSG_LEN;
+    }
+    if (status->responseLen.data != 0) {
+        ret = ParseFieldArray8(buffer + offset, bufLen - offset, &status->response,
+            status->responseLen.data, &offset);
+        if (ret != HITLS_SUCCESS) {
+            return ret;
+        }
+    }
+    *parseLen += offset;
+    return HITLS_SUCCESS;
+}
+
+const FRAME_Extension *FRAME_FindExtension(const FRAME_Extension *items, uint16_t type)
+{
+    for (; items != NULL; items = items->next) {
+        if (items->type == type) {
+            return items;
+        }
+    }
+    return NULL;
+}
+
+static void CleanExtensionItems(FRAME_Extension *items)
+{
+    FRAME_Extension *next = NULL;
+    while (items != NULL) {
+        next = items->next;
+        BSL_SAL_FREE(items->data.data);
+        BSL_SAL_FREE(items->certStatus.response.data);
+        BSL_SAL_FREE(items);
+        items = next;
+    }
+}
+
+static int32_t ParseExtensionItems(const uint8_t *buffer, uint32_t bufLen, FRAME_Extension **items, bool certificate)
+{
+    uint32_t offset = 0;
+    uint32_t size = 0;
+    uint32_t used = 0;
+    int32_t ret = HITLS_SUCCESS;
+    FRAME_Extension *item = NULL;
+    FRAME_Extension **tail = items;
+    while (offset < bufLen) {
+        used = 0;
+        if (bufLen - offset < 4) {
+            return HITLS_PARSE_INVALID_MSG_LEN;
+        }
+        size = BSL_ByteToUint16(buffer + offset + 2);
+        if (size > bufLen - offset - 4) {
+            return HITLS_PARSE_INVALID_MSG_LEN;
+        }
+        item = BSL_SAL_Calloc(1, sizeof(FRAME_Extension));
+        if (item == NULL) {
+            return HITLS_MEMALLOC_FAIL;
+        }
+        *tail = item;
+        tail = &item->next;
+        item->type = BSL_ByteToUint16(buffer + offset);
+        offset += 4;
+        item->data.state = INITIAL_FIELD;
+        if (size != 0) {
+            ret = ParseFieldArray8(buffer + offset, size, &item->data, size, &used);
+            if (ret != HITLS_SUCCESS) {
+                return ret;
+            }
+        }
+        if (certificate && item->type == HS_EX_TYPE_STATUS_REQUEST) {
+            used = 0;
+            ret = ParseCertificateStatusMsg(buffer + offset, size, &item->certStatus, &used);
+            if (ret != HITLS_SUCCESS) {
+                return ret;
+            }
+        }
+        offset += size;
+    }
+    return HITLS_SUCCESS;
+}
+
+static int32_t ParseExtensions(const uint8_t *buffer, uint32_t bufLen, uint32_t length,
+    FRAME_Array8 *raw, FRAME_Extension **items, bool certificate)
+{
+    uint32_t used = 0;
+    int32_t ret = HITLS_SUCCESS;
+    if (length > bufLen) {
+        return HITLS_PARSE_INVALID_MSG_LEN;
+    }
+    raw->state = INITIAL_FIELD;
+    if (length != 0) {
+        ret = ParseFieldArray8(buffer, bufLen, raw, length, &used);
+        if (ret != HITLS_SUCCESS) {
+            return ret;
+        }
+    }
+    return ParseExtensionItems(buffer, length, items, certificate);
+}
+
+static int32_t ParseEncryptedExtensionsMsg(const uint8_t *buffer, uint32_t bufLen,
+    FRAME_EncryptedExtensionsMsg *extensions, uint32_t *parseLen)
+{
+    uint32_t offset = 0;
+    int32_t ret = ParseFieldInteger16(buffer, bufLen, &extensions->extensionLen, &offset);
+    if (ret != HITLS_SUCCESS) {
+        return ret;
+    }
+    ret = ParseExtensions(buffer + offset, bufLen - offset, extensions->extensionLen.data,
+        &extensions->extensions, &extensions->extensionItems, false);
+    *parseLen += offset + extensions->extensionLen.data;
+    return ret;
+}
+
+static int32_t ParseClientHelloMsg(FRAME_Type *frameType, const uint8_t *buffer, uint32_t bufLen, uint32_t msgLen,
+    FRAME_ClientHelloMsg *clientHello, uint32_t *parseLen)
+{
+    uint32_t fragmentLen = bufLen;
+    uint32_t offset = 0;
+    int32_t ret = HITLS_SUCCESS;
     ParseFieldInteger16(&buffer[0], bufLen, &clientHello->version, &offset);
     ParseFieldArray8(&buffer[offset], bufLen - offset, &clientHello->randomValue, HS_RANDOM_SIZE, &offset);
     ParseFieldInteger8(&buffer[offset], bufLen - offset, &clientHello->sessionIdSize, &offset);
@@ -373,7 +497,32 @@ static int32_t ParseClientHelloMsg(FRAME_Type *frameType, const uint8_t *buffer,
     ParseFieldInteger8(&buffer[offset], bufLen - offset, &clientHello->compressionMethodsLen, &offset);
     ParseFieldArray8(&buffer[offset], bufLen - offset, &clientHello->compressionMethods,
                      clientHello->compressionMethodsLen.data, &offset);
-    ParseFieldInteger16(&buffer[offset], bufLen - offset, &clientHello->extensionLen, &offset);
+    ret = ParseFieldInteger16(&buffer[offset], bufLen - offset, &clientHello->extensionLen, &offset);
+    if (fragmentLen < msgLen && ret != HITLS_SUCCESS) {
+        *parseLen += fragmentLen;
+        return HITLS_SUCCESS;
+    }
+    uint32_t extensionLen = clientHello->extensionLen.data;
+    if (fragmentLen < msgLen && extensionLen > bufLen - offset) {
+        if (extensionLen > msgLen - offset) {
+            return HITLS_PARSE_INVALID_MSG_LEN;
+        }
+        uint32_t end = offset;
+        while (bufLen - end >= 4) {
+            uint32_t size = BSL_ByteToUint16(buffer + end + 2);
+            if (size > bufLen - end - 4) {
+                break;
+            }
+            end += 4 + size;
+        }
+        bufLen = end;
+        extensionLen = end - offset;
+    }
+    ret = ParseExtensions(buffer + offset, bufLen - offset, extensionLen,
+        &clientHello->extensions, &clientHello->extensionItems, false);
+    if (ret != HITLS_SUCCESS) {
+        return ret;
+    }
     clientHello->extensionState = INITIAL_FIELD;
 
     /* Parsing extended fields */
@@ -402,6 +551,9 @@ static int32_t ParseClientHelloMsg(FRAME_Type *frameType, const uint8_t *buffer,
                 break;
             case HS_EX_TYPE_SERVER_NAME:
                 ParseHsExtArrayForList(&buffer[offset], bufLen - offset, &clientHello->serverName, &offset);
+                break;
+            case HS_EX_TYPE_STATUS_REQUEST:
+                ParseHsExtOpaqueArray8(&buffer[offset], bufLen - offset, &clientHello->statusRequest, &offset);
                 break;
             case HS_EX_TYPE_RECORD_SIZE_LIMIT:
                 ParseHsExtUint16(&buffer[offset], bufLen - offset, &clientHello->recordSizeLimit, &offset);
@@ -446,18 +598,20 @@ static int32_t ParseClientHelloMsg(FRAME_Type *frameType, const uint8_t *buffer,
                 ParseFieldInteger16(&buffer[tmpOffset], bufLen - tmpOffset, &tmpField, &tmpOffset);
                 tmpOffset += tmpField.data;
                 offset = tmpOffset;
-                break;
+                continue;
         }
         if (tmpOffset == offset) {
             break;
         }
     }
-    *parseLen += offset;
+    *parseLen += fragmentLen < msgLen ? fragmentLen : offset;
     return HITLS_SUCCESS;
 }
 
 static void CleanClientHelloMsg(FRAME_ClientHelloMsg *clientHello)
 {
+    BSL_SAL_FREE(clientHello->extensions.data);
+    CleanExtensionItems(clientHello->extensionItems);
     BSL_SAL_FREE(clientHello->randomValue.data);
     BSL_SAL_FREE(clientHello->sessionId.data);
     BSL_SAL_FREE(clientHello->cookie.data);
@@ -470,6 +624,7 @@ static void CleanClientHelloMsg(FRAME_ClientHelloMsg *clientHello)
     BSL_SAL_FREE(clientHello->secRenego.exData.data);
     BSL_SAL_FREE(clientHello->sessionTicket.exData.data);
     BSL_SAL_FREE(clientHello->serverName.exData.data);
+    BSL_SAL_FREE(clientHello->statusRequest.exData.data);
     BSL_SAL_FREE(clientHello->alpn.exData.data);
     for (uint32_t i = 0; i < clientHello->keyshares.exKeyShares.size; i++) {
         BSL_SAL_FREE(clientHello->keyshares.exKeyShares.data[i].keyExchange.data);
@@ -520,6 +675,7 @@ static int32_t ParseServerHelloMsg(const uint8_t *buffer, uint32_t bufLen, FRAME
                                    uint32_t *parseLen)
 {
     uint32_t offset = 0;
+    int32_t ret = HITLS_SUCCESS;
     ParseFieldInteger16(&buffer[0], bufLen, &serverHello->version, &offset);
     ParseFieldArray8(&buffer[offset], bufLen - offset, &serverHello->randomValue, HS_RANDOM_SIZE, &offset);
     ParseFieldInteger8(&buffer[offset], bufLen - offset, &serverHello->sessionIdSize, &offset);
@@ -528,6 +684,11 @@ static int32_t ParseServerHelloMsg(const uint8_t *buffer, uint32_t bufLen, FRAME
     ParseFieldInteger16(&buffer[offset], bufLen - offset, &serverHello->cipherSuite, &offset);
     ParseFieldInteger8(&buffer[offset], bufLen - offset, &serverHello->compressionMethod, &offset);
     ParseFieldInteger16(&buffer[offset], bufLen - offset, &serverHello->extensionLen, &offset);
+    ret = ParseExtensions(buffer + offset, bufLen - offset, serverHello->extensionLen.data,
+        &serverHello->extensions, &serverHello->extensionItems, false);
+    if (ret != HITLS_SUCCESS) {
+        return ret;
+    }
 
     /* Parsing extended fields */
     while (offset < bufLen) {
@@ -549,6 +710,9 @@ static int32_t ParseServerHelloMsg(const uint8_t *buffer, uint32_t bufLen, FRAME
                 break;
             case HS_EX_TYPE_SERVER_NAME:
                 ParseHsExtArrayForList(&buffer[offset], bufLen - offset, &serverHello->serverName, &offset);
+                break;
+            case HS_EX_TYPE_STATUS_REQUEST:
+                ParseHsExtOpaqueArray8(&buffer[offset], bufLen - offset, &serverHello->statusRequest, &offset);
                 break;
             case HS_EX_TYPE_RECORD_SIZE_LIMIT:
                 ParseHsExtUint16(&buffer[offset], bufLen - offset, &serverHello->recordSizeLimit, &offset);
@@ -589,6 +753,8 @@ static int32_t ParseServerHelloMsg(const uint8_t *buffer, uint32_t bufLen, FRAME
 
 static void CleanServerHelloMsg(FRAME_ServerHelloMsg *serverHello)
 {
+    BSL_SAL_FREE(serverHello->extensions.data);
+    CleanExtensionItems(serverHello->extensionItems);
     BSL_SAL_FREE(serverHello->randomValue.data);
     BSL_SAL_FREE(serverHello->sessionId.data);
     BSL_SAL_FREE(serverHello->pointFormats.exData.data);
@@ -596,6 +762,7 @@ static void CleanServerHelloMsg(FRAME_ServerHelloMsg *serverHello)
     BSL_SAL_FREE(serverHello->secRenego.exData.data);
     BSL_SAL_FREE(serverHello->sessionTicket.exData.data);
     BSL_SAL_FREE(serverHello->serverName.exData.data);
+    BSL_SAL_FREE(serverHello->statusRequest.exData.data);
     BSL_SAL_FREE(serverHello->alpn.exData.data);
     BSL_SAL_FREE(serverHello->keyShare.data.keyExchange.data);
     /* 1. Release any extension 33 payload allocated while parsing malformed test messages. */
@@ -609,6 +776,10 @@ static int32_t ParseCertificateMsg(
     FRAME_Type *type, const uint8_t *buffer, uint32_t bufLen, FRAME_CertificateMsg *certificate, uint32_t *parseLen)
 {
     uint32_t offset = 0;
+    uint32_t tmpOffset = 0;
+    int32_t ret = HITLS_SUCCESS;
+    FrameCertItem *certItem = NULL;
+    FrameCertItem *item = NULL;
     if (type->versionType == HITLS_VERSION_TLS13) {
         ParseFieldInteger8(&buffer[0], bufLen, &certificate->certificateReqCtxSize, &offset);
         ParseFieldArray8(&buffer[offset], bufLen - offset, &certificate->certificateReqCtx,
@@ -620,19 +791,11 @@ static int32_t ParseCertificateMsg(
         return HITLS_SUCCESS;
     }
 
-    FrameCertItem *certItem = NULL;
     while (offset < bufLen) {
-        uint32_t tmpOffset = offset;
-        FrameCertItem *item = BSL_SAL_Calloc(1u, sizeof(FrameCertItem));
+        tmpOffset = offset;
+        item = BSL_SAL_Calloc(1u, sizeof(FrameCertItem));
         if (item == NULL) {
             return HITLS_MEMALLOC_FAIL;
-        }
-        item->state = INITIAL_FIELD;
-        ParseFieldInteger24(&buffer[offset], bufLen - offset, &item->certLen, &offset);
-        ParseFieldArray8(&buffer[offset], bufLen - offset, &item->cert, item->certLen.data, &offset);
-        if (type->versionType == HITLS_VERSION_TLS13) {
-            ParseFieldInteger16(&buffer[offset], bufLen - offset, &item->extensionLen, &offset);
-            ParseFieldArray8(&buffer[offset], bufLen - offset, &item->extension, item->extensionLen.data, &offset);
         }
         if (certificate->certItem == NULL) {
             certificate->certItem = item;
@@ -640,6 +803,21 @@ static int32_t ParseCertificateMsg(
             certItem->next = item;
         }
         certItem = item;
+        item->state = INITIAL_FIELD;
+        ParseFieldInteger24(&buffer[offset], bufLen - offset, &item->certLen, &offset);
+        ParseFieldArray8(&buffer[offset], bufLen - offset, &item->cert, item->certLen.data, &offset);
+        if (type->versionType == HITLS_VERSION_TLS13) {
+            ret = ParseFieldInteger16(&buffer[offset], bufLen - offset, &item->extensionLen, &offset);
+            if (ret != HITLS_SUCCESS || item->extensionLen.data > bufLen - offset) {
+                return HITLS_PARSE_INVALID_MSG_LEN;
+            }
+            ret = ParseExtensions(buffer + offset, bufLen - offset, item->extensionLen.data,
+                &item->extension, &item->extensionItems, true);
+            if (ret != HITLS_SUCCESS) {
+                return ret;
+            }
+            offset += item->extensionLen.data;
+        }
         if (tmpOffset == offset) {
             break;
         }
@@ -657,6 +835,7 @@ static void CleanCertificateMsg(FRAME_CertificateMsg *certificate)
         FrameCertItem *temp = certItem->next;
         BSL_SAL_FREE(certItem->cert.data);
         BSL_SAL_FREE(certItem->extension.data);
+        CleanExtensionItems(certItem->extensionItems);
         BSL_SAL_FREE(certItem);
         certItem = temp;
     }
@@ -968,10 +1147,41 @@ static int32_t ParseHsMsg(FRAME_Type *frameType, const uint8_t *buffer, uint32_t
      * assign a value to frameType. */
     frameType->handshakeType = hsMsg->type.data;
     switch (hsMsg->type.data) {
-        case CLIENT_HELLO:
-            return ParseClientHelloMsg(frameType, &buffer[offset], bufLen - offset, &hsMsg->body.clientHello, parseLen);
+        case CLIENT_HELLO: {
+            uint32_t bodyLen = bufLen - offset;
+            uint32_t msgLen = bodyLen;
+            if (IS_TRANSTYPE_DATAGRAM(frameType->transportType)) {
+                if (offset != DTLS_HS_MSG_HEADER_SIZE || hsMsg->fragmentLength.data == 0 ||
+                    hsMsg->fragmentLength.data > bodyLen ||
+                    hsMsg->fragmentOffset.data + hsMsg->fragmentLength.data > hsMsg->length.data) {
+                    return HITLS_PARSE_INVALID_MSG_LEN;
+                }
+                if (hsMsg->fragmentOffset.data != 0) {
+                    return HITLS_PARSE_UNSUPPORT_HANDSHAKE_MSG;
+                }
+                bodyLen = hsMsg->fragmentLength.data;
+                msgLen = hsMsg->length.data;
+            }
+            return ParseClientHelloMsg(frameType, &buffer[offset], bodyLen, msgLen,
+                &hsMsg->body.clientHello, parseLen);
+        }
         case SERVER_HELLO:
             return ParseServerHelloMsg(&buffer[offset], bufLen - offset, &hsMsg->body.serverHello, parseLen);
+        case ENCRYPTED_EXTENSIONS:
+        case CERTIFICATION_STATUS: {
+            uint32_t length = hsMsg->length.data;
+            if (hsMsg->length.state != INITIAL_FIELD || length > bufLen - offset ||
+                (IS_TRANSTYPE_DATAGRAM(frameType->transportType) &&
+                 (hsMsg->fragmentOffset.data != 0 || hsMsg->fragmentLength.data != length))) {
+                return HITLS_PARSE_INVALID_MSG_LEN;
+            }
+            if (hsMsg->type.data == ENCRYPTED_EXTENSIONS) {
+                return ParseEncryptedExtensionsMsg(&buffer[offset], length,
+                    &hsMsg->body.encryptedExtensions, parseLen);
+            }
+            return ParseCertificateStatusMsg(&buffer[offset], length,
+                &hsMsg->body.certificateStatus, parseLen);
+        }
         case CERTIFICATE:
             return ParseCertificateMsg(frameType, &buffer[offset], bufLen - offset, &hsMsg->body.certificate, parseLen);
         case SERVER_KEY_EXCHANGE:
@@ -1204,6 +1414,13 @@ static void CleanParsedHsMsg(HS_MsgType handshakeType, HITLS_KeyExchAlgo kexType
             return CleanClientHelloMsg(&hsMsg->body.clientHello);
         case SERVER_HELLO:
             return CleanServerHelloMsg(&hsMsg->body.serverHello);
+        case ENCRYPTED_EXTENSIONS:
+            BSL_SAL_FREE(hsMsg->body.encryptedExtensions.extensions.data);
+            CleanExtensionItems(hsMsg->body.encryptedExtensions.extensionItems);
+            return;
+        case CERTIFICATION_STATUS:
+            BSL_SAL_FREE(hsMsg->body.certificateStatus.response.data);
+            return;
         case CERTIFICATE:
             return CleanCertificateMsg(&hsMsg->body.certificate);
         case SERVER_KEY_EXCHANGE:

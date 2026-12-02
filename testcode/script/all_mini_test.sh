@@ -29,7 +29,7 @@ parse_option()
     for i in $PARAM_LIST
     do
         case "${i}" in
-            "bsl"|"md"|"mac"|"kdf"|"cipher"|"bn"|"ecc"|"ecdh_lite"|"pkey"|"pqc"|"pki"|"all"|"tls"|"provider")
+            "bsl"|"md"|"mac"|"kdf"|"cipher"|"bn"|"ecc"|"ecdh_lite"|"pkey"|"pqc"|"pki"|"ocsp"|"all"|"tls"|"provider")
                 TEST=$i
                 ;;
             "x8664"|"armv8")
@@ -67,6 +67,7 @@ test_bsl()
     bash mini_build_test.sh $COMMON_PARAM $NO_LIB enable=buffer test=buffer
     bash mini_build_test.sh $COMMON_PARAM $NO_LIB enable=err test=err
     bash mini_build_test.sh $COMMON_PARAM $NO_LIB enable=hash test=hash
+    bash mini_build_test.sh $COMMON_PARAM $NO_LIB enable=http,sal_mem test=http
     bash mini_build_test.sh $COMMON_PARAM $NO_LIB enable=init test=init
     bash mini_build_test.sh $COMMON_PARAM $NO_LIB enable=list test=list
     bash mini_build_test.sh $COMMON_PARAM $NO_LIB enable=log test=log
@@ -573,6 +574,14 @@ test_pki()
     bash mini_build_test.sh $COMMON_PARAM linux no-tls enable=sal_thread,${PKI_EAL_ENABLE},pkcs12_parse,x509_crl,x509_crt,x509_crl,x509_vfy,sal_file,sal_str,pem,rsa,ecdsa,curve_nistp256,curve_nistp384,curve_nistp521,ed25519,sm2,cipher,modes,md,drbg_hash,hmac test=pkcs12_parse
 }
 
+test_ocsp()
+{
+    # OCSP with printing.
+    bash mini_build_test.sh $COMMON_PARAM linux no-tls enable=ocsp,info_ocsp,rsa,sal_mem,sal_file,pem,key_decode test=ocsp
+    # OCSP without printing.
+    bash mini_build_test.sh $COMMON_PARAM linux no-tls enable=ocsp,rsa,sal_mem,sal_file,pem,key_decode test=ocsp
+}
+
 provider_test_check()
 {
     set +e
@@ -633,6 +642,7 @@ case $TEST in
         test_pkey
         test_pqc
         test_pki
+        test_ocsp
         test_tls
         test_provider
         ;;
@@ -668,6 +678,9 @@ case $TEST in
         ;;
     "pki")
         test_pki
+        ;;
+    "ocsp")
+        test_ocsp
         ;;
     "tls")
         test_tls

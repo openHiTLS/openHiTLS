@@ -2054,6 +2054,8 @@ void SDV_TLS_DTLS13_CID_CONSISTENCY_NEGOTIATE_FUNC_TC019(void)
 
     FRAME_LinkObj *client = FRAME_CreateLink(c_config, BSL_UIO_UDP);
     ASSERT_TRUE(client != NULL);
+    /* Keep the dual-version ClientHello in one datagram for inspection. */
+    ASSERT_EQ(HITLS_SetMtu(client->ssl, 2048), HITLS_SUCCESS);
 
     /* Arm a local recv CID so there IS something the gate could pack if it weren't gated. */
     ASSERT_EQ(HITLS_SetDtlsRecvCid(client->ssl, g_testCidA, TEST_CID_A_LEN), HITLS_SUCCESS);

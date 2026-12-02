@@ -52,6 +52,19 @@ typedef struct {
     uint8_t *data;    /* Content */
 } FRAME_Array8;
 
+typedef struct {
+    FRAME_Integer statusType;
+    FRAME_Integer responseLen;
+    FRAME_Array8 response;
+} FRAME_CertificateStatusMsg;
+
+typedef struct FrameExtension_ {
+    uint16_t type;
+    FRAME_Array8 data;
+    FRAME_CertificateStatusMsg certStatus;
+    struct FrameExtension_ *next;
+} FRAME_Extension;
+
 // uint16_t data with status
 typedef struct {
     FieldState state; /* Field state */
@@ -170,6 +183,7 @@ typedef struct {
     FRAME_HsExtArray8 secRenego;            /* security renegotiation */
     FRAME_HsExtArray8 sessionTicket;
     FRAME_HsExtArray8 serverName;           /* sni */
+    FRAME_HsExtArray8 statusRequest;
     FRAME_HsExtUint16 recordSizeLimit;
     FRAME_HsExtArray8 alpn;                 /* alpn */
     FRAME_HsExtArray8 tls13Cookie;           /* tls1.3 cookie */
@@ -182,6 +196,8 @@ typedef struct {
     FRAME_HsExtCaList caList;
     FRAME_HsExtArray8 connectionId;         /* connection_id (RFC 9146 / RFC 9147) */
     FRAME_HsExtArray8 quicTransportParams;  /* QUIC transport parameters (RFC 9001) */
+    FRAME_Array8 extensions;               /* ASSIGNED_FIELD overrides typed extensions when packing. */
+    FRAME_Extension *extensionItems;
 } FRAME_ClientHelloMsg;
 
 typedef struct {
@@ -204,6 +220,7 @@ typedef struct {
     FRAME_HsExtArray8 secRenego;            /* security renegotiation */
     FRAME_HsExtArray8 sessionTicket;        /* sessionTicket */
     FRAME_HsExtArray8 serverName;           /* sni */
+    FRAME_HsExtArray8 statusRequest;
     FRAME_HsExtUint16 recordSizeLimit;
     FRAME_HsExtArray8 alpn;                 /* alpn */
     FRAME_HsExtUint16 supportedVersion;     /* tls1.3 supported version */
@@ -213,7 +230,15 @@ typedef struct {
     FRAME_HsExtArray8 tls13Cookie;          /* tls1.3 cookie */
     FRAME_HsExtArray8 encryptThenMac;
     FRAME_HsExtArray8 connectionId;         /* connection_id (RFC 9146 / RFC 9147) */
+    FRAME_Array8 extensions;               /* ASSIGNED_FIELD overrides typed extensions when packing. */
+    FRAME_Extension *extensionItems;
 } FRAME_ServerHelloMsg;
+
+typedef struct {
+    FRAME_Integer extensionLen;
+    FRAME_Array8 extensions;
+    FRAME_Extension *extensionItems;
+} FRAME_EncryptedExtensionsMsg;
 
 typedef struct {
     FRAME_Array8 extra; /* server hello done is a null message. This field is used to construct abnormal messages */
@@ -225,6 +250,7 @@ typedef struct FrameCertItem_ {
     FRAME_Array8 cert;       /* Certificate Content */
     FRAME_Integer extensionLen;   /* Certificate extension length. only for tls1.3 */
     FRAME_Array8 extension;       /* Certificate extension Content. only for tls1.3 */
+    FRAME_Extension *extensionItems;
     struct FrameCertItem_ *next;
 } FrameCertItem;
 
@@ -316,7 +342,9 @@ typedef struct {
     union {
         FRAME_ClientHelloMsg clientHello;
         FRAME_ServerHelloMsg serverHello;
+        FRAME_EncryptedExtensionsMsg encryptedExtensions;
         FRAME_CertificateMsg certificate;
+        FRAME_CertificateStatusMsg certificateStatus;
         FRAME_ServerKeyExchangeMsg serverKeyExchange;
         FRAME_CertificateRequestMsg certificateReq;
         FRAME_ServerHelloDoneMsg serverHelloDone;
@@ -384,6 +412,8 @@ typedef struct {
     HITLS_KeyExchAlgo keyExType;
     BSL_UIO_TransportType transportType;
 } FRAME_Type;
+
+const FRAME_Extension *FRAME_FindExtension(const FRAME_Extension *items, uint16_t type);
 
 /**
  * @brief    Generate a TLS record byte stream based on the specified parameter of frameType

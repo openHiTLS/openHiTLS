@@ -1,0 +1,186 @@
+OCSP Response:
+    Response Status: successful
+    Basic OCSP Response:
+        Response Data:
+            Version: 1 (0x0)
+            Responder Id: CN=My Intermediate Certificate Authority,O=My Intermediate CA,C=CN
+            Produced At: Oct 26 12:00:00 2026 GMT
+            Single Response [0]:
+                Certificate ID:
+                    Hash Algorithm: SHA256
+                    Issuer Name Hash:
+                        32:09:f6:18:bc:9a:3e:7f:cc:f8:3a:5c:e8:df:76:59
+                        bb:91:89:68:f5:68:78:60:7d:7e:d4:7e:82:d8:98:c4
+                    Issuer Key Hash:
+                        64:da:62:bf:a7:e9:2d:4d:dc:d1:e0:04:e2:3e:55:35
+                        ff:0a:9c:98:34:20:1a:0b:97:05:1c:4e:3c:c7:88:90
+                    Serial Number: 1002 (0x3EA)
+                Cert Status: good
+                This Update: Oct 26 12:00:00 2026 GMT
+                Single Response Extensions:
+                    1.2.3.4
+            Single Response [1]:
+                Certificate ID:
+                    Hash Algorithm: SHA256
+                    Issuer Name Hash:
+                        32:09:f6:18:bc:9a:3e:7f:cc:f8:3a:5c:e8:df:76:59
+                        bb:91:89:68:f5:68:78:60:7d:7e:d4:7e:82:d8:98:c4
+                    Issuer Key Hash:
+                        64:da:62:bf:a7:e9:2d:4d:dc:d1:e0:04:e2:3e:55:35
+                        ff:0a:9c:98:34:20:1a:0b:97:05:1c:4e:3c:c7:88:90
+                    Serial Number: 1003 (0x3EB)
+                Cert Status: revoked
+                    Revocation Time: Oct 26 11:00:00 2026 GMT
+                    Revocation Reason: keyCompromise
+                This Update: Oct 26 12:00:00 2026 GMT
+                Next Update: Oct 26 13:00:00 2026 GMT
+            Single Response [2]:
+                Certificate ID:
+                    Hash Algorithm: SHA256
+                    Issuer Name Hash:
+                        35:45:b9:ca:70:be:d8:ac:99:93:98:42:e3:34:1a:29
+                        ef:e1:59:48:9b:b6:2d:07:2b:8f:6a:aa:c5:34:8a:9b
+                    Issuer Key Hash:
+                        ec:fa:dd:37:3a:47:fd:0c:64:36:22:e0:e2:1f:b9:9f
+                        24:93:71:b1:a3:51:53:93:fd:c3:08:ca:7a:5c:76:ab
+                    Serial Number: 4096 (0x1000)
+                Cert Status: unknown
+                This Update: Oct 26 12:00:00 2026 GMT
+            Response Extensions:
+                OCSPNonce:
+                    00:01:02:03:04:05:06:07:08:09:0a:0b:0c:0d:0e:0f
+                    10:11:12:13:14:15:16:17:18:19:1a:1b:1c:1d:1e:1f
+        Signature Algorithm: sha256WithRSAEncryption
+        Signature Value:
+            78:2a:59:bb:4b:8f:5c:3f:ca:49:ee:82:80:1e:20:5b
+            d8:92:42:38:df:41:2f:fe:f7:3b:ac:9d:87:2e:18:15
+            4c:2d:33:af:61:fe:3a:81:9a:9a:06:77:2a:bd:1e:9a
+            dd:e6:31:66:01:00:0d:3a:32:04:8d:1a:3c:62:a9:f3
+            62:bb:8a:f0:3e:2c:0c:64:16:14:f3:72:c5:41:41:91
+            aa:74:a5:74:83:1c:a4:89:83:0d:82:ca:66:cf:b0:69
+            fb:90:db:cf:be:39:69:09:96:31:75:d6:fe:19:89:5a
+            02:b8:e4:94:3c:32:08:c2:af:10:3a:e0:0f:a0:3a:ca
+            5d:14:f0:96:66:e4:29:c1:4c:fe:16:0b:bb:3c:1c:9d
+            e8:b3:bc:ef:95:b8:e6:de:b7:bc:cc:68:8f:68:b4:c2
+            19:60:20:5f:f6:64:d8:49:f9:76:fd:b3:b2:9e:cd:a3
+            07:88:10:31:e8:ed:ee:b6:d0:63:30:b2:f4:0f:b7:ca
+            5a:a9:a4:3c:d4:30:dc:5f:39:21:02:6d:22:e3:0a:99
+            32:3e:07:71:41:c2:20:ac:bf:68:07:4c:62:d2:78:a0
+            4a:c6:6d:c8:d4:bc:2a:b9:d9:15:85:96:35:d2:1a:04
+            53:7d:ee:89:e0:13:84:d9:46:38:70:2d:3d:32:3a:07
+        Certificate:
+            Data:
+                Version: 3 (0x02)
+                Serial Number: 4096 (0x1000)
+                Signature Algorithm: sha256WithRSAEncryption
+                Issuer: CN=My Root Certificate Authority,O=My Root CA,C=CN
+                Validity:
+                    Not Before: Jan 1 00:00:00 2026 GMT
+                    Not After : Jan 1 00:00:00 2030 GMT
+                Subject: CN=My Intermediate Certificate Authority,O=My Intermediate CA,C=CN
+                Subject Public Key Info:
+                    Public Key Algorithm: rsaEncryption
+                        Public-Key: (2048 bit)
+                        Modulus:
+                            8e:58:81:cf:2e:ac:12:52:c5:d6:8e:43:41:e3:55:7e
+                            a7:d7:81:ff:25:a4:ee:de:2f:3d:f6:8d:26:3f:fc:4c
+                            42:58:2f:e1:ea:fa:39:da:36:0a:9d:74:72:49:e1:dc
+                            7f:a3:46:1b:a7:42:cc:5e:95:34:a4:64:c7:6c:67:ed
+                            e1:13:57:94:ce:cf:b1:cd:b3:ed:2e:a5:e9:80:ee:a6
+                            c3:fc:b7:a7:4c:ed:9a:4b:46:6d:a4:eb:f8:49:04:ab
+                            90:d4:8f:20:02:ae:18:f9:2c:ea:36:1a:63:47:b9:c9
+                            2b:f9:0d:f1:ca:f9:15:9c:40:bf:94:ea:c9:ff:7e:a5
+                            23:b8:9b:07:f0:ee:2f:b1:5e:e0:ef:e5:d3:ab:eb:22
+                            a5:70:8f:9d:4d:d4:e7:6c:7e:b4:ff:d0:94:b3:06:8a
+                            08:90:26:51:49:84:2b:5f:ba:c2:27:de:40:60:33:44
+                            de:66:79:0c:b6:a0:a1:62:64:06:5b:9c:cc:21:93:85
+                            d1:11:f8:43:14:83:bf:01:df:68:f3:d3:e3:30:70:6f
+                            aa:fc:85:b5:8b:28:fd:7c:9e:34:76:20:d9:50:21:c9
+                            f4:d4:d3:86:91:25:0f:bf:fc:f4:98:1a:03:4d:84:0a
+                            89:ef:c4:60:d4:0f:48:8a:bc:41:5a:82:83:9d:34:55
+                        Exponent: 65537 (0x10001)
+                X509V3 extensions:
+                    BasicConstraints: critical
+                        CA:TRUE, pathlen:2
+                    KeyUsage: critical
+                        Digital Signature, Certificate Sign, CRL Sign
+                    SubjectKeyIdentifier:
+                        6b:8e:48:95:13:a7:3e:3f:a0:82:78:12:83:bb:f8:23:ef:c8:b6:ab
+                    AuthorityKeyIdentifier:
+                        Keyid: b6:61:9f:12:af:4b:2e:00:0b:23:ce:00:46:dc:23:9b:f7:08:89:4b
+            Signature Algorithm: sha256WithRSAEncryption
+            Signature Value:
+                63:31:23:75:bf:6f:76:d5:8e:f9:6a:fb:76:d7:cc:57
+                a9:aa:d1:b5:c2:44:e9:63:77:58:89:72:50:ae:19:2c
+                91:7e:a7:66:fe:f3:d4:ef:29:ab:e8:8a:97:5c:6b:0d
+                ef:de:4b:0a:a2:d2:6d:9f:62:74:8d:2f:3d:28:34:d2
+                dd:8c:28:35:0e:8c:a7:fa:dd:61:3c:a5:c8:06:60:8a
+                0c:7a:3a:46:65:be:61:34:18:97:f6:25:45:2d:7d:d4
+                22:c0:db:ef:e1:ca:46:37:4a:c0:10:bc:8b:c8:b7:83
+                4f:70:1b:ef:d6:13:e6:2b:07:e1:2c:99:1b:10:33:2d
+                9e:ca:03:18:2a:d2:25:78:3f:63:25:57:bc:f8:d9:52
+                3c:2b:43:d2:44:0b:88:47:a2:4d:bc:98:e4:f5:7f:4e
+                0c:4a:a5:2c:57:62:17:5e:9e:b5:b9:d9:21:19:2e:d2
+                c9:3e:8d:a3:07:b2:35:ec:78:bf:b7:18:3d:8a:e2:86
+                58:02:c7:39:b3:37:6e:f1:4c:d8:9e:fb:5f:1b:64:de
+                35:ff:12:bc:fa:db:35:a4:4c:2a:4c:b9:04:3d:27:f8
+                30:b4:31:61:7d:80:55:37:ee:ad:01:a0:8b:5d:fd:4e
+                2e:6d:62:e5:11:b4:0b:6f:db:6e:50:1a:ae:e0:6f:99
+        Certificate:
+            Data:
+                Version: 3 (0x02)
+                Serial Number: 1000 (0x3E8)
+                Signature Algorithm: sha256WithRSAEncryption
+                Issuer: CN=My Root Certificate Authority,O=My Root CA,C=CN
+                Validity:
+                    Not Before: Dec 9 09:04:23 2025 GMT
+                    Not After : Dec 7 09:04:23 2035 GMT
+                Subject: CN=My Root Certificate Authority,O=My Root CA,C=CN
+                Subject Public Key Info:
+                    Public Key Algorithm: rsaEncryption
+                        Public-Key: (2048 bit)
+                        Modulus:
+                            cc:91:ee:70:02:ed:53:d2:79:65:57:f0:70:41:4d:af
+                            ba:26:a4:47:7e:e7:b0:b0:26:6b:e6:f7:b3:71:92:bc
+                            7d:19:d8:04:01:98:8d:74:66:d6:7d:f7:74:db:14:db
+                            48:37:0f:ee:0a:ea:5c:99:86:2a:3b:21:96:a7:a7:d6
+                            09:bd:11:db:4a:7c:c8:73:47:97:cd:8a:13:d2:6d:76
+                            b1:07:12:3d:6a:d5:98:36:fe:3f:0d:77:eb:62:e9:5b
+                            4a:b2:87:9a:0d:17:68:b7:75:12:81:f2:dc:b6:df:30
+                            ce:e6:9a:ae:5a:6a:90:f8:3a:a6:5c:7e:38:fa:7b:39
+                            06:d1:c5:a4:69:a7:9d:88:b6:67:c9:e6:7f:67:57:6a
+                            dc:11:b6:f9:c8:2e:3c:fc:18:84:3a:5d:cf:ee:d4:a7
+                            e4:68:a6:5d:e8:4a:a2:15:3c:7e:7f:84:65:48:b5:df
+                            a9:32:99:a8:41:7f:6d:29:5a:ad:52:c3:be:ef:d9:77
+                            3e:75:c4:aa:7c:bc:25:92:6a:3c:6c:0e:46:30:76:cf
+                            73:1c:9c:b2:ca:5d:e2:20:c1:f7:bc:22:d6:e8:28:76
+                            86:cd:c8:1f:d8:fd:36:16:ae:2d:70:81:9a:08:6c:73
+                            b1:db:7a:96:ae:a1:5b:75:15:ad:9b:cb:e7:4c:0a:97
+                        Exponent: 65537 (0x10001)
+                X509V3 extensions:
+                    BasicConstraints: critical
+                        CA:TRUE
+                    KeyUsage: critical
+                        Certificate Sign, CRL Sign
+                    SubjectKeyIdentifier:
+                        b6:61:9f:12:af:4b:2e:00:0b:23:ce:00:46:dc:23:9b:f7:08:89:4b
+                    CRLDistributionPoints:
+                        <unsupported>
+            Signature Algorithm: sha256WithRSAEncryption
+            Signature Value:
+                47:2c:91:19:4a:96:67:23:c9:c3:0f:03:5e:ca:99:68
+                b6:77:77:c9:2d:b2:b5:dd:6c:4d:6b:8a:98:ec:eb:f2
+                ed:2e:61:ef:27:85:6d:77:d7:14:c5:db:fc:a2:85:6e
+                3d:2b:3d:bc:d3:8c:e1:43:47:89:41:71:aa:7e:77:12
+                b6:8d:45:22:18:e7:27:8f:e1:91:bb:b2:b7:84:f9:ac
+                12:7b:49:5a:9a:64:c3:8d:2f:56:49:8f:c7:35:fc:40
+                54:86:10:15:58:d8:f4:48:6e:70:f0:b0:5a:c8:76:1d
+                79:73:fe:b3:ee:24:e5:80:d3:14:1f:ae:d2:96:09:3b
+                76:11:3a:a2:23:43:fa:40:b3:f0:f2:f5:d8:7e:2d:47
+                ae:f1:a0:23:64:94:af:5b:26:a2:91:58:ff:35:ee:ce
+                52:82:2a:bd:aa:13:70:e9:d1:58:f5:b1:66:c0:67:13
+                6c:a9:d0:75:ae:77:7f:4c:b1:db:62:27:71:94:1f:3e
+                b5:85:19:1c:a0:a1:5f:3b:bb:c5:36:0c:86:03:96:9e
+                4d:37:d4:0f:73:dc:08:56:a5:76:04:3f:5c:a3:d1:ca
+                27:df:f5:2d:61:f0:00:a8:01:0d:00:32:52:08:20:ae
+                8d:47:7a:34:cd:68:bc:06:bf:aa:36:7d:97:7e:b0:21

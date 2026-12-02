@@ -45,32 +45,6 @@ static const char RESP_OK[] = "HTTP/1.0 200 OK\r\n"
                               "\r\n"
                               "12345";
 
-static const char RESP_DUP_CT_SAME[] = "HTTP/1.0 200 OK\r\n"
-                                       "Content-Type: application/ocsp-response\r\n"
-                                       "Content-Type: application/ocsp-response\r\n"
-                                       "Content-Length: 5\r\n"
-                                       "\r\n"
-                                       "12345";
-
-static const char RESP_DUP_CT_DIFF[] = "HTTP/1.0 200 OK\r\n"
-                                       "Content-Type: application/ocsp-response\r\n"
-                                       "Content-Type: text/plain\r\n"
-                                       "Content-Length: 5\r\n"
-                                       "\r\n"
-                                       "12345";
-
-static const char RESP_CT_MISMATCH[] = "HTTP/1.0 200 OK\r\n"
-                                       "Content-Type: text/html\r\n"
-                                       "Content-Length: 5\r\n"
-                                       "\r\n"
-                                       "12345";
-
-static const char RESP_HTTP11[] = "HTTP/1.1 200 OK\r\n"
-                                  "Content-Type: application/ocsp-response\r\n"
-                                  "Content-Length: 5\r\n"
-                                  "\r\n"
-                                  "12345";
-
 static const char RESP_MALFORMED[] = "INVALID 200 OK\r\n"
                                      "Content-Length: 5\r\n"
                                      "\r\n"
@@ -83,47 +57,11 @@ static const char RESP_OBSFOLD[] = "HTTP/1.0 200 OK\r\n"
                                    "\r\n"
                                    "12345";
 
-static const char RESP_STATUS_SIGNED[] = "HTTP/1.0 +200 OK\r\n"
-                                         "Content-Length: 5\r\n"
-                                         "\r\n"
-                                         "12345";
-
-static const char RESP_STATUS_TRAILING[] = "HTTP/1.0 200OK\r\n"
-                                           "Content-Length: 5\r\n"
-                                           "\r\n"
-                                           "12345";
-
-static const char RESP_STATUS_LEADING_ZERO[] = "HTTP/1.0 0200 OK\r\n"
-                                               "Content-Length: 5\r\n"
-                                               "\r\n"
-                                               "12345";
-
-static const char RESP_STATUS_4DIGIT[] = "HTTP/1.0 2000 OK\r\n"
-                                         "Content-Length: 5\r\n"
-                                         "\r\n"
-                                         "12345";
-
-static const char RESP_CHUNKED[] = "HTTP/1.1 200 OK\r\n"
-                                   "Transfer-Encoding: chunked\r\n"
-                                   "\r\n"
-                                   "5\r\n12345\r\n0\r\n\r\n";
-
 static const char RESP_TE_IDENTITY[] = "HTTP/1.1 200 OK\r\n"
                                        "Transfer-Encoding: identity\r\n"
                                        "Content-Length: 5\r\n"
                                        "\r\n"
                                        "12345";
-
-static const char RESP_REDIRECT[] = "HTTP/1.1 302 Found\r\n"
-                                    "Location: /other\r\n"
-                                    "Content-Length: 0\r\n"
-                                    "\r\n";
-
-static const char RESP_500_TEXT[] = "HTTP/1.1 500 Internal Server Error\r\n"
-                                    "Content-Type: text/html\r\n"
-                                    "Content-Length: 5\r\n"
-                                    "\r\n"
-                                    "error";
 
 /* Drive Exchange until completion/error; return the final ret, out params and the
  * number of would-block (BSL_UIO_IO_BUSY) returns. */
@@ -152,86 +90,6 @@ static int32_t HttpTestDrive(HITLS_HTTP_ReqCtx *ctx, const uint8_t **body, uint3
 }
 
 /**
- * @test  SDV_BSL_HTTP_CTX_TC001
- * @title  ReqCtxNew main path
- * @precon  nan
- * @brief
- *    1. Create a stub uio.
- *    2. Call HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp"). Expected result 2 is obtained.
- * @expect
- *    1. The uio is created successfully.
- *    2. Return a non-NULL context whose request line is accumulated, security limits are the
- *       defaults and the state is INIT.
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_CTX_TC001(void)
-{
-    HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    ASSERT_EQ(ctx->state, HITLS_HTTP_STATE_INIT);
-    ASSERT_EQ(ctx->maxRespLen, HITLS_HTTP_DEFAULT_MAX_RESP_LEN);
-    ASSERT_EQ(ctx->maxHdrLines, HITLS_HTTP_DEFAULT_MAX_RESP_HDR_LINES);
-    ASSERT_TRUE(strcmp(ctx->path, "/responder/ocsp") == 0);
-    uint32_t hdrLen = 0;
-    const char *hdr = (const char *)HttpTestGetReqHdr(ctx, &hdrLen);
-    ASSERT_TRUE(hdr != NULL);
-    ASSERT_TRUE(HttpTestHdrContains(hdr, hdrLen, "POST /responder/ocsp HTTP/1.0\r\n"));
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-    ASSERT_TRUE(true);
-EXIT:
-    return;
-}
-/* END_CASE */
-
-/**
- * @test  SDV_BSL_HTTP_CTX_TC002
- * @title  ReqCtxNew with uio NULL
- * @precon  nan
- * @brief
- *    1. Call HITLS_HTTP_ReqCtxNew(NULL, HITLS_HTTP_METHOD_POST, "/responder/ocsp").
- * @expect
- *    1. Return NULL.
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_CTX_TC002(void)
-{
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(NULL, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx == NULL);
-EXIT:
-    return;
-}
-/* END_CASE */
-
-/**
- * @test  SDV_BSL_HTTP_CTX_TC003
- * @title  ReqCtxNew with path NULL
- * @precon  nan
- * @brief
- *    1. Create a stub uio.
- *    2. Call HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, NULL).
- * @expect
- *    1. The uio is created successfully.
- *    2. Return NULL.
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_CTX_TC003(void)
-{
-    HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, NULL);
-    ASSERT_TRUE(ctx == NULL);
-    BSL_UIO_Free(uio);
-EXIT:
-    return;
-}
-/* END_CASE */
-
-/**
  * @test  SDV_BSL_HTTP_CTX_TC004
  * @title  ReqCtxNew with memory allocation failure
  * @precon  nan
@@ -258,77 +116,6 @@ void SDV_BSL_HTTP_CTX_TC004(void)
     BSL_UIO_Free(uio);
 EXIT:
     STUB_RESTORE(BSL_SAL_Calloc);
-    return;
-}
-/* END_CASE */
-
-/**
- * @test  SDV_BSL_HTTP_CTX_TC005
- * @title  SetReq main path
- * @precon  nan
- * @brief
- *    1. Create a context.
- *    2. Call HITLS_HTTP_ReqCtxSetReq with a 100-byte request body.
- * @expect
- *    1. The context is created successfully.
- *    2. Return 0 and the request header contains Content-Length: 100 and the request line,
- *       but no Host header (none was set).
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_CTX_TC005(void)
-{
-    HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    uint8_t der[100];
-    (void)memset(der, 0xAB, sizeof(der));
-    int32_t ret = HITLS_HTTP_ReqCtxSetReq(ctx, "application/ocsp-request", der, sizeof(der));
-    ASSERT_EQ(ret, BSL_SUCCESS);
-    uint32_t hdrLen = 0;
-    const char *hdr = (const char *)HttpTestGetReqHdr(ctx, &hdrLen);
-    ASSERT_TRUE(hdr != NULL);
-    ASSERT_TRUE(HttpTestHdrContains(hdr, hdrLen, "POST /responder/ocsp HTTP/1.0\r\n"));
-    ASSERT_TRUE(HttpTestHdrContains(hdr, hdrLen, "Content-Type: application/ocsp-request\r\n"));
-    ASSERT_TRUE(HttpTestHdrContains(hdr, hdrLen, "Content-Length: 100\r\n"));
-    /* No Host header is emitted unless set explicitly. */
-    ASSERT_TRUE(!HttpTestHdrContains(hdr, hdrLen, "Host:"));
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-EXIT:
-    return;
-}
-/* END_CASE */
-
-/**
- * @test  SDV_BSL_HTTP_CTX_TC006
- * @title  SetReq with an empty request body
- * @precon  nan
- * @brief
- *    1. Create a context.
- *    2. Call HITLS_HTTP_ReqCtxSetReq with a NULL body of length 0.
- * @expect
- *    1. The context is created successfully.
- *    2. Return 0 and the request header contains Content-Length: 0.
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_CTX_TC006(void)
-{
-    HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    int32_t ret = HITLS_HTTP_ReqCtxSetReq(ctx, "application/ocsp-request", NULL, 0);
-    ASSERT_EQ(ret, BSL_SUCCESS);
-    uint32_t hdrLen = 0;
-    const char *hdr = (const char *)HttpTestGetReqHdr(ctx, &hdrLen);
-    ASSERT_TRUE(hdr != NULL);
-    ASSERT_TRUE(HttpTestHdrContains(hdr, hdrLen, "Content-Length: 0\r\n"));
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-EXIT:
     return;
 }
 /* END_CASE */
@@ -439,481 +226,6 @@ EXIT:
 /* END_CASE */
 
 /**
- * @test  SDV_BSL_HTTP_CTX_TC027
- * @title  ReqCtxNew rejects an over-long path
- * @precon  nan
- * @brief
- *    1. Create a stub uio.
- *    2. Call HITLS_HTTP_ReqCtxNew with a path longer than the limit.
- * @expect
- *    1. The uio is created successfully.
- *    2. Return NULL.
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_CTX_TC027(void)
-{
-    HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    char longPath[HITLS_HTTP_MAX_PATH_LEN + 32];
-    (void)memset(longPath, 'a', sizeof(longPath) - 1);
-    longPath[sizeof(longPath) - 1] = '\0';
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, longPath);
-    ASSERT_TRUE(ctx == NULL);
-    BSL_UIO_Free(uio);
-EXIT:
-    return;
-}
-/* END_CASE */
-
-/**
- * @test  SDV_BSL_HTTP_CTX_TC028
- * @title  SetReq rejects an over-long Content-Type
- * @precon  nan
- * @brief
- *    1. Create a context.
- *    2. Call HITLS_HTTP_ReqCtxSetReq with a Content-Type longer than the limit.
- * @expect
- *    1. The context is created successfully.
- *    2. Return a non-zero parameter error.
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_CTX_TC028(void)
-{
-    HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    char longCt[HITLS_HTTP_MAX_CONTENT_TYPE_LEN + 32];
-    (void)memset(longCt, 'b', sizeof(longCt) - 1);
-    longCt[sizeof(longCt) - 1] = '\0';
-    int32_t ret = HITLS_HTTP_ReqCtxSetReq(ctx, longCt, NULL, 0);
-    ASSERT_NE(ret, BSL_SUCCESS);
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-EXIT:
-    return;
-}
-/* END_CASE */
-
-/**
- * @test  SDV_BSL_HTTP_ADDHEADER_TC001
- * @title  AddHeader main path
- * @precon  nan
- * @brief
- *    1. Create a context.
- *    2. Call HITLS_HTTP_ReqCtxAddHeader(ctx, "Accept", "application/ocsp-response").
- *    3. Call HITLS_HTTP_ReqCtxSetReq and inspect the request header buffer.
- * @expect
- *    1. The context is created successfully.
- *    2. Return 0.
- *    3. The request header contains the custom Accept header.
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_ADDHEADER_TC001(void)
-{
-    HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    int32_t ret = HITLS_HTTP_ReqCtxAddHeader(ctx, "Accept", "application/ocsp-response");
-    ASSERT_EQ(ret, BSL_SUCCESS);
-    ret = HITLS_HTTP_ReqCtxSetReq(ctx, "application/ocsp-request", NULL, 0);
-    ASSERT_EQ(ret, BSL_SUCCESS);
-    uint32_t hdrLen = 0;
-    const char *hdr = (const char *)HttpTestGetReqHdr(ctx, &hdrLen);
-    ASSERT_TRUE(hdr != NULL);
-    ASSERT_TRUE(HttpTestHdrContains(hdr, hdrLen, "Accept: application/ocsp-response\r\n"));
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-EXIT:
-    return;
-}
-/* END_CASE */
-
-/**
- * @test  SDV_BSL_HTTP_ADDHEADER_TC002
- * @title  AddHeader with NULL parameters
- * @precon  nan
- * @brief
- *    1. Create a context.
- *    2. Call HITLS_HTTP_ReqCtxAddHeader(NULL, "Accept", "x"), then with name NULL,
- *       then with value NULL.
- * @expect
- *    1. The context is created successfully.
- *    2. All calls return a non-zero parameter error.
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_ADDHEADER_TC002(void)
-{
-    HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    int32_t ret = HITLS_HTTP_ReqCtxAddHeader(NULL, "Accept", "x");
-    ASSERT_NE(ret, BSL_SUCCESS);
-    ret = HITLS_HTTP_ReqCtxAddHeader(ctx, NULL, "x");
-    ASSERT_NE(ret, BSL_SUCCESS);
-    ret = HITLS_HTTP_ReqCtxAddHeader(ctx, "Accept", NULL);
-    ASSERT_NE(ret, BSL_SUCCESS);
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-EXIT:
-    return;
-}
-/* END_CASE */
-
-/**
- * @test  SDV_BSL_HTTP_ADDHEADER_TC003
- * @title  AddHeader rejects framing headers but accepts Host
- * @precon  nan
- * @brief
- *    1. Create a context.
- *    2. Call HITLS_HTTP_ReqCtxAddHeader with "Host", "Content-Type" and
- *       "Content-Length" as header names.
- * @expect
- *    1. The context is created successfully.
- *    2. "Host" is accepted (a normal header); "Content-Type"/"Content-Length"
- *       are rejected with a non-zero parameter error.
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_ADDHEADER_TC003(void)
-{
-    HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    ASSERT_EQ(HITLS_HTTP_ReqCtxAddHeader(ctx, "Host", "evil.com"), BSL_SUCCESS);
-    ASSERT_NE(HITLS_HTTP_ReqCtxAddHeader(ctx, "Content-Type", "text/html"), BSL_SUCCESS);
-    ASSERT_NE(HITLS_HTTP_ReqCtxAddHeader(ctx, "Content-Length", "9999"), BSL_SUCCESS);
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-EXIT:
-    return;
-}
-/* END_CASE */
-
-/**
- * @test  SDV_BSL_HTTP_ADDHEADER_TC004
- * @title  AddHeader rejects header injection characters
- * @precon  nan
- * @brief
- *    1. Create a context.
- *    2. Call HITLS_HTTP_ReqCtxAddHeader(ctx, "X-Extra", "1\r\nSet-Cookie: evil=1").
- * @expect
- *    1. The context is created successfully.
- *    2. Return a non-zero parameter error.
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_ADDHEADER_TC004(void)
-{
-    HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    int32_t ret = HITLS_HTTP_ReqCtxAddHeader(ctx, "X-Extra", "1\r\nSet-Cookie: evil=1");
-    ASSERT_NE(ret, BSL_SUCCESS);
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-EXIT:
-    return;
-}
-/* END_CASE */
-
-/**
- * @test  SDV_BSL_HTTP_ADDHEADER_TC005
- * @title  AddHeader after SetReq succeeds (header and req are order-independent)
- * @precon  nan
- * @brief
- *    1. Create a context and call HITLS_HTTP_ReqCtxSetReq.
- *    2. Call HITLS_HTTP_ReqCtxAddHeader(ctx, "X-Extra", "1").
- * @expect
- *    1. SetReq succeeds.
- *    2. AddHeader succeeds and the custom header is appended to the request header.
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_ADDHEADER_TC005(void)
-{
-    HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    int32_t ret = HITLS_HTTP_ReqCtxSetReq(ctx, "application/ocsp-request", NULL, 0);
-    ASSERT_EQ(ret, BSL_SUCCESS);
-    ret = HITLS_HTTP_ReqCtxAddHeader(ctx, "X-Extra", "1");
-    ASSERT_EQ(ret, BSL_SUCCESS);
-    uint32_t hdrLen = 0;
-    const char *hdr = (const char *)HttpTestGetReqHdr(ctx, &hdrLen);
-    ASSERT_TRUE(hdr != NULL);
-    ASSERT_TRUE(HttpTestHdrContains(hdr, hdrLen, "X-Extra: 1\r\n"));
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-EXIT:
-    return;
-}
-/* END_CASE */
-
-/**
- * @test  SDV_BSL_HTTP_ADDHEADER_TC006
- * @title  AddHeader rejects an over-long header value
- * @precon  nan
- * @brief
- *    1. Create a context.
- *    2. Call HITLS_HTTP_ReqCtxAddHeader with a value longer than the limit.
- * @expect
- *    1. The context is created successfully.
- *    2. Return a non-zero parameter error.
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_ADDHEADER_TC006(void)
-{
-    HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    char longVal[HITLS_HTTP_MAX_HDR_VALUE_LEN + 32];
-    (void)memset(longVal, 'c', sizeof(longVal) - 1);
-    longVal[sizeof(longVal) - 1] = '\0';
-    int32_t ret = HITLS_HTTP_ReqCtxAddHeader(ctx, "X-Extra", longVal);
-    ASSERT_NE(ret, BSL_SUCCESS);
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-EXIT:
-    return;
-}
-/* END_CASE */
-
-/**
- * @test  SDV_BSL_HTTP_ADDHEADER_TC007
- * @title  AddHeader rejects an over-long header name
- * @precon  nan
- * @brief
- *    1. Create a context.
- *    2. Call HITLS_HTTP_ReqCtxAddHeader with a name longer than the limit.
- * @expect
- *    1. The context is created successfully.
- *    2. Return a non-zero parameter error.
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_ADDHEADER_TC007(void)
-{
-    HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    char longName[HITLS_HTTP_MAX_HDR_NAME_LEN + 32];
-    (void)memset(longName, 'd', sizeof(longName) - 1);
-    longName[sizeof(longName) - 1] = '\0';
-    int32_t ret = HITLS_HTTP_ReqCtxAddHeader(ctx, longName, "1");
-    ASSERT_NE(ret, BSL_SUCCESS);
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-EXIT:
-    return;
-}
-/* END_CASE */
-
-/**
- * @test  SDV_BSL_HTTP_ADDHEADER_TC008
- * @title  AddHeader header count limit is enforced
- * @precon  nan
- * @brief
- *    1. Create a context with max header lines set to 2.
- *    2. Add three custom headers.
- * @expect
- *    1. The context is configured successfully.
- *    2. The first two succeed and the third returns a parameter error.
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_ADDHEADER_TC008(void)
-{
-    HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    uint32_t maxLines = 2;
-    int32_t ret = HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_SET_MAX_RESP_HDR_LINES, &maxLines, sizeof(maxLines));
-    ASSERT_EQ(ret, BSL_SUCCESS);
-    ret = HITLS_HTTP_ReqCtxAddHeader(ctx, "X-A", "1");
-    ASSERT_EQ(ret, BSL_SUCCESS);
-    ret = HITLS_HTTP_ReqCtxAddHeader(ctx, "X-B", "2");
-    ASSERT_EQ(ret, BSL_SUCCESS);
-    ret = HITLS_HTTP_ReqCtxAddHeader(ctx, "X-C", "3");
-    ASSERT_NE(ret, BSL_SUCCESS);
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-EXIT:
-    return;
-}
-/* END_CASE */
-
-/**
- * @test  SDV_BSL_HTTP_CTRL_TC001
- * @title  Set and get MAX_RESP_LEN
- * @precon  nan
- * @brief
- *    1. Create a context.
- *    2. Set the max response length to 50KB and read it back.
- * @expect
- *    1. The context is created successfully.
- *    2. Both calls return 0 and the read-back value equals 50KB.
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_CTRL_TC001(void)
-{
-    HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    uint32_t setLen = 50 * 1024;
-    int32_t ret = HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_SET_MAX_RESP_LEN, &setLen, sizeof(setLen));
-    ASSERT_EQ(ret, BSL_SUCCESS);
-    uint32_t getLen = 0;
-    ret = HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_GET_MAX_RESP_LEN, &getLen, sizeof(getLen));
-    ASSERT_EQ(ret, BSL_SUCCESS);
-    ASSERT_EQ(getLen, setLen);
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-EXIT:
-    return;
-}
-/* END_CASE */
-
-/**
- * @test  SDV_BSL_HTTP_CTRL_TC002
- * @title  Set and get MAX_RESP_HDR_LINES
- * @precon  nan
- * @brief
- *    1. Create a context.
- *    2. Set the max response header lines to 128 and read it back.
- * @expect
- *    1. The context is created successfully.
- *    2. Both calls return 0 and the read-back value equals 128.
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_CTRL_TC002(void)
-{
-    HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    uint32_t setLines = 128;
-    int32_t ret = HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_SET_MAX_RESP_HDR_LINES, &setLines, sizeof(setLines));
-    ASSERT_EQ(ret, BSL_SUCCESS);
-    uint32_t getLines = 0;
-    ret = HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_GET_MAX_RESP_HDR_LINES, &getLines, sizeof(getLines));
-    ASSERT_EQ(ret, BSL_SUCCESS);
-    ASSERT_EQ(getLines, setLines);
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-EXIT:
-    return;
-}
-/* END_CASE */
-
-/**
- * @test  SDV_BSL_HTTP_CTRL_TC003
- * @title  Set EXP_CONTENT_TYPE stores a deep copy
- * @precon  nan
- * @brief
- *    1. Create a context.
- *    2. Set the expected Content-Type to "application/ocsp-response".
- * @expect
- *    1. The context is created successfully.
- *    2. The call returns 0 and ctx->expectedCt is a deep copy.
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_CTRL_TC003(void)
-{
-    HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    int32_t ret = HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_SET_EXP_CONTENT_TYPE, "application/ocsp-response", 0);
-    ASSERT_EQ(ret, BSL_SUCCESS);
-    ASSERT_TRUE(ctx->expectedCt != NULL);
-    ASSERT_TRUE(strcmp(ctx->expectedCt, "application/ocsp-response") == 0);
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-EXIT:
-    return;
-}
-/* END_CASE */
-
-/**
- * @test  SDV_BSL_HTTP_CTRL_TC004
- * @title  Set EXP_CONTENT_TYPE with NULL clears the value
- * @precon  nan
- * @brief
- *    1. Create a context and set an expected Content-Type.
- *    2. Set the expected Content-Type to NULL.
- * @expect
- *    1. The context is created successfully.
- *    2. The call returns 0 and ctx->expectedCt becomes NULL.
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_CTRL_TC004(void)
-{
-    HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    int32_t ret = HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_SET_EXP_CONTENT_TYPE, "application/ocsp-response", 0);
-    ASSERT_EQ(ret, BSL_SUCCESS);
-    ASSERT_TRUE(ctx->expectedCt != NULL);
-    ret = HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_SET_EXP_CONTENT_TYPE, NULL, 0);
-    ASSERT_EQ(ret, BSL_SUCCESS);
-    ASSERT_TRUE(ctx->expectedCt == NULL);
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-EXIT:
-    return;
-}
-/* END_CASE */
-
-/**
- * @test  SDV_BSL_HTTP_CTRL_TC005
- * @title  Invalid Ctrl command is rejected
- * @precon  nan
- * @brief
- *    1. Create a context.
- *    2. Call HITLS_HTTP_ReqCtxCtrl with cmd 9999.
- * @expect
- *    1. The context is created successfully.
- *    2. Return a non-zero parameter error.
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_CTRL_TC005(void)
-{
-    HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    uint32_t val = 0;
-    int32_t ret = HITLS_HTTP_ReqCtxCtrl(ctx, 9999, &val, sizeof(val));
-    ASSERT_NE(ret, BSL_SUCCESS);
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-EXIT:
-    return;
-}
-/* END_CASE */
-
-/**
  * @test  SDV_BSL_HTTP_CTRL_TC006
  * @title  AddHeader("Host") appends the Host header, order-independent with SetReq
  * @precon  nan
@@ -958,203 +270,6 @@ EXIT:
 /* END_CASE */
 
 /**
- * @test  SDV_BSL_HTTP_CTRL_TC007
- * @title  AddHeader("Host") rejects NULL and bad values
- * @precon  nan
- * @brief
- *    1. Create a context (host unset by default).
- *    2. Add the Host header with a NULL, a control-character and an over-long value.
- * @expect
- *    1. The context is created with no Host header.
- *    2. Every call returns a non-zero parameter error (no NULL/fallback value;
- *       values are subject to the regular header value limits).
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_CTRL_TC007(void)
-{
-    HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    ASSERT_EQ(HITLS_HTTP_ReqCtxAddHeader(ctx, "Host", NULL), BSL_HTTP_ERR_PARAM);
-    ASSERT_EQ(HITLS_HTTP_ReqCtxAddHeader(ctx, "Host", "bad\r\nX-Inject: 1"), BSL_HTTP_ERR_PARAM);
-    char tooLong[HITLS_HTTP_MAX_HDR_VALUE_LEN + 2];
-    (void)memset(tooLong, 'a', sizeof(tooLong) - 1);
-    tooLong[sizeof(tooLong) - 1] = '\0';
-    ASSERT_EQ(HITLS_HTTP_ReqCtxAddHeader(ctx, "Host", tooLong), BSL_HTTP_ERR_PARAM);
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-EXIT:
-    return;
-}
-/* END_CASE */
-
-/**
- * @test  SDV_BSL_HTTP_CTRL_TC008
- * @title  SET ctrl commands are rejected once the transfer starts
- * @precon  nan
- * @brief
- *    1. Set a request body and drive Exchange once so the state leaves INIT.
- *    2. Apply SET_MAX_RESP_LEN, SET_EXP_CONTENT_TYPE and SET_TIMEOUT.
- * @expect
- *    1. Exchange returns IN_PROGRESS.
- *    2. Every SET command returns BSL_HTTP_ERR_PARAM (transfer settings are frozen).
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_CTRL_TC008(void)
-{
-    HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "application/ocsp-request", NULL, 0), BSL_SUCCESS);
-    g_httpWriteBlockFirst = 1;
-    const uint8_t *body = NULL;
-    uint32_t len = 0;
-    ASSERT_EQ(HITLS_HTTP_ReqCtxExchange(ctx, &body, &len), BSL_UIO_IO_BUSY);
-    uint32_t v = 1024;
-    ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_SET_MAX_RESP_LEN, &v, sizeof(v)), BSL_HTTP_ERR_PARAM);
-    ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_SET_EXP_CONTENT_TYPE, "text/html", 0), BSL_HTTP_ERR_PARAM);
-    ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_SET_TIMEOUT, &v, sizeof(v)), BSL_HTTP_ERR_PARAM);
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-EXIT:
-    return;
-}
-/* END_CASE */
-
-/**
- * @test  SDV_BSL_HTTP_CTRL_TC009
- * @title  Setting a 0 response limit is rejected
- * @precon  nan
- * @brief
- *    1. Set SET_MAX_RESP_LEN and SET_MAX_RESP_HDR_LINES to 0.
- *    2. Read both limits back.
- * @expect
- *    1. Both SET calls return BSL_HTTP_ERR_PARAM (0 would reject every real response).
- *    2. The limits are unchanged (the defaults).
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_CTRL_TC009(void)
-{
-    HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    uint32_t zero = 0;
-    ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_SET_MAX_RESP_LEN, &zero, sizeof(zero)), BSL_HTTP_ERR_PARAM);
-    ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_SET_MAX_RESP_HDR_LINES, &zero, sizeof(zero)),
-              BSL_HTTP_ERR_PARAM);
-    uint32_t getLen = 0;
-    ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_GET_MAX_RESP_LEN, &getLen, sizeof(getLen)), BSL_SUCCESS);
-    ASSERT_EQ(getLen, HITLS_HTTP_DEFAULT_MAX_RESP_LEN);
-    uint32_t getLines = 0;
-    ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_GET_MAX_RESP_HDR_LINES, &getLines, sizeof(getLines)),
-              BSL_SUCCESS);
-    ASSERT_EQ(getLines, HITLS_HTTP_DEFAULT_MAX_RESP_HDR_LINES);
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-EXIT:
-    return;
-}
-/* END_CASE */
-
-/**
- * @test  SDV_BSL_HTTP_CTRL_TC010
- * @title  Set/get max response line length and reject out-of-range values
- * @precon  nan
- * @brief
- *    1. Set SET_MAX_LINE_LEN to 2048 and read it back.
- *    2. Set it to 0 and to MAX_LINE_LEN + 1.
- * @expect
- *    1. GET returns 2048.
- *    2. Both out-of-range SET calls return BSL_HTTP_ERR_PARAM and the value is unchanged.
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_CTRL_TC010(void)
-{
-    HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    uint32_t lineLen = 2048;
-    ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_SET_MAX_LINE_LEN, &lineLen, sizeof(lineLen)), BSL_SUCCESS);
-    uint32_t getLine = 0;
-    ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_GET_MAX_LINE_LEN, &getLine, sizeof(getLine)), BSL_SUCCESS);
-    ASSERT_EQ(getLine, 2048);
-    uint32_t bad = 0;
-    ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_SET_MAX_LINE_LEN, &bad, sizeof(bad)), BSL_HTTP_ERR_PARAM);
-    bad = HITLS_HTTP_MAX_LINE_LEN + 1;
-    ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_SET_MAX_LINE_LEN, &bad, sizeof(bad)), BSL_HTTP_ERR_PARAM);
-    getLine = 0;
-    ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_GET_MAX_LINE_LEN, &getLine, sizeof(getLine)), BSL_SUCCESS);
-    ASSERT_EQ(getLine, 2048);
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-EXIT:
-    return;
-}
-/* END_CASE */
-
-/**
- * @test  SDV_BSL_HTTP_CTRL_TC011
- * @title  A response line longer than maxLineLen is rejected
- * @precon  nan
- * @brief
- *    1. Set maxLineLen to the minimum and drive a short-header response.
- *    2. On a fresh context, drive a response with a header line over the limit.
- * @expect
- *    1. The short response completes.
- *    2. Exchange returns BSL_HTTP_ERR_RESP_LINE_TOO_LONG.
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_CTRL_TC011(void)
-{
-    HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    uint32_t lineLen = HITLS_HTTP_MIN_LINE_LEN;
-    ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_SET_MAX_LINE_LEN, &lineLen, sizeof(lineLen)), BSL_SUCCESS);
-    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "application/ocsp-request", NULL, 0), BSL_SUCCESS);
-    HttpTestSetResponse(RESP_OK);
-    const uint8_t *body = NULL;
-    uint32_t len = 0;
-    ASSERT_EQ(HttpTestDrive(ctx, &body, &len, NULL), BSL_SUCCESS);
-    HITLS_HTTP_ReqCtxFree(ctx);
-
-    HttpTestReset();
-    ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_SET_MAX_LINE_LEN, &lineLen, sizeof(lineLen)), BSL_SUCCESS);
-    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "application/ocsp-request", NULL, 0), BSL_SUCCESS);
-    char resp[1024];
-    int pos = snprintf(resp, sizeof(resp), "HTTP/1.0 200 OK\r\nX-Long: ");
-    ASSERT_TRUE(pos > 0 && (uint32_t)pos < sizeof(resp));
-    for (int i = 0; i < 300; i++) {
-        resp[pos++] = 'a';
-    }
-    resp[pos++] = '\r';
-    resp[pos++] = '\n';
-    resp[pos++] = '\r';
-    resp[pos++] = '\n';
-    HttpTestSetResponseBuf((const uint8_t *)resp, (uint32_t)pos);
-    body = NULL;
-    len = 0;
-    ASSERT_EQ(HttpTestDrive(ctx, &body, &len, NULL), BSL_HTTP_ERR_RESP_LINE_TOO_LONG);
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-EXIT:
-    return;
-}
-/* END_CASE */
-
-/**
  * @test  SDV_BSL_HTTP_PARSE_TC001
  * @title  HttpParseDecimal ignores a stale errno
  * @precon  nan
@@ -1178,39 +293,6 @@ void SDV_BSL_HTTP_PARSE_TC001(void)
     errno = 0;
     ASSERT_EQ(HttpParseDecimal("12345", &len), HITLS_HTTP_DECIMAL_PARSE_OK);
     ASSERT_EQ(len, 12345);
-EXIT:
-    return;
-}
-/* END_CASE */
-
-/**
- * @test  SDV_BSL_HTTP_PARSE_TC002
- * @title  HttpParseStatusLine validates the minor-version token
- * @precon  nan
- * @brief
- *    1. Parse malformed versions (empty, non-digit, trailing-garbage minor).
- *    2. Parse valid versions.
- * @expect
- *    1. "HTTP/1. ", "HTTP/1.x", "HTTP/1.1x" are rejected.
- *    2. "HTTP/1.1" and "HTTP/1.12" are accepted with the correct code.
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_PARSE_TC002(void)
-{
-    char line[64];
-    uint32_t code = 0;
-    (void)snprintf(line, sizeof(line), "HTTP/1. 200 OK");
-    ASSERT_NE(HttpParseStatusLine(line, &code), HITLS_HTTP_STATUS_PARSE_OK);
-    (void)snprintf(line, sizeof(line), "HTTP/1.x 200 OK");
-    ASSERT_NE(HttpParseStatusLine(line, &code), HITLS_HTTP_STATUS_PARSE_OK);
-    (void)snprintf(line, sizeof(line), "HTTP/1.1x 200 OK");
-    ASSERT_NE(HttpParseStatusLine(line, &code), HITLS_HTTP_STATUS_PARSE_OK);
-    (void)snprintf(line, sizeof(line), "HTTP/1.1 200 OK");
-    ASSERT_EQ(HttpParseStatusLine(line, &code), HITLS_HTTP_STATUS_PARSE_OK);
-    ASSERT_EQ(code, 200);
-    (void)snprintf(line, sizeof(line), "HTTP/1.12 404 Not Found");
-    ASSERT_EQ(HttpParseStatusLine(line, &code), HITLS_HTTP_STATUS_PARSE_OK);
-    ASSERT_EQ(code, 404);
 EXIT:
     return;
 }
@@ -1245,165 +327,6 @@ EXIT:
 /* END_CASE */
 
 /**
- * @test  SDV_BSL_HTTP_EXCHANGE_TC001
- * @title  Non-blocking full send/receive round trip
- * @precon  nan
- * @brief
- *    1. Create a context and set a request body.
- *    2. Drive HITLS_HTTP_ReqCtxExchange until completion.
- * @expect
- *    1. The request is configured successfully.
- *    2. Exchange returns BSL_SUCCESS, the request was sent and the response body is returned.
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_EXCHANGE_TC001(void)
-{
-    HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    const uint8_t reqBody[] = "abcdef";
-    int32_t ret = HITLS_HTTP_ReqCtxSetReq(ctx, "application/ocsp-request", reqBody, sizeof(reqBody) - 1);
-    ASSERT_EQ(ret, BSL_SUCCESS);
-    HttpTestSetResponse(RESP_OK);
-    const uint8_t *body = NULL;
-    uint32_t len = 0;
-    uint32_t progress = 0;
-    ret = HttpTestDrive(ctx, &body, &len, &progress);
-    ASSERT_EQ(ret, BSL_SUCCESS);
-    ASSERT_EQ(len, 5);
-    ASSERT_TRUE(body != NULL && memcmp(body, "12345", 5) == 0);
-    ASSERT_TRUE(HttpTestWrittenContains("POST /responder/ocsp HTTP/1.0\r\n"));
-    ASSERT_TRUE(HttpTestWrittenContains("Content-Length: 6\r\n"));
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-EXIT:
-    return;
-}
-/* END_CASE */
-
-/**
- * @test  SDV_BSL_HTTP_EXCHANGE_TC002
- * @title  Non-blocking retry does not lose intermediate state
- * @precon  nan
- * @brief
- *    1. Create a context and set a request body.
- *    2. Make the first write and the first read report would-block.
- *    3. Drive HITLS_HTTP_ReqCtxExchange repeatedly until completion.
- * @expect
- *    1. The request is configured successfully.
- *    2. The first write and the first read block once.
- *    3. Exchange returns at least twice BSL_UIO_IO_BUSY and finally BSL_SUCCESS
- *       with the correct response body.
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_EXCHANGE_TC002(void)
-{
-    HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    const uint8_t reqBody[] = "abcdef";
-    int32_t ret = HITLS_HTTP_ReqCtxSetReq(ctx, "application/ocsp-request", reqBody, sizeof(reqBody) - 1);
-    ASSERT_EQ(ret, BSL_SUCCESS);
-    HttpTestSetResponse(RESP_OK);
-    g_httpWriteBlockFirst = 1;
-    g_httpReadBlockFirst = 1;
-    const uint8_t *body = NULL;
-    uint32_t len = 0;
-    uint32_t progress = 0;
-    ret = HttpTestDrive(ctx, &body, &len, &progress);
-    ASSERT_EQ(ret, BSL_SUCCESS);
-    ASSERT_TRUE(progress >= 2);
-    ASSERT_EQ(len, 5);
-    ASSERT_TRUE(body != NULL && memcmp(body, "12345", 5) == 0);
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-EXIT:
-    return;
-}
-/* END_CASE */
-
-/**
- * @test  SDV_BSL_HTTP_EXCHANGE_TC003
- * @title  Blocking mode loops until completion
- * @precon  nan
- * @brief
- *    1. Create a context and set a request body.
- *    2. Loop HITLS_HTTP_ReqCtxExchange like a blocking adapter until completion.
- * @expect
- *    1. The request is configured successfully.
- *    2. Exchange finally returns BSL_SUCCESS with the correct response body.
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_EXCHANGE_TC003(void)
-{
-    HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    const uint8_t reqBody[] = "abcdef";
-    int32_t ret = HITLS_HTTP_ReqCtxSetReq(ctx, "application/ocsp-request", reqBody, sizeof(reqBody) - 1);
-    ASSERT_EQ(ret, BSL_SUCCESS);
-    HttpTestSetResponse(RESP_OK);
-    const uint8_t *body = NULL;
-    uint32_t len = 0;
-    uint32_t progress = 0;
-    ret = HttpTestDrive(ctx, &body, &len, &progress);
-    ASSERT_EQ(ret, BSL_SUCCESS);
-    ASSERT_EQ(len, 5);
-    ASSERT_TRUE(body != NULL && memcmp(body, "12345", 5) == 0);
-    (void)progress;
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-EXIT:
-    return;
-}
-/* END_CASE */
-
-/**
- * @test  SDV_BSL_HTTP_EXCHANGE_TC004
- * @title  Response header line limit is enforced
- * @precon  nan
- * @brief
- *    1. Create a context with max header lines set to 2.
- *    2. Drive Exchange against a response with 3 header lines.
- * @expect
- *    1. The context is configured successfully.
- *    2. Exchange returns BSL_HTTP_ERR_RESP_HDR_LINES.
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_EXCHANGE_TC004(void)
-{
-    HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    uint32_t maxLines = 2;
-    int32_t ret = HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_SET_MAX_RESP_HDR_LINES, &maxLines, sizeof(maxLines));
-    ASSERT_EQ(ret, BSL_SUCCESS);
-    ret = HITLS_HTTP_ReqCtxSetReq(ctx, "application/ocsp-request", NULL, 0);
-    ASSERT_EQ(ret, BSL_SUCCESS);
-    HttpTestSetResponse("HTTP/1.0 200 OK\r\n"
-                        "Content-Type: application/ocsp-response\r\n"
-                        "Content-Length: 1\r\n"
-                        "X-Extra: 1\r\n"
-                        "\r\n"
-                        "b");
-    ret = HttpTestDrive(ctx, NULL, NULL, NULL);
-    ASSERT_EQ(ret, BSL_HTTP_ERR_RESP_HDR_LINES);
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-EXIT:
-    return;
-}
-/* END_CASE */
-
-/**
  * @test  SDV_BSL_HTTP_EXCHANGE_TC015
  * @title  Transfer-Encoding is rejected
  * @precon  nan
@@ -1431,377 +354,6 @@ void SDV_BSL_HTTP_EXCHANGE_TC015(void)
     ret = HttpTestDrive(ctx, &body, &len, NULL);
     ASSERT_EQ(ret, BSL_HTTP_ERR_RESP_PARSE);
     ASSERT_TRUE(body == NULL);
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-EXIT:
-    return;
-}
-/* END_CASE */
-
-/**
- * @test  SDV_BSL_HTTP_EXCHANGE_TC016
- * @title  Redirect status is rejected
- * @precon  nan
- * @brief
- *    1. Create a context and set a request body.
- *    2. Drive Exchange against a 302 Found response.
- * @expect
- *    1. The request is configured successfully.
- *    2. Exchange returns BSL_HTTP_ERR_RESP_STATUS: any non-200 status stops the transfer.
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_EXCHANGE_TC016(void)
-{
-    HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    int32_t ret = HITLS_HTTP_ReqCtxSetReq(ctx, "application/ocsp-request", NULL, 0);
-    ASSERT_EQ(ret, BSL_SUCCESS);
-    HttpTestSetResponse(RESP_REDIRECT);
-    ret = HttpTestDrive(ctx, NULL, NULL, NULL);
-    ASSERT_EQ(ret, BSL_HTTP_ERR_RESP_STATUS);
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-EXIT:
-    return;
-}
-/* END_CASE */
-
-/**
- * @test  SDV_BSL_HTTP_EXCHANGE_TC017
- * @title  Server error status is rejected before the Content-Type check
- * @precon  nan
- * @brief
- *    1. Create a context expecting "application/ocsp-response".
- *    2. Drive Exchange against a 500 response with Content-Type text/html.
- * @expect
- *    1. The context is configured successfully.
- *    2. Exchange returns BSL_HTTP_ERR_RESP_STATUS: the non-200 status stops the transfer
- *       before the Content-Type check is reached.
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_EXCHANGE_TC017(void)
-{
-    HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    int32_t ret = HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_SET_EXP_CONTENT_TYPE, "application/ocsp-response", 0);
-    ASSERT_EQ(ret, BSL_SUCCESS);
-    ret = HITLS_HTTP_ReqCtxSetReq(ctx, "application/ocsp-request", NULL, 0);
-    ASSERT_EQ(ret, BSL_SUCCESS);
-    HttpTestSetResponse(RESP_500_TEXT);
-    ret = HttpTestDrive(ctx, NULL, NULL, NULL);
-    ASSERT_EQ(ret, BSL_HTTP_ERR_RESP_STATUS);
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-EXIT:
-    return;
-}
-/* END_CASE */
-
-/**
- * @test  SDV_BSL_HTTP_EXCHANGE_TC005
- * @title  Response body size limit is enforced
- * @precon  nan
- * @brief
- *    1. Create a context with max response length set to 10.
- *    2. Drive Exchange against a response whose declared Content-Length exceeds the limit.
- *    3. Drive Exchange against a response without Content-Length whose body exceeds the limit.
- * @expect
- *    1. The context is configured successfully.
- *    2. Exchange returns BSL_HTTP_ERR_RESP_TOO_LARGE.
- *    3. Exchange returns BSL_HTTP_ERR_RESP_TOO_LARGE.
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_EXCHANGE_TC005(void)
-{
-    HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    uint32_t maxLen = 10;
-    int32_t ret = HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_SET_MAX_RESP_LEN, &maxLen, sizeof(maxLen));
-    ASSERT_EQ(ret, BSL_SUCCESS);
-    ret = HITLS_HTTP_ReqCtxSetReq(ctx, "application/ocsp-request", NULL, 0);
-    ASSERT_EQ(ret, BSL_SUCCESS);
-    /* Declared Content-Length exceeds the limit. */
-    HttpTestSetResponse("HTTP/1.0 200 OK\r\n"
-                        "Content-Length: 20\r\n"
-                        "\r\n"
-                        "01234567890123456789");
-    ret = HttpTestDrive(ctx, NULL, NULL, NULL);
-    ASSERT_EQ(ret, BSL_HTTP_ERR_RESP_TOO_LARGE);
-    /* The first failure latched the ERROR state, so the close-delimited scenario
-     * must run on a fresh context to actually exercise the parser. */
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-    HttpTestReset();
-    uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    ret = HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_SET_MAX_RESP_LEN, &maxLen, sizeof(maxLen));
-    ASSERT_EQ(ret, BSL_SUCCESS);
-    ret = HITLS_HTTP_ReqCtxSetReq(ctx, "application/ocsp-request", NULL, 0);
-    ASSERT_EQ(ret, BSL_SUCCESS);
-    /* No Content-Length, body grows past the limit. */
-    HttpTestSetResponse("HTTP/1.0 200 OK\r\n"
-                        "\r\n"
-                        "012345678901234567890123456789");
-    ret = HttpTestDrive(ctx, NULL, NULL, NULL);
-    ASSERT_EQ(ret, BSL_HTTP_ERR_RESP_TOO_LARGE);
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-EXIT:
-    return;
-}
-/* END_CASE */
-
-/**
- * @test  SDV_BSL_HTTP_EXCHANGE_TC006
- * @title  Content-Type mismatch is rejected
- * @precon  nan
- * @brief
- *    1. Create a context expecting "application/ocsp-response".
- *    2. Drive Exchange against a response with Content-Type text/html.
- * @expect
- *    1. The context is configured successfully.
- *    2. Exchange returns BSL_HTTP_ERR_CONTENT_TYPE.
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_EXCHANGE_TC006(void)
-{
-    HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    int32_t ret = HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_SET_EXP_CONTENT_TYPE, "application/ocsp-response", 0);
-    ASSERT_EQ(ret, BSL_SUCCESS);
-    ret = HITLS_HTTP_ReqCtxSetReq(ctx, "application/ocsp-request", NULL, 0);
-    ASSERT_EQ(ret, BSL_SUCCESS);
-    HttpTestSetResponse(RESP_CT_MISMATCH);
-    ret = HttpTestDrive(ctx, NULL, NULL, NULL);
-    ASSERT_EQ(ret, BSL_HTTP_ERR_CONTENT_TYPE);
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-EXIT:
-    return;
-}
-/* END_CASE */
-
-/**
- * @test  SDV_BSL_HTTP_EXCHANGE_TC007
- * @title  I/O error is reported
- * @precon  nan
- * @brief
- *    1. Create a context and set a request body.
- *    2. Make the stub write fail.
- *    3. Drive Exchange.
- * @expect
- *    1. The request is configured successfully.
- *    2. The stub write fails.
- *    3. Exchange returns the uio error BSL_UIO_IO_EXCEPTION unchanged.
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_EXCHANGE_TC007(void)
-{
-    HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    const uint8_t reqBody[] = "abcdef";
-    int32_t ret = HITLS_HTTP_ReqCtxSetReq(ctx, "application/ocsp-request", reqBody, sizeof(reqBody) - 1);
-    ASSERT_EQ(ret, BSL_SUCCESS);
-    g_httpWriteRet = BSL_UIO_IO_EXCEPTION;
-    ret = HttpTestDrive(ctx, NULL, NULL, NULL);
-    ASSERT_EQ(ret, BSL_UIO_IO_EXCEPTION);
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-EXIT:
-    return;
-}
-/* END_CASE */
-
-/**
- * @test  SDV_BSL_HTTP_EXCHANGE_TC008
- * @title  HTTP/1.1 response is accepted
- * @precon  nan
- * @brief
- *    1. Create a context and set a request body.
- *    2. Drive Exchange against an HTTP/1.1 response.
- * @expect
- *    1. The request is configured successfully.
- *    2. Exchange returns BSL_SUCCESS and the response body is returned.
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_EXCHANGE_TC008(void)
-{
-    HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    int32_t ret = HITLS_HTTP_ReqCtxSetReq(ctx, "application/ocsp-request", NULL, 0);
-    ASSERT_EQ(ret, BSL_SUCCESS);
-    HttpTestSetResponse(RESP_HTTP11);
-    const uint8_t *body = NULL;
-    uint32_t len = 0;
-    ret = HttpTestDrive(ctx, &body, &len, NULL);
-    ASSERT_EQ(ret, BSL_SUCCESS);
-    ASSERT_EQ(len, 5);
-    ASSERT_TRUE(body != NULL && memcmp(body, "12345", 5) == 0);
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-EXIT:
-    return;
-}
-/* END_CASE */
-
-/**
- * @test  SDV_BSL_HTTP_EXCHANGE_TC009
- * @title  Malformed status lines are rejected
- * @precon  nan
- * @brief
- *    1. Create a context and set a request body.
- *    2. Drive Exchange against responses whose status line is not HTTP/, has a
- *       signed code ("+200"), trailing garbage ("200OK"), a 4-digit code
- *       ("2000") or a leading zero ("0200").
- * @expect
- *    1. The request is configured successfully.
- *    2. All drives return BSL_HTTP_ERR_RESP_PARSE: the status-code must be
- *       exactly 3DIGIT (RFC 7230 Section 3.1.2).
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_EXCHANGE_TC009(void)
-{
-    HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    int32_t ret = HITLS_HTTP_ReqCtxSetReq(ctx, "application/ocsp-request", NULL, 0);
-    ASSERT_EQ(ret, BSL_SUCCESS);
-    HttpTestSetResponse(RESP_MALFORMED);
-    ret = HttpTestDrive(ctx, NULL, NULL, NULL);
-    ASSERT_EQ(ret, BSL_HTTP_ERR_RESP_PARSE);
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-
-    uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "application/ocsp-request", NULL, 0), BSL_SUCCESS);
-    HttpTestSetResponse(RESP_STATUS_SIGNED);
-    ret = HttpTestDrive(ctx, NULL, NULL, NULL);
-    ASSERT_EQ(ret, BSL_HTTP_ERR_RESP_PARSE);
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-
-    uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "application/ocsp-request", NULL, 0), BSL_SUCCESS);
-    HttpTestSetResponse(RESP_STATUS_TRAILING);
-    ret = HttpTestDrive(ctx, NULL, NULL, NULL);
-    ASSERT_EQ(ret, BSL_HTTP_ERR_RESP_PARSE);
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-
-    uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "application/ocsp-request", NULL, 0), BSL_SUCCESS);
-    HttpTestSetResponse(RESP_STATUS_4DIGIT);
-    ret = HttpTestDrive(ctx, NULL, NULL, NULL);
-    ASSERT_EQ(ret, BSL_HTTP_ERR_RESP_PARSE);
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-
-    uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "application/ocsp-request", NULL, 0), BSL_SUCCESS);
-    HttpTestSetResponse(RESP_STATUS_LEADING_ZERO);
-    ret = HttpTestDrive(ctx, NULL, NULL, NULL);
-    ASSERT_EQ(ret, BSL_HTTP_ERR_RESP_PARSE);
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-EXIT:
-    return;
-}
-/* END_CASE */
-
-/**
- * @test  SDV_BSL_HTTP_EXCHANGE_TC010
- * @title  Set EXP_CONTENT_TYPE enforcement (regression of T2 pending case)
- * @precon  nan
- * @brief
- *    1. Create a context expecting "application/ocsp-response".
- *    2. Drive Exchange against a response with Content-Type text/html.
- * @expect
- *    1. The context is configured successfully.
- *    2. Exchange returns BSL_HTTP_ERR_CONTENT_TYPE, proving the Content-Type check is enforced.
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_EXCHANGE_TC010(void)
-{
-    HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    int32_t ret = HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_SET_EXP_CONTENT_TYPE, "application/ocsp-response", 0);
-    ASSERT_EQ(ret, BSL_SUCCESS);
-    ret = HITLS_HTTP_ReqCtxSetReq(ctx, "application/ocsp-request", NULL, 0);
-    ASSERT_EQ(ret, BSL_SUCCESS);
-    HttpTestSetResponse(RESP_CT_MISMATCH);
-    ret = HttpTestDrive(ctx, NULL, NULL, NULL);
-    ASSERT_EQ(ret, BSL_HTTP_ERR_CONTENT_TYPE);
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-EXIT:
-    return;
-}
-/* END_CASE */
-
-/**
- * @test  SDV_BSL_HTTP_EXCHANGE_TC011
- * @title  Set EXP_CONTENT_TYPE(NULL) skips the check (regression of T2 pending case)
- * @precon  nan
- * @brief
- *    1. Create a context without an expected Content-Type.
- *    2. Drive Exchange against a response with Content-Type text/html.
- * @expect
- *    1. The context is configured successfully.
- *    2. Exchange returns BSL_SUCCESS, proving the Content-Type check is skipped.
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_EXCHANGE_TC011(void)
-{
-    HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    int32_t ret = HITLS_HTTP_ReqCtxSetReq(ctx, "application/ocsp-request", NULL, 0);
-    ASSERT_EQ(ret, BSL_SUCCESS);
-    HttpTestSetResponse(RESP_CT_MISMATCH);
-    const uint8_t *body = NULL;
-    uint32_t len = 0;
-    ret = HttpTestDrive(ctx, &body, &len, NULL);
-    ASSERT_EQ(ret, BSL_SUCCESS);
-    ASSERT_EQ(len, 5);
     HITLS_HTTP_ReqCtxFree(ctx);
     BSL_UIO_Free(uio);
 EXIT:
@@ -1849,124 +401,6 @@ EXIT:
 /* END_CASE */
 
 /**
- * @test  SDV_BSL_HTTP_EXCHANGE_TC013
- * @title  Exchange out params are cleared while in progress
- * @precon  nan
- * @brief
- *    1. Create a context, set a request body and make the first write block.
- *    2. Call Exchange once and inspect the out parameters.
- * @expect
- *    1. The request is configured successfully.
- *    2. Exchange returns BSL_UIO_IO_BUSY and the out parameters are NULL/0.
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_EXCHANGE_TC013(void)
-{
-    HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    int32_t ret = HITLS_HTTP_ReqCtxSetReq(ctx, "application/ocsp-request", NULL, 0);
-    ASSERT_EQ(ret, BSL_SUCCESS);
-    g_httpWriteBlockFirst = 1;
-    const uint8_t *body = NULL;
-    uint32_t len = 0;
-    ret = HITLS_HTTP_ReqCtxExchange(ctx, &body, &len);
-    ASSERT_EQ(ret, BSL_UIO_IO_BUSY);
-    ASSERT_TRUE(body == NULL);
-    ASSERT_EQ(len, 0);
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-EXIT:
-    return;
-}
-/* END_CASE */
-
-/**
- * @test  SDV_BSL_HTTP_EXCHANGE_TC014
- * @title  Chunked transfer encoding is rejected
- * @precon  nan
- * @brief
- *    1. Create a context and set a request body.
- *    2. Drive Exchange against a response with Transfer-Encoding: chunked but no
- *       Content-Length.
- * @expect
- *    1. The request is configured successfully.
- *    2. Exchange returns BSL_HTTP_ERR_RESP_PARSE: this client cannot decode a
- *       chunked transfer coding, so the response is rejected instead of handing
- *       the raw chunk framing to the caller.
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_EXCHANGE_TC014(void)
-{
-    HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    int32_t ret = HITLS_HTTP_ReqCtxSetReq(ctx, "application/ocsp-request", NULL, 0);
-    ASSERT_EQ(ret, BSL_SUCCESS);
-    HttpTestSetResponse(RESP_CHUNKED);
-    g_httpEof = 1;
-    const uint8_t *body = NULL;
-    uint32_t len = 0;
-    ret = HttpTestDrive(ctx, &body, &len, NULL);
-    ASSERT_EQ(ret, BSL_HTTP_ERR_RESP_PARSE);
-    ASSERT_TRUE(body == NULL);
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-EXIT:
-    return;
-}
-/* END_CASE */
-
-/**
- * @test  SDV_BSL_HTTP_EXCHANGE_TC029
- * @title  Close-delimited body grows on demand up to maxRespLen
- * @precon  nan
- * @brief
- *    1. Create a context and set a request body.
- *    2. Drive Exchange against a no-Content-Length response with a 12KB body.
- * @expect
- *    1. The request is configured successfully.
- *    2. Exchange returns BSL_SUCCESS with the full 12KB body: the response body memory
- *       UIO grows internally up to maxRespLen instead of pre-allocating up front.
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_EXCHANGE_TC029(void)
-{
-    HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "application/ocsp-request", NULL, 0), BSL_SUCCESS);
-    /* No Content-Length: close-delimited body of 12KB (> 10KB initial cap). */
-    uint32_t bodyLen = 12 * 1024;
-    char *resp = (char *)malloc(64 + bodyLen);
-    ASSERT_TRUE(resp != NULL);
-    (void)snprintf(resp, 64, "HTTP/1.0 200 OK\r\n\r\n");
-    size_t hdrLen = strlen(resp);
-    (void)memset(resp + hdrLen, 'a', bodyLen);
-    HttpTestSetResponseBuf((const uint8_t *)resp, (uint32_t)hdrLen + bodyLen);
-    g_httpEof = 1;
-    const uint8_t *body = NULL;
-    uint32_t len = 0;
-    int32_t     ret = HttpTestDrive(ctx, &body, &len, NULL);
-    ASSERT_EQ(ret, BSL_SUCCESS);
-    ASSERT_EQ(len, bodyLen);
-    ASSERT_TRUE(body != NULL);
-    ASSERT_EQ(memcmp(body, resp + hdrLen, len), 0);
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-    free(resp);
-EXIT:
-    return;
-}
-/* END_CASE */
-
-/**
  * @test  SDV_BSL_HTTP_EXCHANGE_TC030
  * @title  Transfer deadline bounds a close-delimited response that never EOFs
  * @precon  nan
@@ -2001,813 +435,7 @@ EXIT:
 }
 /* END_CASE */
 
-/**
- * @test  SDV_BSL_HTTP_EXCHANGE_TC031
- * @title  Close-delimited body of exactly maxRespLen is accepted
- * @precon  nan
- * @brief
- *    1. Create a context with max response length set to 20 and set a request body.
- *    2. Drive Exchange against a no-Content-Length response whose body is exactly 20 bytes
- *       followed by EOF.
- * @expect
- *    1. The request is configured successfully.
- *    2. Exchange returns BSL_SUCCESS with the full 20-byte body: a body that ends exactly
- *       at the cap is completed by the EOF probe instead of being rejected as too large.
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_EXCHANGE_TC031(void)
-{
-    HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    uint32_t maxLen = 20;
-    ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_SET_MAX_RESP_LEN, &maxLen, sizeof(maxLen)), BSL_SUCCESS);
-    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "application/ocsp-request", NULL, 0), BSL_SUCCESS);
-    /* No Content-Length; the 20-byte body fills the buffer exactly to maxRespLen. */
-    char resp[64];
-    (void)snprintf(resp, sizeof(resp), "HTTP/1.0 200 OK\r\n\r\n");
-    size_t hdrLen = strlen(resp);
-    uint8_t body[20];
-    (void)memset(body, 'x', sizeof(body));
-    uint8_t *payload = (uint8_t *)malloc(hdrLen + sizeof(body));
-    ASSERT_TRUE(payload != NULL);
-    (void)memcpy(payload, resp, hdrLen);
-    (void)memcpy(payload + hdrLen, body, sizeof(body));
-    HttpTestSetResponseBuf(payload, (uint32_t)hdrLen + (uint32_t)sizeof(body));
-    g_httpEof = 1;
-    const uint8_t *outBody = NULL;
-    uint32_t len = 0;
-    int32_t ret = HttpTestDrive(ctx, &outBody, &len, NULL);
-    ASSERT_EQ(ret, BSL_SUCCESS);
-    ASSERT_EQ(len, 20);
-    ASSERT_TRUE(outBody != NULL && memcmp(outBody, body, len) == 0);
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-    free(payload);
-EXIT:
-    return;
-}
-/* END_CASE */
-
-/**
- * @test  SDV_BSL_HTTP_EXCHANGE_TC033
- * @title  A deadline already passed before the flush is checked
- * @precon  nan
- * @brief
- *    1. Create a context with a 1-second transfer deadline and set a request body.
- *    2. Let the deadline expire, then drive Exchange: the write succeeds and the flush
- *       completes, at which point the deadline check fires.
- * @expect
- *    1. The request and the timeout are configured successfully.
- *    2. Exchange returns BSL_HTTP_ERR_TIMEOUT: the write phase consumed the whole
- *       deadline, so the flush success path must report the timeout before reading.
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_EXCHANGE_TC033(void)
-{
-    HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "application/ocsp-request", NULL, 0), BSL_SUCCESS);
-    uint32_t timeout = 1;
-    ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_SET_TIMEOUT, &timeout, sizeof(timeout)), BSL_SUCCESS);
-    /* The write phase (simulated by waiting) consumes the whole deadline. */
-    BSL_SAL_Sleep(2);
-    HttpTestSetResponse("HTTP/1.0 200 OK\r\n\r\n");
-    int32_t ret = HttpTestDrive(ctx, NULL, NULL, NULL);
-    ASSERT_EQ(ret, BSL_HTTP_ERR_TIMEOUT);
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-EXIT:
-    return;
-}
-/* END_CASE */
-
-/**
- * @test  SDV_BSL_HTTP_EXCHANGE_TC034
- * @title  Exchange rejects a non-NULL *respBody or non-zero *respLen
- * @precon  nan
- * @brief
- *    1. Create a context and set a request body.
- *    2. Call Exchange with a non-NULL *respBody, then with a non-zero *respLen.
- * @expect
- *    1. The request is configured successfully.
- *    2. Both calls return BSL_HTTP_ERR_PARAM and the passed values are unchanged.
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_EXCHANGE_TC034(void)
-{
-    HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "application/ocsp-request", NULL, 0), BSL_SUCCESS);
-    const uint8_t *body = (const uint8_t *)0x1;
-    uint32_t len = 0;
-    ASSERT_EQ(HITLS_HTTP_ReqCtxExchange(ctx, &body, &len), BSL_HTTP_ERR_PARAM);
-    ASSERT_TRUE(body == (const uint8_t *)0x1);
-    body = NULL;
-    len = 1;
-    ASSERT_EQ(HITLS_HTTP_ReqCtxExchange(ctx, &body, &len), BSL_HTTP_ERR_PARAM);
-    ASSERT_EQ(len, 1);
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-EXIT:
-    return;
-}
-/* END_CASE */
-
-/**
- * @test  SDV_BSL_HTTP_EXCHANGE_TC035
- * @title  Exchange rejects a request without SetReq and recovers after it
- * @precon  nan
- * @brief
- *    1. Create a context without setting the request body.
- *    2. Call Exchange, then call SetReq and drive a full exchange.
- * @expect
- *    1. The first Exchange returns BSL_HTTP_ERR_REQ_NOT_SET without touching the uio.
- *    2. After SetReq the exchange returns BSL_SUCCESS with the 5-byte body.
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_EXCHANGE_TC035(void)
-{
-    HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    const uint8_t *body = NULL;
-    uint32_t len = 0;
-    ASSERT_EQ(HITLS_HTTP_ReqCtxExchange(ctx, &body, &len), BSL_HTTP_ERR_REQ_NOT_SET);
-    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "application/ocsp-request", NULL, 0), BSL_SUCCESS);
-    HttpTestSetResponse(RESP_OK);
-    ASSERT_EQ(HttpTestDrive(ctx, &body, &len, NULL), BSL_SUCCESS);
-    ASSERT_TRUE(body != NULL && memcmp(body, "12345", 5) == 0);
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-EXIT:
-    return;
-}
-/* END_CASE */
-
-/**
- * @test  SDV_BSL_HTTP_EXCHANGE_TC036
- * @title  Repeated Content-Type with the same value is accepted
- * @precon  nan
- * @brief
- *    1. Drive Exchange against a response carrying Content-Type twice with the same value.
- * @expect
- *    1. Exchange returns BSL_SUCCESS with the 5-byte body.
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_EXCHANGE_TC036(void)
-{
-    HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "application/ocsp-request", NULL, 0), BSL_SUCCESS);
-    HttpTestSetResponse(RESP_DUP_CT_SAME);
-    const uint8_t *body = NULL;
-    uint32_t len = 0;
-    int32_t ret = HttpTestDrive(ctx, &body, &len, NULL);
-    ASSERT_EQ(ret, BSL_SUCCESS);
-    ASSERT_EQ(len, 5);
-    ASSERT_TRUE(body != NULL && memcmp(body, "12345", 5) == 0);
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-EXIT:
-    return;
-}
-/* END_CASE */
-
-/**
- * @test  SDV_BSL_HTTP_EXCHANGE_TC037
- * @title  Conflicting Content-Type values are rejected
- * @precon  nan
- * @brief
- *    1. Drive Exchange against a response carrying two different Content-Type values.
- * @expect
- *    1. Exchange returns BSL_HTTP_ERR_RESP_PARSE (RFC 7230: Content-Type is not a
- *       comma-separated list, so a repeated field with a different value is
- *       a malformed response).
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_EXCHANGE_TC037(void)
-{
-    HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "application/ocsp-request", NULL, 0), BSL_SUCCESS);
-    HttpTestSetResponse(RESP_DUP_CT_DIFF);
-    int32_t ret = HttpTestDrive(ctx, NULL, NULL, NULL);
-    ASSERT_EQ(ret, BSL_HTTP_ERR_RESP_PARSE);
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-EXIT:
-    return;
-}
-/* END_CASE */
-
-/**
- * @test  SDV_BSL_HTTP_EXCHANGE_TC038
- * @title  Body bytes exceeding the declared Content-Length are rejected
- * @precon  nan
- * @brief
- *    1. Drive Exchange against a response that declares Content-Length: 5 but whose
- *       body bytes read together with the headers exceed that value.
- * @expect
- *    1. Exchange returns BSL_HTTP_ERR_RESP_PARSE (RFC 9112 6.3: the server sent
- *       more body than the announced Content-Length, so the framing is invalid).
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_EXCHANGE_TC038(void)
-{
-    HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "application/ocsp-request", NULL, 0), BSL_SUCCESS);
-    /* Declared Content-Length is 5 but 10 body bytes arrive in the same read. */
-    HttpTestSetResponse("HTTP/1.0 200 OK\r\n"
-                        "Content-Length: 5\r\n"
-                        "\r\n"
-                        "0123456789");
-    int32_t ret = HttpTestDrive(ctx, NULL, NULL, NULL);
-    ASSERT_EQ(ret, BSL_HTTP_ERR_RESP_PARSE);
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-EXIT:
-    return;
-}
-/* END_CASE */
-
 /* Response fixtures for parsing-spec cases. */
-static const char RESP_TRAILING_OWS[] = "HTTP/1.0 200 OK\r\n"
-                                        "Content-Type: application/ocsp-response \r\n"
-                                        "Content-Length: 5 \r\n"
-                                        "\r\n"
-                                        "12345";
-
-static const char RESP_CL_TRAILING_WS[] = "HTTP/1.0 200 OK\r\n"
-                                          "Content-Type: application/ocsp-response\r\n"
-                                          "Content-Length: 5 \r\n"
-                                          "\r\n"
-                                          "12345";
-
-static const char RESP_CL_SIGNED[] = "HTTP/1.0 200 OK\r\n"
-                                     "Content-Type: application/ocsp-response\r\n"
-                                     "Content-Length: +5\r\n"
-                                     "\r\n"
-                                     "12345";
-
-static const char RESP_CL_NEGATIVE[] = "HTTP/1.0 200 OK\r\n"
-                                       "Content-Type: application/ocsp-response\r\n"
-                                       "Content-Length: -1\r\n"
-                                       "\r\n"
-                                       "12345";
-
-static const char RESP_NAME_PRECOLON_WS[] = "HTTP/1.0 200 OK\r\n"
-                                            "Content-Type: application/ocsp-response\r\n"
-                                            "Content-Length : 5\r\n"
-                                            "\r\n"
-                                            "1234567890";
-
-static const char RESP_BROKEN_LINES[] = "HTTP/1.0 200 OK\r\n"
-                                        "Content-Type: application/ocsp-response\r\n"
-                                        "no-colon-here\r\n"
-                                        ": orphan\r\n"
-                                        "Content-Length: 5\r\n"
-                                        "\r\n"
-                                        "12345";
-
-static const char RESP_HTTP2[] = "HTTP/2.0 200 OK\r\n"
-                                 "Content-Type: application/ocsp-response\r\n"
-                                 "Content-Length: 5\r\n"
-                                 "\r\n"
-                                 "12345";
-
-static const char RESP_404[] = "HTTP/1.0 404 Not Found\r\n"
-                               "Content-Type: application/ocsp-response\r\n"
-                               "Content-Length: 5\r\n"
-                               "\r\n"
-                               "12345";
-
-static const char RESP_BARE_LF[] = "HTTP/1.0 200 OK\n"
-                                   "Content-Type: application/ocsp-response\n"
-                                   "Content-Length: 5\n"
-                                   "\n"
-                                   "12345";
-
-static const char RESP_DUP_CL_SAME[] = "HTTP/1.0 200 OK\r\n"
-                                       "Content-Type: application/ocsp-response\r\n"
-                                       "Content-Length: 5\r\n"
-                                       "Content-Length: 5\r\n"
-                                       "\r\n"
-                                       "12345";
-
-static const char RESP_DUP_CL_DIFF[] = "HTTP/1.0 200 OK\r\n"
-                                       "Content-Type: application/ocsp-response\r\n"
-                                       "Content-Length: 5\r\n"
-                                       "Content-Length: 6\r\n"
-                                       "\r\n"
-                                       "12345";
-
-static const char RESP_CT_PARAMS[] = "HTTP/1.0 200 OK\r\n"
-                                     "Content-Type: application/ocsp-response; p1=x\r\n"
-                                     "Content-Length: 5\r\n"
-                                     "\r\n"
-                                     "12345";
-
-/**
- * @test  SDV_BSL_HTTP_CTX_TC029
- * @title  SetReq rejects a NULL body with a non-zero length
- * @precon  nan
- * @brief
- *    1. Create a context.
- *    2. Call HITLS_HTTP_ReqCtxSetReq(ctx, ct, NULL, 10).
- * @expect
- *    1. The context is created successfully.
- *    2. Return BSL_HTTP_ERR_PARAM so the write path never sees a NULL body with a length.
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_CTX_TC029(void)
-{
-    HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    int32_t ret = HITLS_HTTP_ReqCtxSetReq(ctx, "application/ocsp-request", NULL, 10);
-    ASSERT_EQ(ret, BSL_HTTP_ERR_PARAM);
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-EXIT:
-    return;
-}
-/* END_CASE */
-
-/**
- * @test  SDV_BSL_HTTP_CTX_TC030
- * @title  ReqCtxNew rejects a path that breaks the request line
- * @precon  nan
- * @brief
- *    1. Call HITLS_HTTP_ReqCtxNew with paths containing CRLF, a space or a
- *       control character.
- * @expect
- *    1. All calls return NULL so the request line cannot be forged. Only the
- *       request line framing is checked; the URI character set itself is not
- *       validated (a caller must pass a percent-encoded path).
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_CTX_TC030(void)
-{
-    HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    ASSERT_TRUE(HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/a\r\nX-Inject: 1") == NULL);
-    ASSERT_TRUE(HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/a b") == NULL);
-    ASSERT_TRUE(HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/a\x01") == NULL);
-    BSL_UIO_Free(uio);
-EXIT:
-    return;
-}
-/* END_CASE */
-
-/**
- * @test  SDV_BSL_HTTP_CTX_TC031
- * @title  SetReq rejects a Content-Type with control characters
- * @precon  nan
- * @brief
- *    1. Create a context.
- *    2. Call HITLS_HTTP_ReqCtxSetReq with a Content-Type carrying CRLF and another carrying 0x01.
- * @expect
- *    1. The context is created successfully.
- *    2. Both calls return BSL_HTTP_ERR_PARAM so no header can be injected.
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_CTX_TC031(void)
-{
-    HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "application/ocsp-request\r\nX-Inject: 1", NULL, 0), BSL_HTTP_ERR_PARAM);
-    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "application/\x01ocsp-request", NULL, 0), BSL_HTTP_ERR_PARAM);
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-EXIT:
-    return;
-}
-/* END_CASE */
-
-/**
- * @test  SDV_BSL_HTTP_CTX_TC032
- * @title  SetReq can be called only once
- * @precon  nan
- * @brief
- *    1. Run a full request/response exchange to completion.
- *    2. Call HITLS_HTTP_ReqCtxSetReq again on the completed ctx.
- *    3. On a fresh ctx, call HITLS_HTTP_ReqCtxSetReq again while a transfer is in flight.
- * @expect
- *    1. The first exchange returns BSL_SUCCESS with the 5-byte body.
- *    2. The second SetReq returns BSL_HTTP_ERR_PARAM (the request body cannot be replaced).
- *    3. The in-flight SetReq returns BSL_HTTP_ERR_PARAM.
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_CTX_TC032(void)
-{
-    HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    int32_t ret = HITLS_HTTP_ReqCtxSetReq(ctx, "application/ocsp-request", NULL, 0);
-    ASSERT_EQ(ret, BSL_SUCCESS);
-    HttpTestSetResponse(RESP_OK);
-    const uint8_t *body = NULL;
-    uint32_t len = 0;
-    ret = HttpTestDrive(ctx, &body, &len, NULL);
-    ASSERT_EQ(ret, BSL_SUCCESS);
-    ASSERT_TRUE(body != NULL && memcmp(body, "12345", 5) == 0);
-    /* A completed transfer cannot be re-armed: the request body cannot be replaced. */
-    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "application/ocsp-request", NULL, 0), BSL_HTTP_ERR_PARAM);
-    HITLS_HTTP_ReqCtxFree(ctx);
-
-    /* A transfer in flight cannot be re-armed either. */
-    HttpTestReset();
-    ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    ret = HITLS_HTTP_ReqCtxSetReq(ctx, "application/ocsp-request", NULL, 0);
-    ASSERT_EQ(ret, BSL_SUCCESS);
-    body = NULL;
-    len = 0;
-    ret = HITLS_HTTP_ReqCtxExchange(ctx, &body, &len);
-    ASSERT_EQ(ret, BSL_UIO_IO_BUSY);
-    ASSERT_EQ(ctx->state, HITLS_HTTP_STATE_READ_HDR);
-    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "application/ocsp-request", NULL, 0), BSL_HTTP_ERR_PARAM);
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-EXIT:
-    return;
-}
-/* END_CASE */
-
-/**
- * @test  SDV_BSL_HTTP_CTX_TC033
- * @title  SetReq rejects empty and whitespace-only Content-Type
- * @precon  nan
- * @brief
- *    1. Create a context.
- *    2. Call HITLS_HTTP_ReqCtxSetReq with an empty Content-Type and with a
- *       whitespace-only Content-Type.
- * @expect
- *    1. The context is created successfully.
- *    2. Both calls return BSL_HTTP_ERR_PARAM so no degenerate
- *       "Content-Type: \r\n" / "Content-Type:  \r\n" header is emitted
- *       (RFC 7231 requires a non-empty media type).
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_CTX_TC033(void)
-{
-    HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "", NULL, 0), BSL_HTTP_ERR_PARAM);
-    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, " \t ", NULL, 0), BSL_HTTP_ERR_PARAM);
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-EXIT:
-    return;
-}
-/* END_CASE */
-
-/**
- * @test  SDV_BSL_HTTP_ADDHEADER_TC009
- * @title  AddHeader rejects framing headers
- * @precon  nan
- * @brief
- *    1. Add Transfer-Encoding and Connection headers.
- *    2. Add a regular Accept header.
- * @expect
- *    1. Both framing headers are rejected with BSL_HTTP_ERR_PARAM (they conflict with
- *       the fixed Content-Length + raw body framing).
- *    2. Accept is accepted with BSL_SUCCESS.
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_ADDHEADER_TC009(void)
-{
-    HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    ASSERT_EQ(HITLS_HTTP_ReqCtxAddHeader(ctx, "Transfer-Encoding", "chunked"), BSL_HTTP_ERR_PARAM);
-    ASSERT_EQ(HITLS_HTTP_ReqCtxAddHeader(ctx, "connection", "close"), BSL_HTTP_ERR_PARAM);
-    ASSERT_EQ(HITLS_HTTP_ReqCtxAddHeader(ctx, "Accept", "application/ocsp-response"), BSL_SUCCESS);
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-EXIT:
-    return;
-}
-/* END_CASE */
-
-/**
- * @test  SDV_BSL_HTTP_ADDHEADER_TC010
- * @title  AddHeader rejects names that are not RFC 7230 tokens
- * @precon  nan
- * @brief
- *    1. Add headers with an empty name, a name containing a space and a name containing ':'.
- * @expect
- *    1. All three return BSL_HTTP_ERR_PARAM.
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_ADDHEADER_TC010(void)
-{
-    HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    ASSERT_EQ(HITLS_HTTP_ReqCtxAddHeader(ctx, "", "value"), BSL_HTTP_ERR_PARAM);
-    ASSERT_EQ(HITLS_HTTP_ReqCtxAddHeader(ctx, "Bad Name", "value"), BSL_HTTP_ERR_PARAM);
-    ASSERT_EQ(HITLS_HTTP_ReqCtxAddHeader(ctx, "Co:nt", "value"), BSL_HTTP_ERR_PARAM);
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-EXIT:
-    return;
-}
-/* END_CASE */
-
-/**
- * @test  SDV_BSL_HTTP_ADDHEADER_TC011
- * @title  AddHeader rejects control characters in the value
- * @precon  nan
- * @brief
- *    1. Add a header whose value contains 0x01 and another whose value contains CR/LF.
- * @expect
- *    1. Both return BSL_HTTP_ERR_PARAM.
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_ADDHEADER_TC011(void)
-{
-    HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    ASSERT_EQ(HITLS_HTTP_ReqCtxAddHeader(ctx, "X-Test", "bad\x01value"), BSL_HTTP_ERR_PARAM);
-    ASSERT_EQ(HITLS_HTTP_ReqCtxAddHeader(ctx, "X-Test", "a\r\nb"), BSL_HTTP_ERR_PARAM);
-    ASSERT_EQ(HITLS_HTTP_ReqCtxAddHeader(ctx, "X-Test", "ok\ttab value"), BSL_SUCCESS);
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-EXIT:
-    return;
-}
-/* END_CASE */
-
-/**
- * @test  SDV_BSL_HTTP_ADDHEADER_TC012
- * @title  AddHeader is rejected once the transfer starts
- * @precon  nan
- * @brief
- *    1. Set a request body and make the first header write block (partial send).
- *    2. Call Exchange once so the state leaves INIT, then add a header.
- * @expect
- *    1. Exchange returns IN_PROGRESS and the state is no longer INIT.
- *    2. AddHeader returns BSL_HTTP_ERR_PARAM (headers are frozen once the transfer starts).
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_ADDHEADER_TC012(void)
-{
-    HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "application/ocsp-request", NULL, 0), BSL_SUCCESS);
-    g_httpWriteBlockFirst = 1;
-    const uint8_t *body = NULL;
-    uint32_t len = 0;
-    int32_t ret = HITLS_HTTP_ReqCtxExchange(ctx, &body, &len);
-    ASSERT_EQ(ret, BSL_UIO_IO_BUSY);
-    ASSERT_TRUE(ctx->state != HITLS_HTTP_STATE_INIT);
-    ASSERT_EQ(HITLS_HTTP_ReqCtxAddHeader(ctx, "X-Test", "late"), BSL_HTTP_ERR_PARAM);
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-EXIT:
-    return;
-}
-/* END_CASE */
-
-/**
- * @test  SDV_BSL_HTTP_ADDHEADER_TC013
- * @title  AddHeader is rejected after the transfer completes
- * @precon  nan
- * @brief
- *    1. Set a request body and drive a full exchange to completion.
- *    2. Add a header afterwards.
- * @expect
- *    1. The exchange returns BSL_SUCCESS.
- *    2. AddHeader returns BSL_HTTP_ERR_PARAM (headers are frozen once the transfer starts).
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_ADDHEADER_TC013(void)
-{
-    HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "application/ocsp-request", NULL, 0), BSL_SUCCESS);
-    HttpTestSetResponse(RESP_OK);
-    const uint8_t *body = NULL;
-    uint32_t len = 0;
-    ASSERT_EQ(HttpTestDrive(ctx, &body, &len, NULL), BSL_SUCCESS);
-    ASSERT_EQ(ctx->state, HITLS_HTTP_STATE_DONE);
-    ASSERT_EQ(HITLS_HTTP_ReqCtxAddHeader(ctx, "X-Test", "late"), BSL_HTTP_ERR_PARAM);
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-EXIT:
-    return;
-}
-/* END_CASE */
-
-/**
- * @test  SDV_BSL_HTTP_EXCHANGE_TC018
- * @title  Trailing OWS in a header value is stripped (RFC 7230 3.2.4)
- * @precon  nan
- * @brief
- *    1. Set the expected Content-Type and drive Exchange against a response whose
- *       Content-Type and Content-Length carry trailing spaces.
- * @expect
- *    1. The context is configured successfully.
- *    2. The trailing OWS is stripped, so the Content-Type matches, the
- *       Content-Length parses as 5 and the body is received as "12345"
- *       (Exchange returns BSL_SUCCESS).
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_EXCHANGE_TC018(void)
-{
-    HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_SET_EXP_CONTENT_TYPE, "application/ocsp-response", 0), BSL_SUCCESS);
-    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "application/ocsp-request", NULL, 0), BSL_SUCCESS);
-    HttpTestSetResponse(RESP_TRAILING_OWS);
-    const uint8_t *body = NULL;
-    uint32_t len = 0;
-    int32_t ret = HttpTestDrive(ctx, &body, &len, NULL);
-    ASSERT_EQ(ret, BSL_SUCCESS);
-    ASSERT_EQ(len, 5);
-    ASSERT_TRUE(body != NULL && memcmp(body, "12345", 5) == 0);
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-EXIT:
-    return;
-}
-/* END_CASE */
-
-/**
- * @test  SDV_BSL_HTTP_EXCHANGE_TC019
- * @title  Response lines terminated by a bare LF are accepted
- * @precon  nan
- * @brief
- *    1. Drive Exchange against a response whose lines end with LF only (no CR).
- * @expect
- *    1. Exchange returns BSL_SUCCESS with the 5-byte body (RFC 7230 Section 3.5 tolerant parsing).
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_EXCHANGE_TC019(void)
-{
-    HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "application/ocsp-request", NULL, 0), BSL_SUCCESS);
-    HttpTestSetResponse(RESP_BARE_LF);
-    const uint8_t *body = NULL;
-    uint32_t len = 0;
-    int32_t ret = HttpTestDrive(ctx, &body, &len, NULL);
-    ASSERT_EQ(ret, BSL_SUCCESS);
-    ASSERT_EQ(len, 5);
-    ASSERT_TRUE(body != NULL && memcmp(body, "12345", 5) == 0);
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-EXIT:
-    return;
-}
-/* END_CASE */
-
-/**
- * @test  SDV_BSL_HTTP_EXCHANGE_TC020
- * @title  Repeated Content-Length with the same value is accepted
- * @precon  nan
- * @brief
- *    1. Drive Exchange against a response carrying Content-Length twice with the same value.
- * @expect
- *    1. Exchange returns BSL_SUCCESS with the 5-byte body (RFC 7230 Section 3.3.3).
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_EXCHANGE_TC020(void)
-{
-    HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "application/ocsp-request", NULL, 0), BSL_SUCCESS);
-    HttpTestSetResponse(RESP_DUP_CL_SAME);
-    const uint8_t *body = NULL;
-    uint32_t len = 0;
-    int32_t ret = HttpTestDrive(ctx, &body, &len, NULL);
-    ASSERT_EQ(ret, BSL_SUCCESS);
-    ASSERT_EQ(len, 5);
-    ASSERT_TRUE(body != NULL && memcmp(body, "12345", 5) == 0);
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-EXIT:
-    return;
-}
-/* END_CASE */
-
-/**
- * @test  SDV_BSL_HTTP_EXCHANGE_TC021
- * @title  Conflicting Content-Length values are rejected
- * @precon  nan
- * @brief
- *    1. Drive Exchange against a response carrying two different Content-Length values.
- * @expect
- *    1. Exchange returns BSL_HTTP_ERR_RESP_PARSE (RFC 7230 Section 3.3.3 ambiguous framing).
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_EXCHANGE_TC021(void)
-{
-    HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "application/ocsp-request", NULL, 0), BSL_SUCCESS);
-    HttpTestSetResponse(RESP_DUP_CL_DIFF);
-    int32_t ret = HttpTestDrive(ctx, NULL, NULL, NULL);
-    ASSERT_EQ(ret, BSL_HTTP_ERR_RESP_PARSE);
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-EXIT:
-    return;
-}
-/* END_CASE */
-
-/**
- * @test  SDV_BSL_HTTP_EXCHANGE_TC022
- * @title  Content-Type with media type parameters matches
- * @precon  nan
- * @brief
- *    1. Set the expected Content-Type and drive Exchange against a response whose
- *       Content-Type carries parameters after ';'.
- * @expect
- *    1. Exchange returns BSL_SUCCESS since parameters do not change the media type.
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_EXCHANGE_TC022(void)
-{
-    HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_SET_EXP_CONTENT_TYPE, "application/ocsp-response", 0), BSL_SUCCESS);
-    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "application/ocsp-request", NULL, 0), BSL_SUCCESS);
-    HttpTestSetResponse(RESP_CT_PARAMS);
-    const uint8_t *body = NULL;
-    uint32_t len = 0;
-    int32_t ret = HttpTestDrive(ctx, &body, &len, NULL);
-    ASSERT_EQ(ret, BSL_SUCCESS);
-    ASSERT_EQ(len, 5);
-    ASSERT_TRUE(body != NULL && memcmp(body, "12345", 5) == 0);
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-EXIT:
-    return;
-}
-/* END_CASE */
-
 /**
  * @test  SDV_BSL_HTTP_EXCHANGE_TC023
  * @title  A hard error is latched in a terminal state
@@ -2872,213 +500,1851 @@ EXIT:
 }
 /* END_CASE */
 
-/**
- * @test  SDV_BSL_HTTP_EXCHANGE_TC024
- * @title  Exchange with a NULL context
- * @precon  nan
- * @brief
- *    1. Call HITLS_HTTP_ReqCtxExchange(NULL, NULL, NULL).
- * @expect
- *    1. Return BSL_HTTP_ERR_PARAM and push the error once.
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_EXCHANGE_TC024(void)
-{
-    ASSERT_EQ(HITLS_HTTP_ReqCtxExchange(NULL, NULL, NULL), BSL_HTTP_ERR_PARAM);
-    ASSERT_TRUE(true);
-EXIT:
-    return;
-}
-/* END_CASE */
+/* Appended US-HTTP cases and their transport controls. */
 
-/**
- * @test  SDV_BSL_HTTP_EXCHANGE_TC025
- * @title  Content-Length trailing OWS is stripped (RFC 7230 3.2.4)
- * @precon  nan
- * @brief
- *    1. Drive Exchange against a response whose Content-Length value carries a
- *       trailing space.
- * @expect
- *    1. The trailing OWS is stripped, so the Content-Length parses as 5 and
- *       the body is received as "12345" (Exchange returns BSL_SUCCESS).
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_EXCHANGE_TC025(void)
+#include <stdio.h>
+#include "bsl_err.h"
+#include "uio_abstraction.h"
+#include "crypto_test_util.h"
+
+STUB_DEFINE_RET1(void *, BSL_SAL_Malloc, uint32_t);
+STUB_DEFINE_RET1(int32_t, BSL_SAL_SysTimeGet, BSL_TIME *);
+
+// 200: OK status; 5: declared HELLO body length, in bytes.
+#define HTTP_DESIGN_RESPONSE "HTTP/1.0 200 OK\r\nContent-Length: 5\r\n\r\nHELLO"
+
+static uint32_t g_httpWriteCalls;
+static uint32_t g_httpReadCalls;
+static uint32_t g_httpFlushCalls;
+static uint32_t g_httpWriteBusyAt;
+static uint32_t g_httpFlushBusyAt;
+static uint32_t g_httpWriteFailAt;
+static uint32_t g_httpReadFailAt;
+
+static void HttpAppendReset(void)
 {
     HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "application/ocsp-request", NULL, 0), BSL_SUCCESS);
-    HttpTestSetResponse(RESP_CL_TRAILING_WS);
-    const uint8_t *body = NULL;
-    uint32_t len = 0;
-    int32_t ret = HttpTestDrive(ctx, &body, &len, NULL);
-    ASSERT_EQ(ret, BSL_SUCCESS);
-    ASSERT_EQ(len, 5);
-    ASSERT_TRUE(body != NULL && memcmp(body, "12345", 5) == 0);
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-EXIT:
-    return;
+    g_httpWriteCalls = 0;
+    g_httpReadCalls = 0;
+    g_httpFlushCalls = 0;
+    g_httpWriteBusyAt = 0;
+    g_httpFlushBusyAt = 0;
+    g_httpWriteFailAt = 0;
+    g_httpReadFailAt = 0;
 }
-/* END_CASE */
+
+static int32_t HttpAppendWrite(BSL_UIO *uio, const void *buf, uint32_t len, uint32_t *writeLen)
+{
+    *writeLen = 0;
+    g_httpWriteCalls++;
+    if (g_httpWriteCalls == g_httpWriteFailAt) {
+        return BSL_UIO_IO_EXCEPTION;
+    }
+    if (g_httpWriteCalls == g_httpWriteBusyAt) {
+        return BSL_UIO_IO_BUSY;
+    }
+    return HttpTestStubWrite(uio, buf, len, writeLen);
+}
+
+static int32_t HttpAppendRead(BSL_UIO *uio, void *buf, uint32_t len, uint32_t *readLen)
+{
+    *readLen = 0;
+    g_httpReadCalls++;
+    if (g_httpReadCalls == g_httpReadFailAt) {
+        return BSL_UIO_IO_EXCEPTION;
+    }
+    return HttpTestStubRead(uio, buf, len, readLen);
+}
+
+static int32_t HttpAppendCtrl(BSL_UIO *uio, int32_t cmd, int32_t larg, void *parg)
+{
+    if (cmd == BSL_UIO_FLUSH) {
+        g_httpFlushCalls++;
+        if (g_httpFlushCalls == g_httpFlushBusyAt) {
+            return BSL_UIO_IO_BUSY;
+        }
+    }
+    return HttpTestStubCtrl(uio, cmd, larg, parg);
+}
+
+static BSL_UIO *HttpAppendNewUio(void)
+{
+    BSL_UIO_Method method = {0};
+    BSL_UIO *uio = NULL;
+
+    method.uioType = BSL_UIO_TCP;
+    method.uioWrite = HttpAppendWrite;
+    method.uioRead = HttpAppendRead;
+    method.uioCtrl = HttpAppendCtrl;
+    uio = BSL_UIO_New(&method);
+    if (uio != NULL) {
+        BSL_UIO_SetInit(uio, true);
+    }
+    return uio;
+}
+
+static int64_t g_httpTestUtc;
+
+static int32_t HttpTestSysTime(BSL_TIME *time)
+{
+    return BSL_SAL_UtcTimeToDateConvert(g_httpTestUtc, time);
+}
 
 /**
- * @test  SDV_BSL_HTTP_EXCHANGE_TC032
- * @title  Content-Length with a sign is rejected
- * @precon  nan
- * @brief
- *    1. Drive Exchange against responses whose Content-Length value is "+5" and "-1".
- * @expect
- *    1. Both drives return BSL_HTTP_ERR_RESP_PARSE: HTTP numeric field values
- *       are 1*DIGIT (RFC 7230 Section 3.2.5) and strtoul would otherwise accept
- *       a sign (a leading '-' even wraps to a huge value on 32-bit).
+ * @test SDV_BSL_HTTP_CTX_CREATE_TC001
+ * @brief An HTTP request context provides default limits and a request line.
+ * @expect The defaults are 102400 body bytes, 256 header lines and 4096 bytes per line.
+ *         The request line uses HTTP/1.0 POST and there is no Host header.
  */
 /* BEGIN_CASE */
-void SDV_BSL_HTTP_EXCHANGE_TC032(void)
+void SDV_BSL_HTTP_CTX_CREATE_TC001(void)
 {
-    HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "application/ocsp-request", NULL, 0), BSL_SUCCESS);
-    HttpTestSetResponse(RESP_CL_SIGNED);
-    int32_t ret = HttpTestDrive(ctx, NULL, NULL, NULL);
-    ASSERT_EQ(ret, BSL_HTTP_ERR_RESP_PARSE);
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
+    BSL_UIO *uio = NULL;
+    HITLS_HTTP_ReqCtx *ctx = NULL;
+    uint32_t value = 0, hdrLen = 0;
+    const uint8_t *hdr = NULL;
 
+    TestMemInit();
+    HttpTestReset();
     uio = HttpTestNewUio();
     ASSERT_TRUE(uio != NULL);
     ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
     ASSERT_TRUE(ctx != NULL);
-    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "application/ocsp-request", NULL, 0), BSL_SUCCESS);
-    HttpTestSetResponse(RESP_CL_NEGATIVE);
-    ret = HttpTestDrive(ctx, NULL, NULL, NULL);
-    ASSERT_EQ(ret, BSL_HTTP_ERR_RESP_PARSE);
+
+    ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_GET_MAX_RESP_LEN, &value, sizeof(value)), BSL_SUCCESS);
+    ASSERT_EQ(value, HITLS_HTTP_DEFAULT_MAX_RESP_LEN);
+    ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_GET_MAX_RESP_HDR_LINES, &value, sizeof(value)), BSL_SUCCESS);
+    ASSERT_EQ(value, HITLS_HTTP_DEFAULT_MAX_RESP_HDR_LINES);
+    ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_GET_MAX_LINE_LEN, &value, sizeof(value)), BSL_SUCCESS);
+    ASSERT_EQ(value, HITLS_HTTP_MAX_LINE_LEN);
+    hdr = HttpTestGetReqHdr(ctx, &hdrLen);
+    ASSERT_TRUE(hdr != NULL);
+    ASSERT_EQ(hdrLen, strlen("POST /responder/ocsp HTTP/1.0\r\n"));
+    ASSERT_EQ(memcmp(hdr, "POST /responder/ocsp HTTP/1.0\r\n", hdrLen), 0);
+    ASSERT_TRUE(TestIsErrStackEmpty());
+
+EXIT:
     HITLS_HTTP_ReqCtxFree(ctx);
     BSL_UIO_Free(uio);
-EXIT:
-    return;
+    BSL_ERR_ClearError();
 }
 /* END_CASE */
 
 /**
- * @test  SDV_BSL_HTTP_EXCHANGE_TC026
- * @title  Whitespace before the header name colon prevents a match
- * @precon  nan
- * @brief
- *    1. Drive Exchange against a response whose Content-Length line is written as
- *       "Content-Length : 5" and whose body is 10 bytes long.
- * @expect
- *    1. Exchange returns BSL_SUCCESS with all 10 body bytes: the raw field name
- *       never matches, the line is ignored and the body is read to
- *       EOF instead of stopping at 5 bytes.
+ * @test SDV_BSL_HTTP_CTX_CREATE_TC002
+ * @brief HTTP context creation enforces path length limits.
+ * @expect Lengths of 1 and 1024 succeed. Lengths of 0 and 1025 report BSL_HTTP_ERR_PARAM.
  */
 /* BEGIN_CASE */
-void SDV_BSL_HTTP_EXCHANGE_TC026(void)
+void SDV_BSL_HTTP_CTX_CREATE_TC002(int pathLen, int expectedError)
 {
+    BSL_UIO *uio = NULL;
+    HITLS_HTTP_ReqCtx *ctx = NULL;
+    char path[1026] = {0}; // 1026: oversized 1025-byte path plus NUL.
+
+    TestMemInit();
     HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
+
+    (void)memset(path, '/', (size_t)pathLen);
+    uio = HttpTestNewUio();
     ASSERT_TRUE(uio != NULL);
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "application/ocsp-request", NULL, 0), BSL_SUCCESS);
-    HttpTestSetResponse(RESP_NAME_PRECOLON_WS);
-    g_httpEof = 1;
+    ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, path);
+    if (expectedError == BSL_SUCCESS) {
+        ASSERT_TRUE(ctx != NULL);
+        ASSERT_TRUE(TestIsErrStackEmpty());
+    } else {
+        ASSERT_TRUE(ctx == NULL);
+        ASSERT_EQ(BSL_ERR_GetLastError(), expectedError);
+    }
+
+EXIT:
+    HITLS_HTTP_ReqCtxFree(ctx);
+    BSL_UIO_Free(uio);
+    BSL_ERR_ClearError();
+}
+/* END_CASE */
+
+/**
+ * @test SDV_BSL_HTTP_CTX_CREATE_TC003
+ * @brief HTTP context creation rejects invalid arguments.
+ * @expect NULL pointers report BSL_NULL_INPUT. Other invalid arguments report BSL_HTTP_ERR_PARAM.
+ *         The UIO reference count stays the same.
+ */
+/* BEGIN_CASE */
+void SDV_BSL_HTTP_CTX_CREATE_TC003(void)
+{
+    BSL_UIO *uio = NULL;
+    HITLS_HTTP_ReqCtx *ctx = NULL;
+    int references = 0;
+
+    TestMemInit();
+    HttpTestReset();
+
+    uio = HttpTestNewUio();
+    ASSERT_TRUE(uio != NULL);
+    ctx = HITLS_HTTP_ReqCtxNew(NULL, HITLS_HTTP_METHOD_POST, "/ocsp");
+    ASSERT_TRUE(ctx == NULL);
+    ASSERT_EQ(BSL_ERR_GetLastError(), BSL_NULL_INPUT);
+    references = uio->references.count;
+    ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, NULL);
+    ASSERT_TRUE(ctx == NULL);
+    ASSERT_EQ(BSL_ERR_GetLastError(), BSL_NULL_INPUT);
+    ASSERT_EQ(uio->references.count, references);
+    ctx = HITLS_HTTP_ReqCtxNew(uio, 1, "/ocsp");
+    ASSERT_TRUE(ctx == NULL);
+    ASSERT_EQ(BSL_ERR_GetLastError(), BSL_HTTP_ERR_PARAM);
+    ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/a b");
+    ASSERT_TRUE(ctx == NULL);
+    ASSERT_EQ(BSL_ERR_GetLastError(), BSL_HTTP_ERR_PARAM);
+    ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/a\tb");
+    ASSERT_TRUE(ctx == NULL);
+    ASSERT_EQ(BSL_ERR_GetLastError(), BSL_HTTP_ERR_PARAM);
+    ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/a\rb");
+    ASSERT_TRUE(ctx == NULL);
+    ASSERT_EQ(BSL_ERR_GetLastError(), BSL_HTTP_ERR_PARAM);
+    ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/a\r\nX-Inject: 1");
+    ASSERT_TRUE(ctx == NULL);
+    ASSERT_EQ(BSL_ERR_GetLastError(), BSL_HTTP_ERR_PARAM);
+    // 0x01: non-whitespace control character forbidden in a request path.
+    ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/a\x01");
+    ASSERT_TRUE(ctx == NULL);
+    ASSERT_EQ(BSL_ERR_GetLastError(), BSL_HTTP_ERR_PARAM);
+
+EXIT:
+    HITLS_HTTP_ReqCtxFree(ctx);
+    BSL_UIO_Free(uio);
+    BSL_ERR_ClearError();
+}
+/* END_CASE */
+
+/**
+ * @test SDV_BSL_HTTP_SET_REQ_TC001
+ * @brief Setting an HTTP request copies the request body.
+ * @expect After overwriting the 3-byte or 100-byte input, the original body and its Content-Length are sent.
+ */
+/* BEGIN_CASE */
+void SDV_BSL_HTTP_SET_REQ_TC001(Hex *request, Hex *replacement, Hex *expected)
+{
+    BSL_UIO *uio = NULL;
+    HITLS_HTTP_ReqCtx *ctx = NULL;
     const uint8_t *body = NULL;
     uint32_t len = 0;
-    int32_t ret = HttpTestDrive(ctx, &body, &len, NULL);
-    ASSERT_EQ(ret, BSL_SUCCESS);
-    ASSERT_EQ(len, 10);
-    ASSERT_TRUE(body != NULL && memcmp(body, "1234567890", 10) == 0);
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-EXIT:
-    return;
-}
-/* END_CASE */
 
-/**
- * @test  SDV_BSL_HTTP_EXCHANGE_TC027
- * @title  Header lines without a colon and with an empty name are skipped
- * @precon  nan
- * @brief
- *    1. Drive Exchange against a response that contains a line without a colon and
- *       a line whose field name is empty.
- * @expect
- *    1. Exchange returns BSL_SUCCESS with the 5-byte body: both lines are dropped
- *       without processing, matching the header parsing loop.
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_EXCHANGE_TC027(void)
-{
+    TestMemInit();
     HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "application/ocsp-request", NULL, 0), BSL_SUCCESS);
-    HttpTestSetResponse(RESP_BROKEN_LINES);
-    const uint8_t *body = NULL;
-    uint32_t len = 0;
-    int32_t ret = HttpTestDrive(ctx, &body, &len, NULL);
-    ASSERT_EQ(ret, BSL_SUCCESS);
-    ASSERT_EQ(len, 5);
-    ASSERT_TRUE(body != NULL && memcmp(body, "12345", 5) == 0);
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-EXIT:
-    return;
-}
-/* END_CASE */
-
-/**
- * @test  SDV_BSL_HTTP_EXCHANGE_TC028
- * @title  Only HTTP/1.x status lines are accepted; a non-200 status stops the transfer
- * @precon  nan
- * @brief
- *    1. Drive Exchange against a response whose status line starts with "HTTP/2.0".
- *    2. Drive a fresh context against a 404 response with a body.
- * @expect
- *    1. The first drive returns BSL_HTTP_ERR_RESP_PARSE (the status line parser
- *       requires the "HTTP/1." prefix).
- *    2. The second drive returns BSL_HTTP_ERR_RESP_STATUS: a non-200 status stops
- *       the transfer and the error body is not read.
- */
-/* BEGIN_CASE */
-void SDV_BSL_HTTP_EXCHANGE_TC028(void)
-{
-    HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "application/ocsp-request", NULL, 0), BSL_SUCCESS);
-    HttpTestSetResponse(RESP_HTTP2);
-    int32_t ret = HttpTestDrive(ctx, NULL, NULL, NULL);
-    ASSERT_EQ(ret, BSL_HTTP_ERR_RESP_PARSE);
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
-
     uio = HttpTestNewUio();
     ASSERT_TRUE(uio != NULL);
     ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
     ASSERT_TRUE(ctx != NULL);
+
+    ASSERT_EQ(request->len, replacement->len);
+    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "application/ocsp-request", request->x, request->len), BSL_SUCCESS);
+    (void)memcpy(request->x, replacement->x, request->len);
+    HttpTestSetResponse(HTTP_DESIGN_RESPONSE);
+    ASSERT_EQ(HttpTestDrive(ctx, &body, &len, NULL), BSL_SUCCESS);
+    ASSERT_EQ(len, 5); // 5: expected response body length, in bytes.
+    ASSERT_TRUE(body != NULL);
+    ASSERT_EQ(memcmp(body, "HELLO", len), 0);
+    ASSERT_EQ(g_httpWriteLen, expected->len);
+    ASSERT_EQ(memcmp(g_httpWriteBuf, expected->x, g_httpWriteLen), 0);
+    ASSERT_TRUE(TestIsErrStackEmpty());
+
+EXIT:
+    HITLS_HTTP_ReqCtxFree(ctx);
+    BSL_UIO_Free(uio);
+    BSL_ERR_ClearError();
+}
+/* END_CASE */
+
+/**
+ * @test SDV_BSL_HTTP_SET_REQ_TC002
+ * @brief HTTP accepts an empty request body.
+ * @expect Both NULL and non-NULL zero-length inputs send Content-Length: 0 and no body.
+ */
+/* BEGIN_CASE */
+void SDV_BSL_HTTP_SET_REQ_TC002(void)
+{
+    BSL_UIO *uio = NULL;
+    HITLS_HTTP_ReqCtx *ctx = NULL;
+    const uint8_t *requests[] = {NULL, (const uint8_t *)"A"};
+    const uint8_t *body = NULL;
+    uint32_t len = 0, i = 0;
+    const char expected[] = "POST /responder/ocsp HTTP/1.0\r\n"
+                            "Content-Type: application/ocsp-request\r\nContent-Length: 0\r\n\r\n";
+
+    TestMemInit();
+    HttpTestReset();
+    uio = HttpTestNewUio();
+    ASSERT_TRUE(uio != NULL);
+    ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
+    ASSERT_TRUE(ctx != NULL);
+
+    for (i = 0; i < 2; i++) { // 2: NULL and non-NULL pointers with zero request length.
+        ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "application/ocsp-request", requests[i], 0), BSL_SUCCESS);
+        HttpTestSetResponse(HTTP_DESIGN_RESPONSE);
+        body = NULL;
+        len = 0;
+        ASSERT_EQ(HttpTestDrive(ctx, &body, &len, NULL), BSL_SUCCESS);
+        ASSERT_EQ(g_httpWriteLen, sizeof(expected) - 1);
+        ASSERT_EQ(memcmp(g_httpWriteBuf, expected, g_httpWriteLen), 0);
+        ASSERT_TRUE(TestIsErrStackEmpty());
+        HITLS_HTTP_ReqCtxFree(ctx);
+        ctx = NULL;
+        if (i == 0) {
+            HttpTestReset();
+            ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
+            ASSERT_TRUE(ctx != NULL);
+        }
+    }
+
+EXIT:
+    HITLS_HTTP_ReqCtxFree(ctx);
+    BSL_UIO_Free(uio);
+    BSL_ERR_ClearError();
+}
+/* END_CASE */
+
+/**
+ * @test SDV_BSL_HTTP_SET_REQ_TC003
+ * @brief HTTP rejects a NULL request body with a nonzero length.
+ * @expect NULL with length 1 returns BSL_HTTP_ERR_PARAM. A subsequent NULL with length 0 succeeds.
+ */
+/* BEGIN_CASE */
+void SDV_BSL_HTTP_SET_REQ_TC003(void)
+{
+    BSL_UIO *uio = NULL;
+    HITLS_HTTP_ReqCtx *ctx = NULL;
+
+    TestMemInit();
+    HttpTestReset();
+    uio = HttpTestNewUio();
+    ASSERT_TRUE(uio != NULL);
+    ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
+    ASSERT_TRUE(ctx != NULL);
+
+    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "application/ocsp-request", NULL, 1), BSL_HTTP_ERR_PARAM);
+    BSL_ERR_ClearError();
     ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "application/ocsp-request", NULL, 0), BSL_SUCCESS);
-    HttpTestSetResponse(RESP_404);
-    ret = HttpTestDrive(ctx, NULL, NULL, NULL);
-    ASSERT_EQ(ret, BSL_HTTP_ERR_RESP_STATUS);
+    ASSERT_TRUE(TestIsErrStackEmpty());
+
+EXIT:
+    HITLS_HTTP_ReqCtxFree(ctx);
+    BSL_UIO_Free(uio);
+    BSL_ERR_ClearError();
+}
+/* END_CASE */
+
+/**
+ * @test SDV_BSL_HTTP_SET_REQ_TC004
+ * @brief HTTP accepts a 128-byte request Content-Type.
+ * @expect Setting a 128-byte Content-Type succeeds.
+ */
+/* BEGIN_CASE */
+void SDV_BSL_HTTP_SET_REQ_TC004(void)
+{
+    BSL_UIO *uio = NULL;
+    HITLS_HTTP_ReqCtx *ctx = NULL;
+    char contentType[129] = {0}; // 129: maximum 128-byte Content-Type plus NUL.
+
+    TestMemInit();
+    HttpTestReset();
+    uio = HttpTestNewUio();
+    ASSERT_TRUE(uio != NULL);
+    ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
+    ASSERT_TRUE(ctx != NULL);
+
+    (void)memset(contentType, 'a', 128); // 128: accepted Content-Type length upper bound, excluding NUL.
+    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, contentType, NULL, 0), BSL_SUCCESS);
+    ASSERT_TRUE(TestIsErrStackEmpty());
+
+EXIT:
+    HITLS_HTTP_ReqCtxFree(ctx);
+    BSL_UIO_Free(uio);
+    BSL_ERR_ClearError();
+}
+/* END_CASE */
+
+/**
+ * @test SDV_BSL_HTTP_SET_REQ_TC005
+ * @brief HTTP rejects invalid request Content-Type values.
+ * @expect Blank values, oversized values and values containing control characters return BSL_HTTP_ERR_PARAM.
+ */
+/* BEGIN_CASE */
+void SDV_BSL_HTTP_SET_REQ_TC005(void)
+{
+    BSL_UIO *uio = NULL;
+    HITLS_HTTP_ReqCtx *ctx = NULL;
+    char contentType[130] = {0}; // 130: rejected 129-byte Content-Type plus NUL.
+
+    TestMemInit();
+    HttpTestReset();
+    uio = HttpTestNewUio();
+    ASSERT_TRUE(uio != NULL);
+    ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
+    ASSERT_TRUE(ctx != NULL);
+
+    (void)memset(contentType, 'a', 129); // 129: Content-Type length one byte above the allowed maximum.
+    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "", NULL, 0), BSL_HTTP_ERR_PARAM);
+    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, " \t ", NULL, 0), BSL_HTTP_ERR_PARAM);
+    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, contentType, NULL, 0), BSL_HTTP_ERR_PARAM);
+    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "x\ry", NULL, 0), BSL_HTTP_ERR_PARAM);
+    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "x\ny", NULL, 0), BSL_HTTP_ERR_PARAM);
+    // 0x01: non-whitespace control character forbidden in a Content-Type value.
+    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "application/\x01ocsp-request", NULL, 0), BSL_HTTP_ERR_PARAM);
+    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "application/ocsp-request\r\nX-Inject: 1", NULL, 0), BSL_HTTP_ERR_PARAM);
+
+EXIT:
+    HITLS_HTTP_ReqCtxFree(ctx);
+    BSL_UIO_Free(uio);
+    BSL_ERR_ClearError();
+}
+/* END_CASE */
+
+/**
+ * @test SDV_BSL_HTTP_SET_REQ_TC006
+ * @brief HTTP rejects repeated request setup.
+ * @expect Repeated setup before, during or after the exchange returns BSL_HTTP_ERR_PARAM and preserves
+ *         the first request.
+ * @param stage 0: before the first Exchange call;
+ *              1: request fully sent, waiting for response headers;
+ *              2: exchange completed.
+ */
+/* BEGIN_CASE */
+void SDV_BSL_HTTP_SET_REQ_TC006(int stage, Hex *request, Hex *replacement, Hex *expected)
+{
+    BSL_UIO *uio = NULL;
+    HITLS_HTTP_ReqCtx *ctx = NULL;
+    const uint8_t *body = NULL;
+    uint32_t len = 0;
+
+    TestMemInit();
+    HttpTestReset();
+    uio = HttpTestNewUio();
+    ASSERT_TRUE(uio != NULL);
+    ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
+    ASSERT_TRUE(ctx != NULL);
+
+    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "text/a", request->x, request->len), BSL_SUCCESS);
+    HttpTestSetResponse(HTTP_DESIGN_RESPONSE);
+    if (stage == 1) {
+        g_httpReadBlockFirst = 1;
+        ASSERT_EQ(HITLS_HTTP_ReqCtxExchange(ctx, &body, &len), BSL_UIO_IO_BUSY);
+        ASSERT_TRUE(body == NULL);
+        ASSERT_EQ(len, 0);
+        ASSERT_EQ(g_httpWriteLen, expected->len);
+    } else if (stage == 2) { // 2: the first exchange has completed before the second SetReq.
+        ASSERT_EQ(HttpTestDrive(ctx, &body, &len, NULL), BSL_SUCCESS);
+    }
+    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "text/b", replacement->x, replacement->len), BSL_HTTP_ERR_PARAM);
+    BSL_ERR_ClearError();
+    if (stage != 2) { // 2: completed exchanges already produced their response body.
+        ASSERT_EQ(HttpTestDrive(ctx, &body, &len, NULL), BSL_SUCCESS);
+    }
+    ASSERT_TRUE(body != NULL);
+    ASSERT_EQ(len, 5); // 5: expected response body length, in bytes.
+    ASSERT_EQ(memcmp(body, "HELLO", len), 0);
+    ASSERT_EQ(g_httpWriteLen, expected->len);
+    ASSERT_EQ(memcmp(g_httpWriteBuf, expected->x, g_httpWriteLen), 0);
+    ASSERT_TRUE(TestIsErrStackEmpty());
+
+EXIT:
+    HITLS_HTTP_ReqCtxFree(ctx);
+    BSL_UIO_Free(uio);
+    BSL_ERR_ClearError();
+}
+/* END_CASE */
+
+/**
+ * @test SDV_BSL_HTTP_SET_REQ_TC007
+ * @brief HTTP request setup handles allocation failures without leaks.
+ * @expect Failure at each allocation point returns BSL_MALLOC_FAIL. Freeing the context directly leaks no resources.
+ */
+/* BEGIN_CASE */
+void SDV_BSL_HTTP_SET_REQ_TC007(void)
+{
+    BSL_UIO *uio = NULL;
+    HITLS_HTTP_ReqCtx *ctx = NULL;
+    uint32_t allocations = 0, i = 0;
+
+    TestMemInit();
+    HttpTestReset();
+    uio = HttpTestNewUio();
+    ASSERT_TRUE(uio != NULL);
+    ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
+    ASSERT_TRUE(ctx != NULL);
+
+    STUB_REPLACE(BSL_SAL_Malloc, STUB_BSL_SAL_Malloc);
+    STUB_EnableMallocFail(false);
+    STUB_ResetMallocCount();
+    // 3: request body length, in bytes.
+    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "text/a", (const uint8_t *)"ABC", 3), BSL_SUCCESS);
+    allocations = STUB_GetMallocCallCount();
+    STUB_RESTORE(BSL_SAL_Malloc);
+    ASSERT_TRUE(allocations > 0);
+    ASSERT_TRUE(TestIsErrStackEmpty());
+    HITLS_HTTP_ReqCtxFree(ctx);
+    ctx = NULL;
+
+    for (i = 0; i < allocations; i++) {
+        HttpTestReset();
+        ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
+        ASSERT_TRUE(ctx != NULL);
+        STUB_REPLACE(BSL_SAL_Malloc, STUB_BSL_SAL_Malloc);
+        STUB_EnableMallocFail(true);
+        STUB_ResetMallocCount();
+        STUB_SetMallocFailIndex(i);
+        // 3: request body length, in bytes.
+        ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "text/a", (const uint8_t *)"ABC", 3), BSL_MALLOC_FAIL);
+        ASSERT_TRUE(STUB_GetMallocCallCount() > i);
+        STUB_RESTORE(BSL_SAL_Malloc);
+        STUB_EnableMallocFail(false);
+        HITLS_HTTP_ReqCtxFree(ctx);
+        ctx = NULL;
+        BSL_ERR_ClearError();
+    }
+
+EXIT:
+    STUB_RESTORE(BSL_SAL_Malloc);
+    STUB_EnableMallocFail(false);
+    HITLS_HTTP_ReqCtxFree(ctx);
+    BSL_UIO_Free(uio);
+    BSL_ERR_ClearError();
+}
+/* END_CASE */
+
+/**
+ * @test SDV_BSL_HTTP_ADD_HEADER_TC001
+ * @brief HTTP accepts 128-byte request header names.
+ * @expect The full 128-byte name and its value are appended.
+ */
+/* BEGIN_CASE */
+void SDV_BSL_HTTP_ADD_HEADER_TC001(void)
+{
+    BSL_UIO *uio = NULL;
+    HITLS_HTTP_ReqCtx *ctx = NULL;
+    char name[129] = {0}, expected[134] = {0}; // 129: name plus NUL; 134: 128-byte name, 5-byte field suffix and NUL.
+    uint32_t hdrLen = 0;
+    const uint8_t *hdr = NULL;
+
+    TestMemInit();
+    HttpTestReset();
+    uio = HttpTestNewUio();
+    ASSERT_TRUE(uio != NULL);
+    ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
+    ASSERT_TRUE(ctx != NULL);
+
+    (void)memset(name, 'A', 128); // 128: maximum accepted header-name length, excluding NUL.
+    (void)memset(expected, 'A', 128); // 128: full header-name prefix in the expected field.
+    (void)memcpy(expected + 128, ": v\r\n", 5); // 128: suffix offset after the name; 5: bytes in ": v\r\n".
+    ASSERT_EQ(HITLS_HTTP_ReqCtxAddHeader(ctx, name, "v"), BSL_SUCCESS);
+    hdr = HttpTestGetReqHdr(ctx, &hdrLen);
+    ASSERT_TRUE(hdr != NULL);
+    ASSERT_TRUE(HttpTestHdrContains((const char *)hdr, hdrLen, expected));
+    ASSERT_TRUE(TestIsErrStackEmpty());
+
+EXIT:
+    HITLS_HTTP_ReqCtxFree(ctx);
+    BSL_UIO_Free(uio);
+    BSL_ERR_ClearError();
+}
+/* END_CASE */
+
+/**
+ * @test SDV_BSL_HTTP_ADD_HEADER_REJECT_TC001
+ * @brief HTTP rejects invalid header names, invalid values and reserved headers.
+ * @expect Each attempt returns BSL_HTTP_ERR_PARAM and preserves the original header length and bytes.
+ */
+/* BEGIN_CASE */
+void SDV_BSL_HTTP_ADD_HEADER_REJECT_TC001(void)
+{
+    BSL_UIO *uio = NULL;
+    HITLS_HTTP_ReqCtx *ctx = NULL;
+    char longName[130] = {0}; // 130: oversized 129-byte header name plus NUL.
+    char longValue[4098] = {0}; // 4098: oversized 4097-byte header value plus NUL.
+    const struct {
+        const char *name;
+        const char *value;
+    } invalid[] = {
+        {NULL, "v"}, {longName, "v"}, {"", "v"}, {"X:Name", "v"},
+        // 0x01: forbidden control character; 0x80: forbidden non-ASCII header-name byte.
+        {"X Name", "v"}, {"X\x01Name", "v"}, {"X\x80Name", "v"},
+        {"Host", NULL}, {"Host", longValue}, {"Host", "bad\x01value"},
+        {"Host", "1\r\nSet-Cookie: evil=1"}, {"Host", "bad\r\nX-Inject: 1"},
+        {"Content-Type", "x"}, {"Content-Length", "x"}, {"Transfer-Encoding", "x"}, {"Connection", "x"},
+        {"content-type", "x"}, {"content-length", "x"}, {"transfer-encoding", "x"}, {"connection", "x"}
+    };
+    uint8_t *before = NULL;
+    const uint8_t *hdr = NULL;
+    uint32_t beforeLen = 0, hdrLen = 0, i = 0;
+
+    TestMemInit();
+    HttpTestReset();
+    uio = HttpTestNewUio();
+    ASSERT_TRUE(uio != NULL);
+    ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
+    ASSERT_TRUE(ctx != NULL);
+
+    ASSERT_EQ(HITLS_HTTP_ReqCtxAddHeader(NULL, "Accept", "x"), BSL_HTTP_ERR_PARAM);
+    (void)memset(longName, 'A', 129); // 129: header name one byte above the 128-byte limit.
+    (void)memset(longValue, 'a', 4097); // 4097: first rejected header-value length.
+    hdr = HttpTestGetReqHdr(ctx, &beforeLen);
+    ASSERT_TRUE(hdr != NULL);
+    before = BSL_SAL_Dump(hdr, beforeLen);
+    ASSERT_TRUE(before != NULL);
+    for (i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++) {
+        ASSERT_EQ(HITLS_HTTP_ReqCtxAddHeader(ctx, invalid[i].name, invalid[i].value), BSL_HTTP_ERR_PARAM);
+        hdr = HttpTestGetReqHdr(ctx, &hdrLen);
+        ASSERT_TRUE(hdr != NULL);
+        ASSERT_EQ(hdrLen, beforeLen);
+        ASSERT_EQ(memcmp(hdr, before, hdrLen), 0);
+    }
+
+EXIT:
+    BSL_SAL_Free(before);
+    HITLS_HTTP_ReqCtxFree(ctx);
+    BSL_UIO_Free(uio);
+    BSL_ERR_ClearError();
+}
+/* END_CASE */
+
+/**
+ * @test SDV_BSL_HTTP_ADD_HEADER_TC002
+ * @brief HTTP request headers accept empty, HTAB and 4096-byte values.
+ * @expect Each valid value is appended in full, including the HTAB byte.
+ */
+/* BEGIN_CASE */
+void SDV_BSL_HTTP_ADD_HEADER_TC002(int valueLen, int valueByte)
+{
+    BSL_UIO *uio = NULL;
+    HITLS_HTTP_ReqCtx *ctx = NULL;
+    char value[4097] = {0}; // 4097: maximum 4096-byte header value plus NUL.
+    const uint8_t *hdr = NULL;
+    uint32_t beforeLen = 0, hdrLen = 0;
+
+    TestMemInit();
+    HttpTestReset();
+    uio = HttpTestNewUio();
+    ASSERT_TRUE(uio != NULL);
+    ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
+    ASSERT_TRUE(ctx != NULL);
+
+    (void)memset(value, valueByte, (size_t)valueLen);
+    hdr = HttpTestGetReqHdr(ctx, &beforeLen);
+    ASSERT_TRUE(hdr != NULL);
+    ASSERT_EQ(HITLS_HTTP_ReqCtxAddHeader(ctx, "X-Test", value), BSL_SUCCESS);
+    hdr = HttpTestGetReqHdr(ctx, &hdrLen);
+    ASSERT_TRUE(hdr != NULL);
+    ASSERT_EQ(hdrLen, beforeLen + 10 + (uint32_t)valueLen); // 10: 8-byte "X-Test: " prefix plus 2-byte CRLF.
+    ASSERT_EQ(memcmp(hdr + beforeLen, "X-Test: ", 8), 0); // 8: byte length of the "X-Test: " prefix.
+    ASSERT_EQ(memcmp(hdr + beforeLen + 8, value, (size_t)valueLen), 0); // 8: value offset after the "X-Test: " prefix.
+    ASSERT_EQ(memcmp(hdr + hdrLen - 2, "\r\n", 2), 0); // 2: CRLF suffix length and its offset from the end.
+    ASSERT_TRUE(TestIsErrStackEmpty());
+
+EXIT:
+    HITLS_HTTP_ReqCtxFree(ctx);
+    BSL_UIO_Free(uio);
+    BSL_ERR_ClearError();
+}
+/* END_CASE */
+
+/**
+ * @test SDV_BSL_HTTP_ADD_HEADER_TC003
+ * @brief HTTP enforces the request header count limit.
+ * @expect The first two additions succeed. The third returns BSL_HTTP_ERR_PARAM and preserves existing headers.
+ */
+/* BEGIN_CASE */
+void SDV_BSL_HTTP_ADD_HEADER_TC003(void)
+{
+    BSL_UIO *uio = NULL;
+    HITLS_HTTP_ReqCtx *ctx = NULL;
+    uint32_t limit = 2, hdrLen = 0, beforeLen = 0; // 2: custom request-header quota.
+    const uint8_t *hdr = NULL;
+    uint8_t *before = NULL;
+
+    TestMemInit();
+    HttpTestReset();
+    uio = HttpTestNewUio();
+    ASSERT_TRUE(uio != NULL);
+    ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
+    ASSERT_TRUE(ctx != NULL);
+
+    ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_SET_MAX_RESP_HDR_LINES, &limit, sizeof(limit)), BSL_SUCCESS);
+    ASSERT_EQ(HITLS_HTTP_ReqCtxAddHeader(ctx, "X-A", "1"), BSL_SUCCESS);
+    ASSERT_EQ(HITLS_HTTP_ReqCtxAddHeader(ctx, "X-B", "2"), BSL_SUCCESS); // 2: value of the second custom header.
+    hdr = HttpTestGetReqHdr(ctx, &beforeLen);
+    ASSERT_TRUE(hdr != NULL);
+    before = BSL_SAL_Dump(hdr, beforeLen);
+    ASSERT_TRUE(before != NULL);
+    // 3: value of the rejected third custom header.
+    ASSERT_EQ(HITLS_HTTP_ReqCtxAddHeader(ctx, "X-C", "3"), BSL_HTTP_ERR_PARAM);
+    hdr = HttpTestGetReqHdr(ctx, &hdrLen);
+    ASSERT_TRUE(hdr != NULL);
+    ASSERT_EQ(hdrLen, beforeLen);
+    ASSERT_EQ(memcmp(hdr, before, hdrLen), 0);
+    // 2: retained value of the second custom header.
+    ASSERT_TRUE(HttpTestHdrContains((const char *)hdr, hdrLen, "X-A: 1\r\nX-B: 2\r\n"));
+
+EXIT:
+    BSL_SAL_Free(before);
+    HITLS_HTTP_ReqCtxFree(ctx);
+    BSL_UIO_Free(uio);
+    BSL_ERR_ClearError();
+}
+/* END_CASE */
+
+/**
+ * @test SDV_BSL_HTTP_CONFIG_FREEZE_TC001
+ * @brief Starting an HTTP exchange freezes request headers and transfer settings.
+ * @expect Configuration changes fail when blocked before any bytes are sent, after a partial write or after
+ *         completion. Both initial setup orders succeed.
+ * @param stage 0: BUSY before sending any request byte;
+ *              1: BUSY after sending one request byte;
+ *              2: exchange completed.
+ */
+/* BEGIN_CASE */
+void SDV_BSL_HTTP_CONFIG_FREEZE_TC001(int headerFirst, int stage)
+{
+    BSL_UIO *uio = NULL;
+    HITLS_HTTP_ReqCtx *ctx = NULL;
+    const uint8_t *body = NULL;
+    uint32_t len = 0, limit = 8; // 8: rejected body cap in bytes and timeout in seconds.
+    const char *expected = NULL;
+
+    TestMemInit();
+    HttpAppendReset();
+    uio = HttpAppendNewUio();
+    ASSERT_TRUE(uio != NULL);
+    ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
+    ASSERT_TRUE(ctx != NULL);
+
+    if (headerFirst) {
+        ASSERT_EQ(HITLS_HTTP_ReqCtxAddHeader(ctx, "Host", "ocsp.test"), BSL_SUCCESS);
+    }
+    // 3: request body length, in bytes.
+    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "text/plain", (const uint8_t *)"ABC", 3), BSL_SUCCESS);
+    if (!headerFirst) {
+        ASSERT_EQ(HITLS_HTTP_ReqCtxAddHeader(ctx, "Host", "ocsp.test"), BSL_SUCCESS);
+    }
+    HttpTestSetResponse(HTTP_DESIGN_RESPONSE);
+    if (stage == 0) {
+        g_httpWriteBusyAt = 1;
+        ASSERT_EQ(HITLS_HTTP_ReqCtxExchange(ctx, &body, &len), BSL_UIO_IO_BUSY);
+        ASSERT_EQ(g_httpWriteLen, 0);
+    } else if (stage == 1) {
+        g_httpMaxWrite = 1;
+        g_httpWriteBusyAt = 2; // 2: the write after one successfully sent byte returns BUSY.
+        ASSERT_EQ(HITLS_HTTP_ReqCtxExchange(ctx, &body, &len), BSL_UIO_IO_BUSY);
+        ASSERT_EQ(g_httpWriteLen, 1);
+    } else {
+        ASSERT_EQ(HttpTestDrive(ctx, &body, &len, NULL), BSL_SUCCESS);
+    }
+    ASSERT_EQ(HITLS_HTTP_ReqCtxAddHeader(ctx, "X-Late", "1"), BSL_HTTP_ERR_PARAM);
+    ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_SET_MAX_RESP_LEN, &limit, sizeof(limit)), BSL_HTTP_ERR_PARAM);
+    ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_SET_EXP_CONTENT_TYPE, "text/html", 0),
+              BSL_HTTP_ERR_PARAM);
+    ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_SET_TIMEOUT, &limit, sizeof(limit)), BSL_HTTP_ERR_PARAM);
+    BSL_ERR_ClearError();
+    g_httpMaxWrite = 0;
+    if (stage != 2) { // 2: the exchange has already completed before the freeze checks.
+        ASSERT_EQ(HttpTestDrive(ctx, &body, &len, NULL), BSL_SUCCESS);
+    }
+    if (headerFirst) {
+        expected = "POST /responder/ocsp HTTP/1.0\r\nHost: ocsp.test\r\n"
+                   // 3: expected ABC request body length, in bytes.
+                   "Content-Type: text/plain\r\nContent-Length: 3\r\n\r\nABC";
+    } else {
+        expected = "POST /responder/ocsp HTTP/1.0\r\nContent-Type: text/plain\r\n"
+                   "Content-Length: 3\r\nHost: ocsp.test\r\n\r\nABC"; // 3: expected ABC request body length, in bytes.
+    }
+    ASSERT_EQ(g_httpWriteLen, strlen(expected));
+    ASSERT_EQ(memcmp(g_httpWriteBuf, expected, g_httpWriteLen), 0);
+    ASSERT_TRUE(TestIsErrStackEmpty());
+
+EXIT:
+    HITLS_HTTP_ReqCtxFree(ctx);
+    BSL_UIO_Free(uio);
+    BSL_ERR_ClearError();
+}
+/* END_CASE */
+
+/**
+ * @test SDV_BSL_HTTP_SET_RESPLIMIT_TC001
+ * @brief HTTP accepts boundary values and rejects zero for the response body and header count limits.
+ * @expect Boundary and typical values can be read back. Zero returns BSL_HTTP_ERR_PARAM and preserves
+ *         the default or current setting.
+ */
+/* BEGIN_CASE */
+void SDV_BSL_HTTP_SET_RESPLIMIT_TC001(int setCmd, int getCmd, int sample)
+{
+    BSL_UIO *uio = NULL;
+    HITLS_HTTP_ReqCtx *ctx = NULL;
+    uint32_t values[] = {1, (uint32_t)sample, UINT32_MAX};
+    uint32_t actual = 0, initial = 0, zero = 0, i = 0;
+
+    TestMemInit();
+    HttpTestReset();
+    uio = HttpTestNewUio();
+    ASSERT_TRUE(uio != NULL);
+    ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
+    ASSERT_TRUE(ctx != NULL);
+
+    ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, getCmd, &initial, sizeof(initial)), BSL_SUCCESS);
+    ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, setCmd, &zero, sizeof(zero)), BSL_HTTP_ERR_PARAM);
+    ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, getCmd, &actual, sizeof(actual)), BSL_SUCCESS);
+    ASSERT_EQ(actual, initial);
+    BSL_ERR_ClearError();
+    for (i = 0; i < sizeof(values) / sizeof(values[0]); i++) {
+        ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, setCmd, &values[i], sizeof(values[i])), BSL_SUCCESS);
+        ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, getCmd, &actual, sizeof(actual)), BSL_SUCCESS);
+        ASSERT_EQ(actual, values[i]);
+    }
+    ASSERT_TRUE(TestIsErrStackEmpty());
+    ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, setCmd, &zero, sizeof(zero)), BSL_HTTP_ERR_PARAM);
+    ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, getCmd, &actual, sizeof(actual)), BSL_SUCCESS);
+    ASSERT_EQ(actual, UINT32_MAX);
+
+EXIT:
+    HITLS_HTTP_ReqCtxFree(ctx);
+    BSL_UIO_Free(uio);
+    BSL_ERR_ClearError();
+}
+/* END_CASE */
+
+/**
+ * @test SDV_BSL_HTTP_SET_LINELIMIT_TC001
+ * @brief HTTP enforces the allowed range for the line length limit.
+ * @expect 2048, 256 and 4096 can be read back. Values of 0, 255 and 4097 return BSL_HTTP_ERR_PARAM and retain 4096.
+ */
+/* BEGIN_CASE */
+void SDV_BSL_HTTP_SET_LINELIMIT_TC001(void)
+{
+    BSL_UIO *uio = NULL;
+    HITLS_HTTP_ReqCtx *ctx = NULL;
+    // 256/4096: bounds; 2048: interior value; 0/255/4097: rejected line-length limits.
+    uint32_t valid[] = {2048, 256, 4096}, invalid[] = {0, 255, 4097};
+    uint32_t actual = 0, i = 0;
+
+    TestMemInit();
+    HttpTestReset();
+    uio = HttpTestNewUio();
+    ASSERT_TRUE(uio != NULL);
+    ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
+    ASSERT_TRUE(ctx != NULL);
+
+    for (i = 0; i < sizeof(valid) / sizeof(valid[0]); i++) {
+        ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_SET_MAX_LINE_LEN, &valid[i], sizeof(valid[i])),
+                  BSL_SUCCESS);
+        ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_GET_MAX_LINE_LEN, &actual, sizeof(actual)), BSL_SUCCESS);
+        ASSERT_EQ(actual, valid[i]);
+    }
+    ASSERT_TRUE(TestIsErrStackEmpty());
+    for (i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++) {
+        ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_SET_MAX_LINE_LEN, &invalid[i], sizeof(invalid[i])),
+                  BSL_HTTP_ERR_PARAM);
+        ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_GET_MAX_LINE_LEN, &actual, sizeof(actual)), BSL_SUCCESS);
+        ASSERT_EQ(actual, 4096); // 4096: previous line-buffer size retained after rejecting an invalid limit.
+    }
+
+EXIT:
+    HITLS_HTTP_ReqCtxFree(ctx);
+    BSL_UIO_Free(uio);
+    BSL_ERR_ClearError();
+}
+/* END_CASE */
+
+/**
+ * @test SDV_BSL_HTTP_SET_LINELIMIT_TC002
+ * @brief HTTP preserves the line length limit if line buffer allocation fails.
+ * @expect Allocation failure returns BSL_MALLOC_FAIL and the limit stays at 4096 bytes.
+ */
+/* BEGIN_CASE */
+void SDV_BSL_HTTP_SET_LINELIMIT_TC002(void)
+{
+    BSL_UIO *uio = NULL;
+    HITLS_HTTP_ReqCtx *ctx = NULL;
+    // 256: requested minimum line-buffer capacity, in bytes.
+    uint32_t value = 256;
+
+    TestMemInit();
+    HttpTestReset();
+    uio = HttpTestNewUio();
+    ASSERT_TRUE(uio != NULL);
+    ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
+    ASSERT_TRUE(ctx != NULL);
+
+    STUB_REPLACE(BSL_SAL_Malloc, STUB_BSL_SAL_Malloc);
+    STUB_ResetMallocCount();
+    STUB_SetMallocFailIndex(0);
+    STUB_EnableMallocFail(true);
+    ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_SET_MAX_LINE_LEN, &value, sizeof(value)), BSL_MALLOC_FAIL);
+    ASSERT_TRUE(STUB_GetMallocCallCount() > 0);
+    STUB_RESTORE(BSL_SAL_Malloc);
+    STUB_EnableMallocFail(false);
+
+    ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_GET_MAX_LINE_LEN, &value, sizeof(value)), BSL_SUCCESS);
+    ASSERT_EQ(value, HITLS_HTTP_MAX_LINE_LEN); // original line-buffer capacity retained after allocation failure.
+
+EXIT:
+    STUB_RESTORE(BSL_SAL_Malloc);
+    STUB_EnableMallocFail(false);
+    HITLS_HTTP_ReqCtxFree(ctx);
+    BSL_UIO_Free(uio);
+    BSL_ERR_ClearError();
+}
+/* END_CASE */
+
+/**
+ * @test SDV_BSL_HTTP_CTRL_PARAM_TC001
+ * @brief HTTP control rejects invalid arguments and unknown commands.
+ * @expect NULL pointers, incorrect lengths and unknown commands return BSL_HTTP_ERR_PARAM.
+ *         All three limits retain their default values.
+ */
+/* BEGIN_CASE */
+void SDV_BSL_HTTP_CTRL_PARAM_TC001(void)
+{
+    BSL_UIO *uio = NULL;
+    HITLS_HTTP_ReqCtx *ctx = NULL;
+    uint32_t value = 8, actual = 0; // 8: sample control value; invalid pointer or length must be rejected first.
+    uint32_t i = 0;
+    const int32_t cmds[] = {
+        HITLS_HTTP_CTRL_SET_MAX_RESP_LEN, HITLS_HTTP_CTRL_SET_MAX_RESP_HDR_LINES,
+        HITLS_HTTP_CTRL_SET_MAX_LINE_LEN, HITLS_HTTP_CTRL_SET_TIMEOUT,
+        HITLS_HTTP_CTRL_GET_MAX_RESP_LEN, HITLS_HTTP_CTRL_GET_MAX_RESP_HDR_LINES,
+        HITLS_HTTP_CTRL_GET_MAX_LINE_LEN, HITLS_HTTP_CTRL_GET_RESP_STATUS
+    };
+
+    TestMemInit();
+    HttpTestReset();
+    uio = HttpTestNewUio();
+    ASSERT_TRUE(uio != NULL);
+    ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
+    ASSERT_TRUE(ctx != NULL);
+
+    for (i = 0; i < sizeof(cmds) / sizeof(cmds[0]); i++) {
+        ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, cmds[i], NULL, sizeof(value)), BSL_HTTP_ERR_PARAM);
+        ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, cmds[i], &value, sizeof(value) - 1), BSL_HTTP_ERR_PARAM);
+        ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, cmds[i], &value, sizeof(value) + 1), BSL_HTTP_ERR_PARAM);
+    }
+    // 0x7fffffff: command value outside the supported HTTP control enum.
+    ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, 0x7fffffff, &value, sizeof(value)), BSL_HTTP_ERR_PARAM);
+
+    ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_GET_MAX_RESP_LEN, &actual, sizeof(actual)), BSL_SUCCESS);
+    ASSERT_EQ(actual, HITLS_HTTP_DEFAULT_MAX_RESP_LEN);
+    ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_GET_MAX_RESP_HDR_LINES, &actual, sizeof(actual)), BSL_SUCCESS);
+    ASSERT_EQ(actual, HITLS_HTTP_DEFAULT_MAX_RESP_HDR_LINES);
+    ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_GET_MAX_LINE_LEN, &actual, sizeof(actual)), BSL_SUCCESS);
+    ASSERT_EQ(actual, HITLS_HTTP_MAX_LINE_LEN);
+
+EXIT:
+    HITLS_HTTP_ReqCtxFree(ctx);
+    BSL_UIO_Free(uio);
+    BSL_ERR_ClearError();
+}
+/* END_CASE */
+
+/**
+ * @test SDV_BSL_HTTP_SET_CONTENTTYPE_TC001
+ * @brief HTTP accepts NULL and 128-byte values for the expected Content-Type.
+ * @expect NULL disables the check. The 128-byte value is copied and still matches after the input buffer changes.
+ */
+/* BEGIN_CASE */
+void SDV_BSL_HTTP_SET_CONTENTTYPE_TC001(void)
+{
+    BSL_UIO *uio = NULL;
+    HITLS_HTTP_ReqCtx *ctx = NULL;
+    // 129: 128-byte type plus NUL; 256: complete response buffer capacity.
+    char contentType[129] = {0}, response[256] = {0};
+    const uint8_t *body = NULL;
+    uint32_t len = 0;
+    int written = 0;
+
+    TestMemInit();
+    HttpTestReset();
+    uio = HttpTestNewUio();
+    ASSERT_TRUE(uio != NULL);
+    ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
+    ASSERT_TRUE(ctx != NULL);
+
+    (void)memset(contentType, 'a', 128); // 128: maximum expected Content-Type length, excluding NUL.
+    written = snprintf(response, sizeof(response),
+                       // 200: OK status; 5: declared HELLO body length, in bytes.
+                       "HTTP/1.0 200 OK\r\nContent-Type: %s\r\nContent-Length: 5\r\n\r\nHELLO", contentType);
+    ASSERT_TRUE(written > 0 && (size_t)written < sizeof(response));
+    ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_SET_EXP_CONTENT_TYPE, NULL, 0), BSL_SUCCESS);
+    ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_SET_EXP_CONTENT_TYPE, contentType, 0), BSL_SUCCESS);
+    (void)memset(contentType, 'b', 128); // 128: overwrite the entire original Content-Type after it is copied.
+    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "text/plain", NULL, 0), BSL_SUCCESS);
+    HttpTestSetResponse(response);
+    ASSERT_EQ(HttpTestDrive(ctx, &body, &len, NULL), BSL_SUCCESS);
+    ASSERT_TRUE(body != NULL);
+    ASSERT_EQ(len, 5); // 5: expected response body length, in bytes.
+    ASSERT_EQ(memcmp(body, "HELLO", len), 0);
+    ASSERT_TRUE(TestIsErrStackEmpty());
+
+EXIT:
+    HITLS_HTTP_ReqCtxFree(ctx);
+    BSL_UIO_Free(uio);
+    BSL_ERR_ClearError();
+}
+/* END_CASE */
+
+/**
+ * @test SDV_BSL_HTTP_SET_CONTENTTYPE_TC002
+ * @brief Expected HTTP Content-Type validation rejects oversized values and a nonzero valLen.
+ * @expect A 129-byte value or a nonzero valLen returns BSL_HTTP_ERR_PARAM.
+ */
+/* BEGIN_CASE */
+void SDV_BSL_HTTP_SET_CONTENTTYPE_TC002(void)
+{
+    BSL_UIO *uio = NULL;
+    HITLS_HTTP_ReqCtx *ctx = NULL;
+    char contentType[130] = {0}; // 130: rejected 129-byte expected Content-Type plus NUL.
+
+    TestMemInit();
+    HttpTestReset();
+    uio = HttpTestNewUio();
+    ASSERT_TRUE(uio != NULL);
+    ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
+    ASSERT_TRUE(ctx != NULL);
+
+    (void)memset(contentType, 'a', 129); // 129: expected Content-Type one byte above the 128-byte limit.
+    ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_SET_EXP_CONTENT_TYPE, contentType, 0), BSL_HTTP_ERR_PARAM);
+    ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_SET_EXP_CONTENT_TYPE, "text/plain", 1), BSL_HTTP_ERR_PARAM);
+
+EXIT:
+    HITLS_HTTP_ReqCtxFree(ctx);
+    BSL_UIO_Free(uio);
+    BSL_ERR_ClearError();
+}
+/* END_CASE */
+
+/**
+ * @test SDV_BSL_HTTP_CHECK_CONTENTTYPE_TC001
+ * @brief HTTP exchanges succeed when the Content-Type matches or the check is disabled.
+ * @expect Matches with parameters or trailing OWS, an explicitly disabled check and a check disabled by
+ *         default all return HELLO.
+ * @param mode 0: check application/ocsp-response;
+ *             1: set then cancel the expected content type;
+ *             2: leave content-type checking disabled by default.
+ */
+/* BEGIN_CASE */
+void SDV_BSL_HTTP_CHECK_CONTENTTYPE_TC001(Hex *response, int mode)
+{
+    BSL_UIO *uio = NULL;
+    HITLS_HTTP_ReqCtx *ctx = NULL;
+    const uint8_t *body = NULL;
+    uint32_t len = 0;
+
+    TestMemInit();
+    HttpTestReset();
+    uio = HttpTestNewUio();
+    ASSERT_TRUE(uio != NULL);
+    ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
+    ASSERT_TRUE(ctx != NULL);
+
+    if (mode != 2) { // 2: leave the default expected content type unset.
+        ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_SET_EXP_CONTENT_TYPE, "application/ocsp-response", 0),
+                  BSL_SUCCESS);
+    }
+    if (mode == 1) {
+        ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_SET_EXP_CONTENT_TYPE, NULL, 0), BSL_SUCCESS);
+    }
+    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "text/plain", NULL, 0), BSL_SUCCESS);
+    HttpTestSetResponseBuf(response->x, response->len);
+    ASSERT_EQ(HttpTestDrive(ctx, &body, &len, NULL), BSL_SUCCESS);
+    ASSERT_TRUE(body != NULL);
+    ASSERT_EQ(len, 5); // 5: expected response body length, in bytes.
+    ASSERT_EQ(memcmp(body, "HELLO", len), 0);
+    ASSERT_TRUE(TestIsErrStackEmpty());
+
+EXIT:
+    HITLS_HTTP_ReqCtxFree(ctx);
+    BSL_UIO_Free(uio);
+    BSL_ERR_ClearError();
+}
+/* END_CASE */
+
+/**
+ * @test SDV_BSL_HTTP_CHECK_CONTENTTYPE_TC002
+ * @brief HTTP rejects missing or mismatched Content-Type when a type is expected.
+ * @expect The exchange returns BSL_HTTP_ERR_CONTENT_TYPE with a NULL body and zero length.
+ */
+/* BEGIN_CASE */
+void SDV_BSL_HTTP_CHECK_CONTENTTYPE_TC002(Hex *response)
+{
+    BSL_UIO *uio = NULL;
+    HITLS_HTTP_ReqCtx *ctx = NULL;
+    const uint8_t *body = NULL;
+    uint32_t len = 0;
+
+    TestMemInit();
+    HttpTestReset();
+    uio = HttpTestNewUio();
+    ASSERT_TRUE(uio != NULL);
+    ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
+    ASSERT_TRUE(ctx != NULL);
+
+    ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_SET_EXP_CONTENT_TYPE, "application/ocsp-response", 0),
+              BSL_SUCCESS);
+    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "text/plain", NULL, 0), BSL_SUCCESS);
+    HttpTestSetResponseBuf(response->x, response->len);
+    ASSERT_EQ(HttpTestDrive(ctx, &body, &len, NULL), BSL_HTTP_ERR_CONTENT_TYPE);
+    ASSERT_TRUE(body == NULL);
+    ASSERT_EQ(len, 0);
+
+EXIT:
+    HITLS_HTTP_ReqCtxFree(ctx);
+    BSL_UIO_Free(uio);
+    BSL_ERR_ClearError();
+}
+/* END_CASE */
+
+/**
+ * @test SDV_BSL_HTTP_SET_TIMEOUT_TC001
+ * @brief HTTP exchanges succeed before the deadline or with the timeout disabled.
+ * @expect Both cases return HELLO.
+ */
+/* BEGIN_CASE */
+void SDV_BSL_HTTP_SET_TIMEOUT_TC001(int timeout, int exchangeTime)
+{
+    BSL_UIO *uio = NULL;
+    HITLS_HTTP_ReqCtx *ctx = NULL;
+    const uint8_t *body = NULL;
+    uint32_t len = 0, seconds = (uint32_t)timeout;
+
+    TestMemInit();
+    HttpTestReset();
+    uio = HttpTestNewUio();
+    ASSERT_TRUE(uio != NULL);
+    ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
+    ASSERT_TRUE(ctx != NULL);
+
+    STUB_REPLACE(BSL_SAL_SysTimeGet, HttpTestSysTime);
+    g_httpTestUtc = 1000; // 1000: baseline simulated UTC time, in seconds.
+    ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_SET_TIMEOUT, &seconds, sizeof(seconds)), BSL_SUCCESS);
+    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "text/plain", NULL, 0), BSL_SUCCESS);
+    HttpTestSetResponse(HTTP_DESIGN_RESPONSE);
+    g_httpTestUtc = exchangeTime;
+    ASSERT_EQ(HttpTestDrive(ctx, &body, &len, NULL), BSL_SUCCESS);
+    ASSERT_TRUE(body != NULL);
+    ASSERT_EQ(len, 5); // 5: expected response body length, in bytes.
+    ASSERT_EQ(memcmp(body, "HELLO", len), 0);
+    ASSERT_TRUE(TestIsErrStackEmpty());
+
+EXIT:
+    STUB_RESTORE(BSL_SAL_SysTimeGet);
+    HITLS_HTTP_ReqCtxFree(ctx);
+    BSL_UIO_Free(uio);
+    BSL_ERR_ClearError();
+}
+/* END_CASE */
+
+/**
+ * @test SDV_BSL_HTTP_SET_TIMEOUT_TC002
+ * @brief HTTP stops sending and receiving when the exchange reaches its deadline.
+ * @expect At the deadline, the exchange returns BSL_HTTP_ERR_TIMEOUT without further I/O calls.
+ */
+/* BEGIN_CASE */
+void SDV_BSL_HTTP_SET_TIMEOUT_TC002(int busyFirst)
+{
+    BSL_UIO *uio = NULL;
+    HITLS_HTTP_ReqCtx *ctx = NULL;
+    const uint8_t *body = NULL;
+    uint32_t len = 0, seconds = 10, calls = 0; // 10: transfer timeout, in seconds.
+
+    TestMemInit();
+    HttpAppendReset();
+    uio = HttpAppendNewUio();
+    ASSERT_TRUE(uio != NULL);
+    ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
+    ASSERT_TRUE(ctx != NULL);
+
+    STUB_REPLACE(BSL_SAL_SysTimeGet, HttpTestSysTime);
+    g_httpTestUtc = 1000; // 1000: simulated UTC time when setting the transfer deadline.
+    ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_SET_TIMEOUT, &seconds, sizeof(seconds)), BSL_SUCCESS);
+    // 3: request body length, in bytes.
+    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "text/plain", (const uint8_t *)"ABC", 3), BSL_SUCCESS);
+    HttpTestSetResponse(HTTP_DESIGN_RESPONSE);
+    if (busyFirst) {
+        g_httpMaxWrite = 1;
+        g_httpWriteBusyAt = 2; // 2: return BUSY on the write after one byte has been sent.
+        ASSERT_EQ(HITLS_HTTP_ReqCtxExchange(ctx, &body, &len), BSL_UIO_IO_BUSY);
+        ASSERT_EQ(g_httpWriteLen, 1);
+    }
+    g_httpTestUtc = 1010; // 1010: exact deadline, 1000 + 10 seconds.
+    calls = g_httpWriteCalls + g_httpReadCalls + g_httpFlushCalls;
+    ASSERT_EQ(HITLS_HTTP_ReqCtxExchange(ctx, &body, &len), BSL_HTTP_ERR_TIMEOUT);
+    ASSERT_EQ(g_httpWriteCalls + g_httpReadCalls + g_httpFlushCalls, calls);
+    ASSERT_TRUE(body == NULL);
+    ASSERT_EQ(len, 0);
+
+EXIT:
+    STUB_RESTORE(BSL_SAL_SysTimeGet);
+    HITLS_HTTP_ReqCtxFree(ctx);
+    BSL_UIO_Free(uio);
+    BSL_ERR_ClearError();
+}
+/* END_CASE */
+
+/**
+ * @test SDV_BSL_HTTP_EXCHANGE_TC039
+ * @brief HTTP exchanges reject invalid arguments.
+ * @expect NULL pointers and invalid initial output values return BSL_HTTP_ERR_PARAM.
+ * @note Design: SDV_BSL_HTTP_EXCHANGE_TC001.
+ */
+/* BEGIN_CASE */
+void SDV_BSL_HTTP_EXCHANGE_TC039(void)
+{
+    BSL_UIO *uio = NULL;
+    HITLS_HTTP_ReqCtx *ctx = NULL;
+    const uint8_t *body = NULL;
+    const uint8_t marker = 0;
+    uint32_t len = 0;
+
+    TestMemInit();
+    HttpTestReset();
+    uio = HttpTestNewUio();
+    ASSERT_TRUE(uio != NULL);
+    ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
+    ASSERT_TRUE(ctx != NULL);
+
+    ASSERT_EQ(HITLS_HTTP_ReqCtxExchange(NULL, &body, &len), BSL_HTTP_ERR_PARAM);
+    ASSERT_EQ(HITLS_HTTP_ReqCtxExchange(ctx, NULL, &len), BSL_HTTP_ERR_PARAM);
+    ASSERT_EQ(HITLS_HTTP_ReqCtxExchange(ctx, &body, NULL), BSL_HTTP_ERR_PARAM);
+    body = &marker;
+    ASSERT_EQ(HITLS_HTTP_ReqCtxExchange(ctx, &body, &len), BSL_HTTP_ERR_PARAM);
+    body = NULL;
+    len = 1;
+    ASSERT_EQ(HITLS_HTTP_ReqCtxExchange(ctx, &body, &len), BSL_HTTP_ERR_PARAM);
+
+EXIT:
+    HITLS_HTTP_ReqCtxFree(ctx);
+    BSL_UIO_Free(uio);
+    BSL_ERR_ClearError();
+}
+/* END_CASE */
+
+/**
+ * @test SDV_BSL_HTTP_EXCHANGE_TC040
+ * @brief An HTTP exchange can recover after the request is set.
+ * @expect The exchange returns BSL_HTTP_ERR_REQ_NOT_SET before request setup and HELLO afterward.
+ * @note Design: SDV_BSL_HTTP_EXCHANGE_TC002.
+ */
+/* BEGIN_CASE */
+void SDV_BSL_HTTP_EXCHANGE_TC040(void)
+{
+    BSL_UIO *uio = NULL;
+    HITLS_HTTP_ReqCtx *ctx = NULL;
+    const uint8_t *body = NULL;
+    uint32_t len = 0;
+
+    TestMemInit();
+    HttpAppendReset();
+    uio = HttpAppendNewUio();
+    ASSERT_TRUE(uio != NULL);
+    ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
+    ASSERT_TRUE(ctx != NULL);
+
+    ASSERT_EQ(HITLS_HTTP_ReqCtxExchange(ctx, &body, &len), BSL_HTTP_ERR_REQ_NOT_SET);
+    ASSERT_EQ(g_httpWriteCalls + g_httpReadCalls + g_httpFlushCalls, 0);
+    BSL_ERR_ClearError();
+    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "text/plain", NULL, 0), BSL_SUCCESS);
+    HttpTestSetResponse(HTTP_DESIGN_RESPONSE);
+    ASSERT_EQ(HttpTestDrive(ctx, &body, &len, NULL), BSL_SUCCESS);
+    ASSERT_TRUE(body != NULL);
+    ASSERT_EQ(len, 5); // 5: expected response body length, in bytes.
+    ASSERT_EQ(memcmp(body, "HELLO", len), 0);
+    ASSERT_TRUE(TestIsErrStackEmpty());
+
+EXIT:
+    HITLS_HTTP_ReqCtxFree(ctx);
+    BSL_UIO_Free(uio);
+    BSL_ERR_ClearError();
+}
+/* END_CASE */
+
+/**
+ * @test SDV_BSL_HTTP_SEND_RETRY_TC001
+ * @brief HTTP retries short writes and busy I/O.
+ * @expect Writes returning BUSY or SUCCESS with zero bytes, busy flushes and zero-byte reads can be retried.
+ *         The full request is sent exactly once.
+ */
+/* BEGIN_CASE */
+void SDV_BSL_HTTP_SEND_RETRY_TC001(int writeRet)
+{
+    BSL_UIO *uio = NULL;
+    HITLS_HTTP_ReqCtx *ctx = NULL;
+    const uint8_t *body = NULL;
+    uint32_t len = 0;
+    const char expected[] = "POST /responder/ocsp HTTP/1.0\r\n"
+                            // 3: expected ABC request body length, in bytes.
+                            "Content-Type: text/plain\r\nContent-Length: 3\r\n\r\nABC";
+
+    TestMemInit();
+    HttpAppendReset();
+    uio = HttpAppendNewUio();
+    ASSERT_TRUE(uio != NULL);
+    ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
+    ASSERT_TRUE(ctx != NULL);
+
+    // 3: request body length, in bytes.
+    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "text/plain", (const uint8_t *)"ABC", 3), BSL_SUCCESS);
+    HttpTestSetResponse(HTTP_DESIGN_RESPONSE);
+    g_httpMaxWrite = 1;
+    if (writeRet == BSL_SUCCESS) {
+        g_httpWriteBlockFirst = 1;
+    } else {
+        g_httpWriteBusyAt = 1;
+    }
+    g_httpReadBlockFirst = 1;
+    g_httpFlushBusyAt = 1;
+    ASSERT_EQ(HITLS_HTTP_ReqCtxExchange(ctx, &body, &len), BSL_UIO_IO_BUSY);
+    ASSERT_EQ(g_httpWriteLen, 0);
+    ASSERT_TRUE(body == NULL);
+    ASSERT_EQ(len, 0);
+    ASSERT_EQ(HITLS_HTTP_ReqCtxExchange(ctx, &body, &len), BSL_UIO_IO_BUSY);
+    ASSERT_EQ(g_httpFlushCalls, 1);
+    ASSERT_EQ(g_httpWriteLen, sizeof(expected) - 1);
+    ASSERT_EQ(HITLS_HTTP_ReqCtxExchange(ctx, &body, &len), BSL_UIO_IO_BUSY);
+    ASSERT_EQ(g_httpReadCalls, 1);
+    ASSERT_TRUE(body == NULL);
+    ASSERT_EQ(len, 0);
+    ASSERT_EQ(HttpTestDrive(ctx, &body, &len, NULL), BSL_SUCCESS);
+    ASSERT_TRUE(body != NULL);
+    ASSERT_EQ(len, 5); // 5: expected response body length, in bytes.
+    ASSERT_EQ(memcmp(body, "HELLO", len), 0);
+    ASSERT_EQ(g_httpWriteLen, sizeof(expected) - 1);
+    ASSERT_EQ(memcmp(g_httpWriteBuf, expected, g_httpWriteLen), 0);
+    ASSERT_TRUE(TestIsErrStackEmpty());
+
+EXIT:
+    HITLS_HTTP_ReqCtxFree(ctx);
+    BSL_UIO_Free(uio);
+    BSL_ERR_ClearError();
+}
+/* END_CASE */
+
+/**
+ * @test SDV_BSL_HTTP_IO_ERROR_TC001
+ * @brief HTTP latches send and receive errors.
+ * @expect Each stage propagates BSL_UIO_IO_EXCEPTION. Later calls return the same error without further I/O.
+ */
+/* BEGIN_CASE */
+void SDV_BSL_HTTP_IO_ERROR_TC001(int phase)
+{
+    BSL_UIO *uio = NULL;
+    HITLS_HTTP_ReqCtx *ctx = NULL;
+    const uint8_t *body = NULL;
+    uint32_t len = 0, calls = 0;
+
+    TestMemInit();
+    HttpAppendReset();
+    uio = HttpAppendNewUio();
+    ASSERT_TRUE(uio != NULL);
+    ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
+    ASSERT_TRUE(ctx != NULL);
+
+    // 3: request body length, in bytes.
+    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "text/plain", (const uint8_t *)"ABC", 3), BSL_SUCCESS);
+    HttpTestSetResponse(HTTP_DESIGN_RESPONSE);
+    switch (phase) {
+        case 0:
+            g_httpWriteFailAt = 1;
+            break;
+        case 1:
+            g_httpWriteFailAt = 2; // 2: fail the request-body write after the first header write.
+            break;
+        case 2: // 2: inject the failure during FLUSH.
+            g_httpFlushRet = BSL_UIO_IO_EXCEPTION;
+            break;
+        case 3: // 3: inject the failure while reading response headers.
+            g_httpReadFailAt = 1;
+            break;
+        case 4: // 4: inject the failure while reading the response body.
+            // 5: exclude the HELLO body so the first read contains only headers.
+            g_httpMaxRead = (uint32_t)strlen(HTTP_DESIGN_RESPONSE) - 5;
+            g_httpReadFailAt = 2; // 2: fail the body read after the first header read.
+            break;
+        default:
+            ASSERT_TRUE(false);
+    }
+    ASSERT_EQ(HttpTestDrive(ctx, &body, &len, NULL), BSL_UIO_IO_EXCEPTION);
+    ASSERT_TRUE(body == NULL);
+    ASSERT_EQ(len, 0);
+    calls = g_httpWriteCalls + g_httpReadCalls + g_httpFlushCalls;
+    g_httpWriteFailAt = 0;
+    g_httpReadFailAt = 0;
+    g_httpFlushRet = BSL_SUCCESS;
+    ASSERT_EQ(HITLS_HTTP_ReqCtxExchange(ctx, &body, &len), BSL_UIO_IO_EXCEPTION);
+    ASSERT_EQ(g_httpWriteCalls + g_httpReadCalls + g_httpFlushCalls, calls);
+    ASSERT_TRUE(body == NULL);
+    ASSERT_EQ(len, 0);
+
+EXIT:
+    HITLS_HTTP_ReqCtxFree(ctx);
+    BSL_UIO_Free(uio);
+    BSL_ERR_ClearError();
+}
+/* END_CASE */
+
+/**
+ * @test SDV_BSL_HTTP_PARSE_STATUS_TC001
+ * @brief HTTP accepts status lines for versions 1.0, 1.1 and 1.12.
+ * @expect All three versions return HELLO and report status 200.
+ */
+/* BEGIN_CASE */
+void SDV_BSL_HTTP_PARSE_STATUS_TC001(Hex *response)
+{
+    BSL_UIO *uio = NULL;
+    HITLS_HTTP_ReqCtx *ctx = NULL;
+    const uint8_t *body = NULL;
+    uint32_t len = 0;
     uint32_t status = 0;
+
+    TestMemInit();
+    HttpTestReset();
+    uio = HttpTestNewUio();
+    ASSERT_TRUE(uio != NULL);
+    ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
+    ASSERT_TRUE(ctx != NULL);
+
+    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "text/plain", NULL, 0), BSL_SUCCESS);
+    HttpTestSetResponseBuf(response->x, response->len);
+    g_httpEof = 1;
+
+    ASSERT_EQ(HttpTestDrive(ctx, &body, &len, NULL), BSL_SUCCESS);
     ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_GET_RESP_STATUS, &status, sizeof(status)), BSL_SUCCESS);
-    ASSERT_EQ(status, 404);
+    ASSERT_EQ(status, 200); // 200: expected HTTP OK status.
+
+    ASSERT_TRUE(body != NULL);
+    ASSERT_EQ(len, 5); // 5: expected response body length, in bytes.
+    ASSERT_EQ(memcmp(body, "HELLO", len), 0);
+    ASSERT_TRUE(TestIsErrStackEmpty());
+
+EXIT:
     HITLS_HTTP_ReqCtxFree(ctx);
     BSL_UIO_Free(uio);
+    BSL_ERR_ClearError();
+}
+/* END_CASE */
+
+/**
+ * @test SDV_BSL_HTTP_PARSE_RESPONSE_REJECT_TC001
+ * @brief Reject malformed responses, pre-read Content-Length overflow and Transfer-Encoding.
+ * @expect RESP_PARSE with NULL/0 output; overflow rejection covers only bytes already read.
+ */
+/* BEGIN_CASE */
+void SDV_BSL_HTTP_PARSE_RESPONSE_REJECT_TC001(Hex *response)
+{
+    BSL_UIO *uio = NULL;
+    HITLS_HTTP_ReqCtx *ctx = NULL;
+    const uint8_t *body = NULL;
+    uint32_t len = 0;
+
+    TestMemInit();
+    HttpTestReset();
+    uio = HttpTestNewUio();
+    ASSERT_TRUE(uio != NULL);
+    ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
+    ASSERT_TRUE(ctx != NULL);
+
+    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "text/plain", NULL, 0), BSL_SUCCESS);
+    HttpTestSetResponseBuf(response->x, response->len);
+    g_httpEof = 1;
+
+    ASSERT_EQ(HttpTestDrive(ctx, &body, &len, NULL), BSL_HTTP_ERR_RESP_PARSE);
+    ASSERT_TRUE(body == NULL);
+    ASSERT_EQ(len, 0);
+
 EXIT:
-    return;
+    HITLS_HTTP_ReqCtxFree(ctx);
+    BSL_UIO_Free(uio);
+    BSL_ERR_ClearError();
+}
+/* END_CASE */
+
+/**
+ * @test SDV_BSL_HTTP_PARSE_STATUS_TC002
+ * @brief HTTP rejects non-200 responses.
+ * @expect The exchange returns BSL_HTTP_ERR_RESP_STATUS, preserves the status and leaves the body unread.
+ */
+/* BEGIN_CASE */
+void SDV_BSL_HTTP_PARSE_STATUS_TC002(Hex *response, int expectedStatus)
+{
+    BSL_UIO *uio = NULL;
+    HITLS_HTTP_ReqCtx *ctx = NULL;
+    const uint8_t *body = NULL;
+    uint32_t len = 0;
+    uint32_t status = 0;
+    const char expected[] = "POST /responder/ocsp HTTP/1.0\r\n"
+                            "Content-Type: text/plain\r\nContent-Length: 0\r\n\r\n";
+
+    TestMemInit();
+    HttpTestReset();
+    uio = HttpTestNewUio();
+    ASSERT_TRUE(uio != NULL);
+    ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
+    ASSERT_TRUE(ctx != NULL);
+
+    ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_SET_EXP_CONTENT_TYPE, "application/ocsp-response", 0),
+              BSL_SUCCESS);
+    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "text/plain", NULL, 0), BSL_SUCCESS);
+    HttpTestSetResponseBuf(response->x, response->len);
+    g_httpEof = 1;
+
+    g_httpMaxRead = 1;
+    ASSERT_EQ(HttpTestDrive(ctx, &body, &len, NULL), BSL_HTTP_ERR_RESP_STATUS);
+    ASSERT_TRUE(body == NULL);
+    ASSERT_EQ(len, 0);
+    ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_GET_RESP_STATUS, &status, sizeof(status)), BSL_SUCCESS);
+    ASSERT_EQ(status, (uint32_t)expectedStatus);
+    ASSERT_EQ(g_httpRespRead, (uint32_t)((const uint8_t *)memchr(response->x, '\n', response->len) - response->x + 1));
+    ASSERT_EQ(g_httpWriteLen, sizeof(expected) - 1);
+    ASSERT_EQ(memcmp(g_httpWriteBuf, expected, g_httpWriteLen), 0);
+
+EXIT:
+    HITLS_HTTP_ReqCtxFree(ctx);
+    BSL_UIO_Free(uio);
+    BSL_ERR_ClearError();
+}
+/* END_CASE */
+
+/**
+ * @test SDV_BSL_HTTP_PARSE_HEADER_TC001
+ * @brief HTTP ignores invalid headers and names resembling Content-Length.
+ * @expect These fields leave the length unset. The full body is returned at EOF.
+ */
+/* BEGIN_CASE */
+void SDV_BSL_HTTP_PARSE_HEADER_TC001(Hex *response, Hex *expectedBody, int eof)
+{
+    BSL_UIO *uio = NULL;
+    HITLS_HTTP_ReqCtx *ctx = NULL;
+    const uint8_t *body = NULL;
+    uint32_t len = 0;
+
+    TestMemInit();
+    HttpTestReset();
+    uio = HttpTestNewUio();
+    ASSERT_TRUE(uio != NULL);
+    ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
+    ASSERT_TRUE(ctx != NULL);
+
+    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "text/plain", NULL, 0), BSL_SUCCESS);
+    HttpTestSetResponseBuf(response->x, response->len);
+    g_httpEof = eof;
+
+    ASSERT_EQ(HttpTestDrive(ctx, &body, &len, NULL), BSL_SUCCESS);
+    ASSERT_TRUE(body != NULL);
+    ASSERT_EQ(len, expectedBody->len);
+    ASSERT_EQ(memcmp(body, expectedBody->x, len), 0);
+    ASSERT_TRUE(TestIsErrStackEmpty());
+
+EXIT:
+    HITLS_HTTP_ReqCtxFree(ctx);
+    BSL_UIO_Free(uio);
+    BSL_ERR_ClearError();
+}
+/* END_CASE */
+
+/**
+ * @test SDV_BSL_HTTP_PARSE_DUP_HEADER_TC001
+ * @brief HTTP accepts equivalent duplicate Content-Length and Content-Type response headers.
+ * @expect Equivalent duplicates of either header return HELLO.
+ * @param eof 0: exhausted response returns SUCCESS/0; 1: exhausted response returns EOF.
+ */
+/* BEGIN_CASE */
+void SDV_BSL_HTTP_PARSE_DUP_HEADER_TC001(Hex *response, int eof)
+{
+    BSL_UIO *uio = NULL;
+    HITLS_HTTP_ReqCtx *ctx = NULL;
+    const uint8_t *body = NULL;
+    uint32_t len = 0;
+
+    TestMemInit();
+    HttpTestReset();
+    uio = HttpTestNewUio();
+    ASSERT_TRUE(uio != NULL);
+    ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
+    ASSERT_TRUE(ctx != NULL);
+
+    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "text/plain", NULL, 0), BSL_SUCCESS);
+    HttpTestSetResponseBuf(response->x, response->len);
+    g_httpEof = eof;
+    ASSERT_EQ(HttpTestDrive(ctx, &body, &len, NULL), BSL_SUCCESS);
+
+    ASSERT_TRUE(body != NULL);
+    ASSERT_EQ(len, 5); // 5: expected response body length, in bytes.
+    ASSERT_EQ(memcmp(body, "HELLO", len), 0);
+    ASSERT_TRUE(TestIsErrStackEmpty());
+
+EXIT:
+    HITLS_HTTP_ReqCtxFree(ctx);
+    BSL_UIO_Free(uio);
+    BSL_ERR_ClearError();
+}
+/* END_CASE */
+
+/**
+ * @test SDV_BSL_HTTP_CHECK_HEADERCOUNT_TC001
+ * @brief HTTP enforces the response header count limit.
+ * @expect Two header lines succeed and three return BSL_HTTP_ERR_RESP_HDR_LINES.
+ *         The count excludes the status line and the blank line.
+ */
+/* BEGIN_CASE */
+void SDV_BSL_HTTP_CHECK_HEADERCOUNT_TC001(Hex *response, int expectedRet)
+{
+    BSL_UIO *uio = NULL;
+    HITLS_HTTP_ReqCtx *ctx = NULL;
+    const uint8_t *body = NULL;
+    uint32_t len = 0;
+    uint32_t limit = 2; // 2: response header-line quota, excluding status and blank lines.
+
+    TestMemInit();
+    HttpTestReset();
+    uio = HttpTestNewUio();
+    ASSERT_TRUE(uio != NULL);
+    ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
+    ASSERT_TRUE(ctx != NULL);
+
+    ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_SET_MAX_RESP_HDR_LINES, &limit, sizeof(limit)), BSL_SUCCESS);
+
+    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "text/plain", NULL, 0), BSL_SUCCESS);
+    HttpTestSetResponseBuf(response->x, response->len);
+    g_httpEof = 1;
+
+    ASSERT_EQ(HttpTestDrive(ctx, &body, &len, NULL), expectedRet);
+    if (expectedRet == BSL_SUCCESS) {
+        ASSERT_TRUE(body != NULL);
+        ASSERT_EQ(len, 5); // 5: expected response body length, in bytes.
+        ASSERT_EQ(memcmp(body, "HELLO", len), 0);
+        ASSERT_TRUE(TestIsErrStackEmpty());
+    } else {
+        ASSERT_TRUE(body == NULL);
+        ASSERT_EQ(len, 0);
+    }
+
+EXIT:
+    HITLS_HTTP_ReqCtxFree(ctx);
+    BSL_UIO_Free(uio);
+    BSL_ERR_ClearError();
+}
+/* END_CASE */
+
+/**
+ * @test SDV_BSL_HTTP_PARSE_LINE_TC001
+ * @brief HTTP responses accept LF and CRLF line endings.
+ * @expect LF, CRLF, the 256-byte boundary and CRLF split across reads all return HELLO.
+ */
+/* BEGIN_CASE */
+void SDV_BSL_HTTP_PARSE_LINE_TC001(Hex *response)
+{
+    BSL_UIO *uio = NULL;
+    HITLS_HTTP_ReqCtx *ctx = NULL;
+    const uint8_t *body = NULL;
+    uint32_t len = 0;
+    uint32_t limit = 256; // 256: minimum line-buffer capacity for LF and CRLF boundary cases.
+
+    TestMemInit();
+    HttpTestReset();
+    uio = HttpTestNewUio();
+    ASSERT_TRUE(uio != NULL);
+    ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
+    ASSERT_TRUE(ctx != NULL);
+
+    ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_SET_MAX_LINE_LEN, &limit, sizeof(limit)), BSL_SUCCESS);
+
+    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "text/plain", NULL, 0), BSL_SUCCESS);
+    HttpTestSetResponseBuf(response->x, response->len);
+
+    g_httpMaxRead = 1;
+    ASSERT_EQ(HttpTestDrive(ctx, &body, &len, NULL), BSL_SUCCESS);
+
+    ASSERT_TRUE(body != NULL);
+    ASSERT_EQ(len, 5); // 5: expected response body length, in bytes.
+    ASSERT_EQ(memcmp(body, "HELLO", len), 0);
+    ASSERT_TRUE(TestIsErrStackEmpty());
+
+EXIT:
+    HITLS_HTTP_ReqCtxFree(ctx);
+    BSL_UIO_Free(uio);
+    BSL_ERR_ClearError();
+}
+/* END_CASE */
+
+/**
+ * @test SDV_BSL_HTTP_PARSE_LINE_TC002
+ * @brief HTTP rejects a line that fills the buffer without an LF.
+ * @expect An oversized line returns BSL_HTTP_ERR_RESP_LINE_TOO_LONG.
+ */
+/* BEGIN_CASE */
+void SDV_BSL_HTTP_PARSE_LINE_TC002(Hex *response, int maxRead)
+{
+    BSL_UIO *uio = NULL;
+    HITLS_HTTP_ReqCtx *ctx = NULL;
+    const uint8_t *body = NULL;
+    uint32_t len = 0;
+    uint32_t limit = 256; // 256: configured response line-buffer capacity, in bytes.
+
+    TestMemInit();
+    HttpTestReset();
+    uio = HttpTestNewUio();
+    ASSERT_TRUE(uio != NULL);
+    ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
+    ASSERT_TRUE(ctx != NULL);
+
+    ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_SET_MAX_LINE_LEN, &limit, sizeof(limit)), BSL_SUCCESS);
+    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "text/plain", NULL, 0), BSL_SUCCESS);
+    HttpTestSetResponseBuf(response->x, response->len);
+    g_httpMaxRead = (uint32_t)maxRead;
+    ASSERT_EQ(HttpTestDrive(ctx, &body, &len, NULL), BSL_HTTP_ERR_RESP_LINE_TOO_LONG);
+    ASSERT_TRUE(body == NULL);
+    ASSERT_EQ(len, 0);
+
+EXIT:
+    HITLS_HTTP_ReqCtxFree(ctx);
+    BSL_UIO_Free(uio);
+    BSL_ERR_ClearError();
+}
+/* END_CASE */
+
+/**
+ * @test SDV_BSL_HTTP_READ_FIXEDBODY_TC001
+ * @brief HTTP accepts fixed-length responses with an empty body or a body at the size limit.
+ * @expect Lengths of 0 and 8 succeed with the expected output length and contents.
+ */
+/* BEGIN_CASE */
+void SDV_BSL_HTTP_READ_FIXEDBODY_TC001(Hex *response, Hex *expectedBody)
+{
+    BSL_UIO *uio = NULL;
+    HITLS_HTTP_ReqCtx *ctx = NULL;
+    const uint8_t *body = NULL;
+    uint32_t len = 0;
+    uint32_t limit = 8; // 8: response body cap for the zero-length and exact-cap cases.
+
+    TestMemInit();
+    HttpTestReset();
+    uio = HttpTestNewUio();
+    ASSERT_TRUE(uio != NULL);
+    ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
+    ASSERT_TRUE(ctx != NULL);
+
+    ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_SET_MAX_RESP_LEN, &limit, sizeof(limit)), BSL_SUCCESS);
+
+    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "text/plain", NULL, 0), BSL_SUCCESS);
+    HttpTestSetResponseBuf(response->x, response->len);
+    g_httpEof = 1;
+
+    ASSERT_EQ(HttpTestDrive(ctx, &body, &len, NULL), BSL_SUCCESS);
+    ASSERT_EQ(len, expectedBody->len);
+    if (len == 0) {
+        ASSERT_TRUE(body == NULL);
+    } else {
+        ASSERT_TRUE(body != NULL);
+        ASSERT_EQ(memcmp(body, expectedBody->x, len), 0);
+    }
+    ASSERT_TRUE(TestIsErrStackEmpty());
+
+EXIT:
+    HITLS_HTTP_ReqCtxFree(ctx);
+    BSL_UIO_Free(uio);
+    BSL_ERR_ClearError();
+}
+/* END_CASE */
+
+/**
+ * @test SDV_BSL_HTTP_READ_FIXEDBODY_TC002
+ * @brief HTTP rejects oversized and truncated fixed-length responses.
+ * @expect Exceeding the limit returns BSL_HTTP_ERR_RESP_TOO_LARGE. Premature EOF propagates BSL_UIO_IO_EOF.
+ */
+/* BEGIN_CASE */
+void SDV_BSL_HTTP_READ_FIXEDBODY_TC002(Hex *response, int expectedRet)
+{
+    BSL_UIO *uio = NULL;
+    HITLS_HTTP_ReqCtx *ctx = NULL;
+    const uint8_t *body = NULL;
+    uint32_t len = 0;
+    uint32_t limit = 8; // 8: response body cap for overflow and premature-EOF cases.
+
+    TestMemInit();
+    HttpTestReset();
+    uio = HttpTestNewUio();
+    ASSERT_TRUE(uio != NULL);
+    ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
+    ASSERT_TRUE(ctx != NULL);
+
+    ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_SET_MAX_RESP_LEN, &limit, sizeof(limit)), BSL_SUCCESS);
+
+    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "text/plain", NULL, 0), BSL_SUCCESS);
+    HttpTestSetResponseBuf(response->x, response->len);
+    g_httpEof = 1;
+
+    ASSERT_EQ(HttpTestDrive(ctx, &body, &len, NULL), expectedRet);
+    ASSERT_TRUE(body == NULL);
+    ASSERT_EQ(len, 0);
+
+EXIT:
+    HITLS_HTTP_ReqCtxFree(ctx);
+    BSL_UIO_Free(uio);
+    BSL_ERR_ClearError();
+}
+/* END_CASE */
+
+/**
+ * @test SDV_BSL_HTTP_READ_EOFBODY_TC001
+ * @brief HTTP reads responses without Content-Length until EOF and enforces the size limit.
+ * @expect EOF after 7 or 8 bytes succeeds. BUSY after 8 bytes can be retried.
+ *         One more byte returns BSL_HTTP_ERR_RESP_TOO_LARGE.
+ */
+/* BEGIN_CASE */
+void SDV_BSL_HTTP_READ_EOFBODY_TC001(Hex *response, Hex *expectedBody, int appendByte, int bodyLimit, int expectedRet)
+{
+    BSL_UIO *uio = NULL;
+    HITLS_HTTP_ReqCtx *ctx = NULL;
+    const uint8_t *body = NULL;
+    uint32_t len = 0;
+    uint32_t limit = (uint32_t)bodyLimit;
+
+    TestMemInit();
+    HttpTestReset();
+    uio = HttpTestNewUio();
+    ASSERT_TRUE(uio != NULL);
+    ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
+    ASSERT_TRUE(ctx != NULL);
+
+    ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_SET_MAX_RESP_LEN, &limit, sizeof(limit)), BSL_SUCCESS);
+
+    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "text/plain", NULL, 0), BSL_SUCCESS);
+    HttpTestSetResponseBuf(response->x, response->len);
+    g_httpEof = 1;
+
+    if (appendByte) {
+        g_httpEof = 0;
+        g_httpRespLen--;
+        ASSERT_EQ(HITLS_HTTP_ReqCtxExchange(ctx, &body, &len), BSL_UIO_IO_BUSY);
+        ASSERT_EQ(g_httpRespRead, g_httpRespLen);
+        ASSERT_TRUE(body == NULL);
+        ASSERT_EQ(len, 0);
+        g_httpRespLen++;
+        ASSERT_EQ(HITLS_HTTP_ReqCtxExchange(ctx, &body, &len), expectedRet);
+        ASSERT_TRUE(body == NULL);
+        ASSERT_EQ(len, 0);
+    } else {
+        ASSERT_EQ(HttpTestDrive(ctx, &body, &len, NULL), expectedRet);
+        if (expectedRet == BSL_SUCCESS) {
+            ASSERT_TRUE(body != NULL);
+            ASSERT_EQ(len, expectedBody->len);
+            ASSERT_EQ(memcmp(body, expectedBody->x, len), 0);
+            ASSERT_TRUE(TestIsErrStackEmpty());
+        } else {
+            ASSERT_TRUE(body == NULL);
+            ASSERT_EQ(len, 0);
+        }
+    }
+
+EXIT:
+    HITLS_HTTP_ReqCtxFree(ctx);
+    BSL_UIO_Free(uio);
+    BSL_ERR_ClearError();
 }
 /* END_CASE */
 
