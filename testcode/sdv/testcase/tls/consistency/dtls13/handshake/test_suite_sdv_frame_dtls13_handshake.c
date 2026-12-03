@@ -1053,16 +1053,17 @@ EXIT:
 /** @
 * @test SDV_TLS_DTLS13_HANDSHAKE_CONSISTENCY_FUNC_TC007
 * @spec -
-* @title DTLS1.3 server retransmits saved ACK when receiving a retransmitted epoch-2 Finished.
+* @title DTLS1.3 server does not re-ACK a forged epoch-2 record that fails decryption.
 * @precon nan
 * @brief
 *    1. Establish a DTLS1.3 connection with the frame framework.
-*    2. Inject an epoch-2 record into the server to simulate a retransmitted client Finished.
+*    2. Inject a forged epoch-2 record into the server to simulate a retransmitted client Finished.
 *    3. Call HITLS_Read on the server.
 * @expect
 *    1. The server keeps retrans ACK state after the handshake.
-*    2. HITLS_Read ignores the retransmitted epoch-2 record.
-*    3. The server sends a retransmitted ACK.
+*    2. HITLS_Read ignores the forged epoch-2 record (decryption fails).
+*    3. The server does not send a retransmitted ACK (only genuine records that pass
+*       decryption and anti-replay trigger a retrans-ACK).
 @ */
 /* BEGIN_CASE */
 void SDV_TLS_DTLS13_HANDSHAKE_CONSISTENCY_FUNC_TC007(void)
@@ -1110,7 +1111,7 @@ void SDV_TLS_DTLS13_HANDSHAKE_CONSISTENCY_FUNC_TC007(void)
     ASSERT_TRUE(REC_Dtls13AckListIsEmpty(server->ssl, REC_DTLS13_ACK_RETRANS) == false);
 
     ASSERT_EQ(FRAME_TransportSendMsg(server->io, ackBuf, sizeof(ackBuf), &ackLen), HITLS_SUCCESS);
-    ASSERT_TRUE(ackLen != 0);
+    ASSERT_TRUE(ackLen == 0);
 
 EXIT:
     HITLS_CFG_FreeConfig(config);
@@ -5104,5 +5105,220 @@ EXIT:
     FRAME_FreeLink(client);
     FRAME_FreeLink(server);
     HITLS_CFG_FreeConfig(config);
+}
+/* END_CASE */
+
+/** @
+* @test SDV_TLS_DTLS13_HANDSHAKE_CONSISTENCY_FUNC_TC067
+* @spec -
+* @title DTLS1.3 server at readEpoch 3 re-ACKs when receiving a retransmitted epoch-2 client flight.
+* @precon nan
+* @brief
+*    1. Establish a DTLS1.3 handshake up to TRY_SEND_FINISH; the client's final flight is dropped.
+*    2. Force the client timer to expire; the client retransmits its last flight (epoch 2).
+*    3. Deliver the retransmitted epoch-2 flight to the server; the server processes the Finished
+*       and advances to readEpoch 3.
+*    4. Force the client timer to expire again; the client retransmits its last flight once more.
+*    5. Deliver the second retransmitted epoch-2 record to the server and call HITLS_Read.
+* @expect
+*    1. The server advances to readEpoch 3 after processing the first retransmitted flight.
+*    2. The second retransmitted epoch-2 record decrypts and passes anti-replay (new sequence number).
+*    3. needSendRetransAck is set; the server emits a retransmitted ACK.
+*    4. The epoch-2 record itself is not added to any ACK list and is discarded (readLen == 0).
+@ */
+/* BEGIN_CASE */
+void SDV_TLS_DTLS13_HANDSHAKE_CONSISTENCY_FUNC_TC067(void)
+{
+    HITLS_Config *config = NULL;
+    FRAME_LinkObj *client = NULL;
+    FRAME_LinkObj *server = NULL;
+    uint8_t dropBuf[MAX_RECORD_LENTH] = {0};
+    uint8_t retransBuf[MAX_RECORD_LENTH] = {0};
+    uint32_t dropLen = 0;
+    uint32_t retransLen = 0;
+    uint8_t readBuf[APP_READ_BUF_SIZE] = {0};
+    uint32_t readLen = 0;
+    uint8_t ackBuf[MAX_RECORD_LENTH] = {0};
+    uint32_t ackLen = 0;
+    int32_t ret;
+
+    FRAME_Init();
+
+    config = HITLS_CFG_NewDTLS13Config();
+    ASSERT_TRUE(config != NULL);
+    ASSERT_EQ(HITLS_CFG_SetTicketNums(config, 0), HITLS_SUCCESS);
+
+    client = FRAME_CreateLink(config, BSL_UIO_UDP);
+    ASSERT_TRUE(client != NULL);
+    server = FRAME_CreateLink(config, BSL_UIO_UDP);
+    ASSERT_TRUE(server != NULL);
+
+    ASSERT_EQ(FRAME_CreateConnection(client, server, true, TRY_SEND_FINISH), HITLS_SUCCESS);
+    ASSERT_EQ(client->ssl->hsCtx->state, TRY_SEND_FINISH);
+    ASSERT_EQ(server->ssl->hsCtx->state, TRY_RECV_FINISH);
+
+    for (uint32_t i = 0; i < 8; i++) {
+        ret = HITLS_Connect(client->ssl);
+        ASSERT_TRUE(ret == HITLS_SUCCESS || ret == HITLS_REC_NORMAL_IO_BUSY ||
+            ret == HITLS_REC_NORMAL_RECV_BUF_EMPTY);
+        ASSERT_EQ(FRAME_TransportSendMsg(client->io, dropBuf, sizeof(dropBuf), &dropLen), HITLS_SUCCESS);
+        if (ret == HITLS_SUCCESS) {
+            break;
+        }
+    }
+    ASSERT_EQ(ret, HITLS_SUCCESS);
+    ASSERT_EQ(client->ssl->state, CM_STATE_TRANSPORTING);
+
+    client->ssl->timeoutValue = 1;
+    ForceDtlsTimerExpired(client->ssl);
+    ASSERT_EQ(HITLS_DtlsProcessTimeout(client->ssl), HITLS_SUCCESS);
+    ASSERT_EQ(FRAME_TransportSendMsg(client->io, retransBuf, sizeof(retransBuf), &retransLen), HITLS_SUCCESS);
+    ASSERT_TRUE(retransLen != 0);
+    ASSERT_EQ(retransBuf[0] & REC_DTLS13_UNI_HEADER_EPOCH_BITS_MASK, 2);
+    ASSERT_EQ(FRAME_TransportRecMsg(server->io, retransBuf, retransLen), HITLS_SUCCESS);
+    ret = HITLS_Accept(server->ssl);
+    ASSERT_TRUE(ret == HITLS_SUCCESS || ret == HITLS_REC_NORMAL_RECV_BUF_EMPTY);
+    ASSERT_EQ(server->ssl->state, CM_STATE_TRANSPORTING);
+    ASSERT_EQ(server->ssl->recCtx->readEpoch, 3);
+    ASSERT_EQ(FRAME_TransportSendMsg(server->io, dropBuf, sizeof(dropBuf), &dropLen), HITLS_SUCCESS);
+
+    FrameUioUserData *clientIoUserData = BSL_UIO_GetUserData(client->io);
+    ASSERT_TRUE(clientIoUserData != NULL);
+    FrameUioUserData *serverIoUserData = BSL_UIO_GetUserData(server->io);
+    ASSERT_TRUE(serverIoUserData != NULL);
+    clientIoUserData->sndMsg.len = 0;
+    serverIoUserData->sndMsg.len = 0;
+    serverIoUserData->recMsg.len = 0;
+
+    client->ssl->timeoutValue = 1;
+    ForceDtlsTimerExpired(client->ssl);
+    ASSERT_EQ(HITLS_DtlsProcessTimeout(client->ssl), HITLS_SUCCESS);
+    ASSERT_EQ(FRAME_TransportSendMsg(client->io, retransBuf, sizeof(retransBuf), &retransLen), HITLS_SUCCESS);
+    ASSERT_TRUE(retransLen != 0);
+    ASSERT_EQ(retransBuf[0] & REC_DTLS13_UNI_HEADER_EPOCH_BITS_MASK, 2);
+
+    ASSERT_EQ(FRAME_TransportRecMsg(server->io, retransBuf, retransLen), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_Read(server->ssl, readBuf, sizeof(readBuf), &readLen), HITLS_REC_NORMAL_RECV_BUF_EMPTY);
+    ASSERT_EQ(readLen, 0);
+
+    ASSERT_EQ(FRAME_TransportSendMsg(server->io, ackBuf, sizeof(ackBuf), &ackLen), HITLS_SUCCESS);
+    ASSERT_TRUE(ackLen != 0);
+    ASSERT_TRUE(REC_Dtls13AckListIsEmpty(server->ssl, REC_DTLS13_ACK_NORMAL) == true);
+
+EXIT:
+    HITLS_CFG_FreeConfig(config);
+    FRAME_FreeLink(client);
+    FRAME_FreeLink(server);
+}
+/* END_CASE */
+
+/** @
+* @test SDV_TLS_DTLS13_HANDSHAKE_CONSISTENCY_FUNC_TC068
+* @spec -
+* @title DTLS1.3 server at readEpoch 3 blocks a replayed epoch-2 record and does not re-ACK.
+* @precon nan
+* @brief
+*    1. Establish a DTLS1.3 handshake up to TRY_SEND_FINISH; the client's final flight is dropped.
+*    2. Force the client timer to expire; the client retransmits its last flight (epoch 2).
+*    3. Deliver the retransmitted epoch-2 flight to the server; the server processes the Finished
+*       and advances to readEpoch 3.
+*    4. Force the client timer to expire again; the client retransmits its last flight once more.
+*    5. Deliver the second retransmitted epoch-2 record to the server (first time at readEpoch 3):
+*       it passes decryption and anti-replay, triggers a retransmitted ACK, and is discarded.
+*    6. Deliver the same epoch-2 record again (second time at readEpoch 3): it is a replay
+*       (duplicate sequence number) and is blocked by the anti-replay window.
+* @expect
+*    1. First delivery at readEpoch 3: needSendRetransAck is set and the server emits an ACK.
+*    2. Second delivery at readEpoch 3: the anti-replay window blocks the record;
+*       needSendRetransAck is not set again and no additional ACK is emitted.
+@ */
+/* BEGIN_CASE */
+void SDV_TLS_DTLS13_HANDSHAKE_CONSISTENCY_FUNC_TC068(void)
+{
+    HITLS_Config *config = NULL;
+    FRAME_LinkObj *client = NULL;
+    FRAME_LinkObj *server = NULL;
+    uint8_t dropBuf[MAX_RECORD_LENTH] = {0};
+    uint8_t retransBuf[MAX_RECORD_LENTH] = {0};
+    uint32_t dropLen = 0;
+    uint32_t retransLen = 0;
+    uint8_t readBuf[APP_READ_BUF_SIZE] = {0};
+    uint32_t readLen = 0;
+    uint8_t ackBuf[MAX_RECORD_LENTH] = {0};
+    uint32_t ackLen = 0;
+    int32_t ret;
+
+    FRAME_Init();
+
+    config = HITLS_CFG_NewDTLS13Config();
+    ASSERT_TRUE(config != NULL);
+    ASSERT_EQ(HITLS_CFG_SetTicketNums(config, 0), HITLS_SUCCESS);
+
+    client = FRAME_CreateLink(config, BSL_UIO_UDP);
+    ASSERT_TRUE(client != NULL);
+    server = FRAME_CreateLink(config, BSL_UIO_UDP);
+    ASSERT_TRUE(server != NULL);
+
+    ASSERT_EQ(FRAME_CreateConnection(client, server, true, TRY_SEND_FINISH), HITLS_SUCCESS);
+    ASSERT_EQ(client->ssl->hsCtx->state, TRY_SEND_FINISH);
+    ASSERT_EQ(server->ssl->hsCtx->state, TRY_RECV_FINISH);
+
+    for (uint32_t i = 0; i < 8; i++) {
+        ret = HITLS_Connect(client->ssl);
+        ASSERT_TRUE(ret == HITLS_SUCCESS || ret == HITLS_REC_NORMAL_IO_BUSY ||
+            ret == HITLS_REC_NORMAL_RECV_BUF_EMPTY);
+        ASSERT_EQ(FRAME_TransportSendMsg(client->io, dropBuf, sizeof(dropBuf), &dropLen), HITLS_SUCCESS);
+        if (ret == HITLS_SUCCESS) {
+            break;
+        }
+    }
+    ASSERT_EQ(ret, HITLS_SUCCESS);
+    ASSERT_EQ(client->ssl->state, CM_STATE_TRANSPORTING);
+
+    client->ssl->timeoutValue = 1;
+    ForceDtlsTimerExpired(client->ssl);
+    ASSERT_EQ(HITLS_DtlsProcessTimeout(client->ssl), HITLS_SUCCESS);
+    ASSERT_EQ(FRAME_TransportSendMsg(client->io, retransBuf, sizeof(retransBuf), &retransLen), HITLS_SUCCESS);
+    ASSERT_TRUE(retransLen != 0);
+    ASSERT_EQ(retransBuf[0] & REC_DTLS13_UNI_HEADER_EPOCH_BITS_MASK, 2);
+    ASSERT_EQ(FRAME_TransportRecMsg(server->io, retransBuf, retransLen), HITLS_SUCCESS);
+    ret = HITLS_Accept(server->ssl);
+    ASSERT_TRUE(ret == HITLS_SUCCESS || ret == HITLS_REC_NORMAL_RECV_BUF_EMPTY);
+    ASSERT_EQ(server->ssl->state, CM_STATE_TRANSPORTING);
+    ASSERT_EQ(server->ssl->recCtx->readEpoch, 3);
+    ASSERT_EQ(FRAME_TransportSendMsg(server->io, dropBuf, sizeof(dropBuf), &dropLen), HITLS_SUCCESS);
+
+    FrameUioUserData *clientIoUserData = BSL_UIO_GetUserData(client->io);
+    ASSERT_TRUE(clientIoUserData != NULL);
+    FrameUioUserData *serverIoUserData = BSL_UIO_GetUserData(server->io);
+    ASSERT_TRUE(serverIoUserData != NULL);
+    clientIoUserData->sndMsg.len = 0;
+    serverIoUserData->sndMsg.len = 0;
+    serverIoUserData->recMsg.len = 0;
+
+    client->ssl->timeoutValue = 1;
+    ForceDtlsTimerExpired(client->ssl);
+    ASSERT_EQ(HITLS_DtlsProcessTimeout(client->ssl), HITLS_SUCCESS);
+    ASSERT_EQ(FRAME_TransportSendMsg(client->io, retransBuf, sizeof(retransBuf), &retransLen), HITLS_SUCCESS);
+    ASSERT_TRUE(retransLen != 0);
+    ASSERT_EQ(retransBuf[0] & REC_DTLS13_UNI_HEADER_EPOCH_BITS_MASK, 2);
+
+    ASSERT_EQ(FRAME_TransportRecMsg(server->io, retransBuf, retransLen), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_Read(server->ssl, readBuf, sizeof(readBuf), &readLen), HITLS_REC_NORMAL_RECV_BUF_EMPTY);
+    ASSERT_EQ(readLen, 0);
+    ASSERT_EQ(FRAME_TransportSendMsg(server->io, ackBuf, sizeof(ackBuf), &ackLen), HITLS_SUCCESS);
+    ASSERT_TRUE(ackLen != 0);
+    serverIoUserData->sndMsg.len = 0;
+
+    ASSERT_EQ(FRAME_TransportRecMsg(server->io, retransBuf, retransLen), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_Read(server->ssl, readBuf, sizeof(readBuf), &readLen), HITLS_REC_NORMAL_RECV_BUF_EMPTY);
+    ASSERT_EQ(readLen, 0);
+    ASSERT_EQ(FRAME_TransportSendMsg(server->io, ackBuf, sizeof(ackBuf), &ackLen), HITLS_SUCCESS);
+    ASSERT_TRUE(ackLen == 0);
+
+EXIT:
+    HITLS_CFG_FreeConfig(config);
+    FRAME_FreeLink(client);
+    FRAME_FreeLink(server);
 }
 /* END_CASE */

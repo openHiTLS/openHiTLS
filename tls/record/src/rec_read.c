@@ -68,6 +68,12 @@ static int32_t Dtls13HandleHandshakeAck(TLS_Ctx *ctx, const RecHdr *hdr)
     if (!IS_DTLS13_CTX(ctx) || !IS_SUPPORT_DATAGRAM(ctx->config.tlsConfig.originVersionMask)) {
         return HITLS_SUCCESS;
     }
+    /* Server has advanced past epoch 2: a retransmitted epoch-2 handshake record is
+     * decrypt-and-anti-replay only. Do not ACK it; the retransAckList already holds
+     * the original record numbers of the client's last flight, and only those are re-ACKed. */
+    if (REC_EPOCH_GET(hdr->epochSeq) == 2 && !ctx->isClient && ctx->recCtx->readEpoch > 2) {
+        return HITLS_SUCCESS;
+    }
     RecordNumber recordNum = {
         .epoch = REC_EPOCH_GET(hdr->epochSeq),
         .sequenceNumber = BSL_ByteToUint64(hdr->dtls13Seq),
@@ -75,6 +81,11 @@ static int32_t Dtls13HandleHandshakeAck(TLS_Ctx *ctx, const RecHdr *hdr)
     return REC_Dtls13AckListAppend(ctx, &recordNum);
 }
 
+/* When the server's readEpoch is 3 and a retransmitted epoch-2 record arrives, let it
+ * proceed to normal decryption (outdated state holds the epoch-2 keys) and anti-replay
+ * check. Only if the anti-replay check passes is the retrans-ACK flag set, so that a
+ * replay (duplicate sequence number) is silently dropped and never triggers an ACK.
+ * When readEpoch > 3 the epoch-2 keys are gone, so the record is dropped silently. */
 static int32_t Dtls13TrySendRetransAckOnEpoch2(TLS_Ctx *ctx, uint64_t epoch)
 {
     if (ctx->negotiatedInfo.version != HITLS_VERSION_DTLS13 || ctx->isClient || epoch != 2) {
@@ -82,11 +93,10 @@ static int32_t Dtls13TrySendRetransAckOnEpoch2(TLS_Ctx *ctx, uint64_t epoch)
     }
 
     RecConnState *state = GetReadConnState(ctx);
-    if (state == NULL || RecConnGetEpoch(state) <= 2) {
+    if (state == NULL || RecConnGetEpoch(state) <= 3) {
         return HITLS_SUCCESS;
     }
 
-    REC_Dtls13SetNeedSendRetransAck(ctx);
     return HITLS_REC_NORMAL_RECV_UNEXPECT_MSG;
 }
 #endif
@@ -1153,6 +1163,12 @@ static int32_t Dtls13HandleDifferentEpochRecord(TLS_Ctx *ctx, RecCtx *recordCtx,
     if (recordCtx->readEpoch == 2 && epoch == 3) {
         return RecordBufferUnprocessedMsg(recordCtx, hdr, recordBody);
     }
+    /* Server at readEpoch 3 receiving a retransmitted epoch-2 flight: let it pass to
+     * decryption and anti-replay. The outdated read state still holds the epoch-2 keys.
+     * Without this the record falls through to a fatal alert. */
+    if (recordCtx->readEpoch == 3 && epoch == 2 && !ctx->isClient) {
+        return HITLS_SUCCESS;
+    }
     if (((recordCtx->readEpoch > 3 && recordCtx->readEpoch - 1 == epoch) ||
         (recordCtx->readEpoch == 2 && epoch == 0 && !ctx->isClient)) &&
         GetReadConnState(ctx)->window.window == 0) {
@@ -1372,9 +1388,18 @@ static int32_t Dtls13HandleHandshakeAfterDecrypt(TLS_Ctx *ctx, RecHdr *hdr, cons
 static int32_t Dtls13DiscardOutdatedHandshake(TLS_Ctx *ctx, const RecHdr *hdr, const REC_TextInput *cryptMsg,
     RecBuf *decryptBuf)
 {
+    /* Discard handshake records retransmitted from the immediately previous epoch once the read
+     * epoch has advanced past it. Two sub-cases unified here:
+     *  - readEpoch == 3, epoch == 2 (server): the client retransmitted its last flight; after
+     *    decryption and anti-replay the retrans-ACK flag is set, and the record is discarded so it
+     *    is not redelivered to the handshake layer.
+     *  - readEpoch > 3, epoch == readEpoch - 1 (either side): a stale handshake record from the
+     *    previous epoch (e.g. after KeyUpdate); discard it after decryption/anti-replay.
+     * Non-handshake records (e.g. ACK) from the previous epoch are not discarded here so they can
+     * be processed by the upper layer. */
     if (ctx->negotiatedInfo.version == HITLS_VERSION_DTLS13 &&
         cryptMsg->type == REC_TYPE_HANDSHAKE &&
-        ctx->recCtx->readEpoch > 3 &&
+        ctx->recCtx->readEpoch >= 3 &&
         ctx->recCtx->readEpoch - 1 == REC_EPOCH_GET(hdr->epochSeq)) {
         FreeHeldRecordBuf(decryptBuf);
         return HITLS_REC_NORMAL_RECV_BUF_EMPTY;
@@ -1438,6 +1463,19 @@ static int32_t DtlsRecordReadPostDecrypt(TLS_Ctx *ctx, REC_Type recordType, RecH
     ret = Dtls13AntiReplayAfterDecrypt(ctx, hdr, decryptBuf);
     if (ret != HITLS_SUCCESS) {
         return ret;
+    }
+#endif
+#ifdef HITLS_TLS_PROTO_DTLS13
+    /* Server at readEpoch 3: a retransmitted epoch-2 record has passed decryption and
+     * anti-replay (i.e. it has a new sequence number, not a replay). Set the flag so
+     * that REC_Dtls13FlushAck re-ACKs the client's last-flight record numbers from
+     * the retransAckList. The record itself is not added to any ACK list (see
+     * Dtls13HandleHandshakeAck) and is discarded after (see Dtls13DiscardOutdatedHandshake). */
+    if (ctx->negotiatedInfo.version == HITLS_VERSION_DTLS13 &&
+        !ctx->isClient &&
+        ctx->recCtx->readEpoch == 3 &&
+        REC_EPOCH_GET(hdr->epochSeq) == 2) {
+        REC_Dtls13SetNeedSendRetransAck(ctx);
     }
 #endif
 #ifdef HITLS_TLS_PROTO_DTLS13
