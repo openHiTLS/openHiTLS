@@ -30,6 +30,34 @@
 
 #if defined(HITLS_TLS_PROTO_DATAGRAM) && defined(HITLS_BSL_UIO_UDP)
 #ifdef HITLS_TLS_PROTO_DTLS13
+
+#define DTLS13_FAST_RETRANSMIT_MIN_INTERVAL 250000 /* 250ms, rate limit for ACK-triggered fast retransmit (us) */
+
+static int32_t Dtls13FastRetransmit(TLS_Ctx *ctx)
+{
+    if (REC_RetransmitIsEmpty(ctx->recCtx)) {
+        ctx->recCtx->lastFastRtxTimeUs = 0;
+        return HITLS_SUCCESS;
+    }
+    BSL_TIME curTime = {0};
+    int32_t ret = (int32_t)BSL_SAL_SysTimeGet(&curTime);
+    if (ret != BSL_SUCCESS) {
+        return ret;
+    }
+    int64_t curUtcTime = 0;
+    ret = BSL_SAL_DateToUtcTimeConvert(&curTime, &curUtcTime);
+    if (ret != BSL_SUCCESS) {
+        return ret;
+    }
+    uint64_t curUs = (uint64_t)curUtcTime * 1000000 + curTime.millSec * 1000 + curTime.microSec;
+    if (curUs < ctx->recCtx->lastFastRtxTimeUs ||
+        (curUs - ctx->recCtx->lastFastRtxTimeUs) < DTLS13_FAST_RETRANSMIT_MIN_INTERVAL) {
+        return HITLS_SUCCESS;
+    }
+    ctx->recCtx->lastFastRtxTimeUs = curUs;
+    return REC_RetransmitListFlush(ctx);
+}
+
 static void Dtls13AckStateInitList(Dtls13AckState *state)
 {
     BSL_LIST_INIT(&state->gaps);
@@ -287,7 +315,7 @@ int32_t REC_RetransmitListProcessAck(TLS_Ctx *ctx, const uint8_t *data, uint32_t
             }
         }
     }
-    return HITLS_SUCCESS;
+    return Dtls13FastRetransmit(ctx);
 }
 
 #endif /* HITLS_TLS_PROTO_DTLS13 */
@@ -352,6 +380,9 @@ void REC_RetransmitListClean(REC_Ctx *recCtx)
     RecRetransmitList *retransmitNode = NULL;
 
     retransmitList->isExistCcsMsg = false;
+#ifdef HITLS_TLS_PROTO_DTLS13
+    recCtx->lastFastRtxTimeUs = 0;
+#endif
     LIST_FOR_EACH_ITEM_SAFE(head, tmpHead, &(retransmitList->head)) {
         BSL_LIST_REMOVE(head);
         retransmitNode = BSL_LIST_ENTRY(head, RecRetransmitList, head);

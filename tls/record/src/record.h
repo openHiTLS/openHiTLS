@@ -129,6 +129,7 @@ typedef struct RecCtx {
     Dtls13AckList ackList;
     Dtls13AckList retransAckList;
     bool needSendRetransAck;
+    uint64_t lastFastRtxTimeUs; /* Last fast retransmit time in microseconds, for rate limiting */
 #endif
 #if defined(HITLS_TLS_PROTO_DATAGRAM)
     RecRetransmitList retransmitList; /* Cache the messages that may be retransmitted during the handshake */

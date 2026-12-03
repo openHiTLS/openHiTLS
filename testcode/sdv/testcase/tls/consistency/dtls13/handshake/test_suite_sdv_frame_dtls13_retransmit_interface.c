@@ -1199,6 +1199,15 @@ void UT_TLS_DTLS13_RETRANS_SELECTIVE_FUNC_TC001(void)
     recordNum = MakeRecordNumber(1, 4);
     ASSERT_EQ(AckStateInsertSeqMap(&nodeFin->ackState, &recordNum, 0, 4), HITLS_SUCCESS);
 
+    ResetAckStub();
+    recCtx.hasLastWriteEpochSeq = true;
+    recCtx.lastWriteEpochSeq = REC_EPOCHSEQ_CAL(1, 10);
+
+    STUB_REPLACE(REC_QueryMtu, STUB_REC_QueryMtu_Selective);
+    STUB_REPLACE(REC_RecOutBufReSet, STUB_REC_RecOutBufReSet_Selective);
+    STUB_REPLACE(REC_GetMaxWriteSize, STUB_REC_GetMaxWriteSize_Selective);
+    STUB_REPLACE(REC_Write, STUB_REC_Write_Dtls13Ack);
+
     uint8_t ackBuf[sizeof(uint16_t) + 4 * REC_DTLS13_ACK_ITEM_LEN] = {0};
     BSL_Uint16ToByte((uint16_t)(4 * REC_DTLS13_ACK_ITEM_LEN), ackBuf);
     uint32_t off = sizeof(uint16_t);
@@ -1226,15 +1235,6 @@ void UT_TLS_DTLS13_RETRANS_SELECTIVE_FUNC_TC001(void)
     ASSERT_EQ(remaining->ackState.unackedBytes, remaining->ackState.totalLen);
     ASSERT_TRUE(remaining->ackState.unackedBytes != 0);
 
-    ResetAckStub();
-    recCtx.hasLastWriteEpochSeq = true;
-    recCtx.lastWriteEpochSeq = REC_EPOCHSEQ_CAL(1, 10);
-
-    STUB_REPLACE(REC_QueryMtu, STUB_REC_QueryMtu_Selective);
-    STUB_REPLACE(REC_RecOutBufReSet, STUB_REC_RecOutBufReSet_Selective);
-    STUB_REPLACE(REC_GetMaxWriteSize, STUB_REC_GetMaxWriteSize_Selective);
-    STUB_REPLACE(REC_Write, STUB_REC_Write_Dtls13Ack);
-    ASSERT_EQ(REC_RetransmitListFlush(&ctx), HITLS_SUCCESS);
     ASSERT_EQ(g_stubRecordType, REC_TYPE_HANDSHAKE);
     ASSERT_TRUE(g_stubRecordLen > DTLS_HS_MSG_HEADER_SIZE);
     ASSERT_EQ(BSL_ByteToUint16(&g_stubAckBuf[DTLS_HS_MSGSEQ_ADDR]), 2);

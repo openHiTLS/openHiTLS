@@ -5037,3 +5037,72 @@ EXIT:
     FRAME_FreeLink(server);
 }
 /* END_CASE */
+
+/**
+ * @test SDV_TLS_DTLS13_FAST_RETRANSMIT_TC001
+ * @title An ACK for part of the server flight triggers retransmission before the RTO.
+ * @brief Drop the server Finished, then deliver the client's ACK for the earlier records.
+ * @expect Only Finished is retransmitted and the handshake completes without a timeout.
+ */
+/* BEGIN_CASE */
+void SDV_TLS_DTLS13_FAST_RETRANSMIT_TC001(void)
+{
+    HITLS_Config *config = NULL;
+    FRAME_LinkObj *client = NULL;
+    FRAME_LinkObj *server = NULL;
+    uint8_t dropped[MAX_RECORD_LENTH] = {0};
+    uint32_t droppedLen = 0;
+    uint32_t retransmitLen = 0;
+    uint64_t remaining = 0;
+
+    FRAME_Init();
+    config = HITLS_CFG_NewDTLS13Config();
+    ASSERT_TRUE(config != NULL);
+    ASSERT_EQ(HITLS_CFG_SetTicketNums(config, 0), HITLS_SUCCESS);
+    client = FRAME_CreateLink(config, BSL_UIO_UDP);
+    server = FRAME_CreateLink(config, BSL_UIO_UDP);
+    ASSERT_TRUE(client != NULL && server != NULL);
+
+    ASSERT_EQ(FRAME_CreateConnection(client, server, false, TRY_SEND_FINISH), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_Connect(client->ssl), HITLS_REC_NORMAL_RECV_BUF_EMPTY);
+    ASSERT_EQ(client->ssl->hsCtx->state, TRY_RECV_FINISH);
+
+    ASSERT_EQ(HITLS_Accept(server->ssl), HITLS_REC_NORMAL_RECV_BUF_EMPTY);
+    ASSERT_EQ(FRAME_TransportSendMsg(server->io, dropped, sizeof(dropped), &droppedLen), HITLS_SUCCESS);
+    ASSERT_TRUE(droppedLen > 0);
+    ASSERT_EQ(HITLS_DtlsGetTimeout(server->ssl, &remaining), HITLS_SUCCESS);
+    ASSERT_TRUE(remaining > 0);
+
+    ASSERT_EQ(REC_Dtls13SendAck(client->ssl, REC_DTLS13_ACK_NORMAL), HITLS_SUCCESS);
+    ASSERT_EQ(FRAME_TrasferMsgBetweenLink(client, server), HITLS_SUCCESS);
+    FrameUioUserData *serverIo = BSL_UIO_GetUserData(server->io);
+
+    ASSERT_EQ(HITLS_Accept(server->ssl), HITLS_REC_NORMAL_RECV_BUF_EMPTY);
+    ASSERT_EQ(server->ssl->timeoutNum, 0);
+    ASSERT_EQ(HITLS_DtlsGetTimeout(server->ssl, &remaining), HITLS_SUCCESS);
+    ASSERT_TRUE(remaining > 0);
+
+    ListHead *queue = &server->ssl->recCtx->retransmitList.head;
+    ASSERT_TRUE(queue->next != queue && queue->next == queue->prev);
+    RecRetransmitList *finished = BSL_LIST_ENTRY(queue->next, RecRetransmitList, head);
+    ASSERT_EQ(finished->hsType, FINISHED);
+    ASSERT_EQ(finished->ackState.seqMapSize, 2);
+    ASSERT_EQ(FRAME_TransportSendMsg(server->io, dropped, sizeof(dropped), &retransmitLen), HITLS_SUCCESS);
+    ASSERT_EQ(retransmitLen, droppedLen);
+
+    /* A fresh ACK record for the same ranges must not trigger another resend. */
+    ASSERT_EQ(REC_Dtls13SendAck(client->ssl, REC_DTLS13_ACK_NORMAL), HITLS_SUCCESS);
+    ASSERT_EQ(FRAME_TrasferMsgBetweenLink(client, server), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_Accept(server->ssl), HITLS_REC_NORMAL_RECV_BUF_EMPTY);
+    ASSERT_EQ(finished->ackState.seqMapSize, 2);
+    ASSERT_EQ(serverIo->sndMsg.len, 0);
+
+    ASSERT_EQ(FRAME_TransportRecMsg(client->io, dropped, retransmitLen), HITLS_SUCCESS);
+    ASSERT_EQ(FRAME_CreateConnection(client, server, true, HS_STATE_BUTT), HITLS_SUCCESS);
+
+EXIT:
+    FRAME_FreeLink(client);
+    FRAME_FreeLink(server);
+    HITLS_CFG_FreeConfig(config);
+}
+/* END_CASE */
