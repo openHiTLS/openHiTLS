@@ -227,7 +227,11 @@ static int32_t DtlsSendHandShakeMsg(TLS_Ctx *ctx)
 #ifdef HITLS_TLS_FEATURE_KEY_UPDATE
 static int32_t Dtls13KeyUpdateAckCb(TLS_Ctx *ctx)
 {
-    return HS_TLS13UpdateTrafficSecret(ctx, true);
+    int32_t ret = HS_TLS13UpdateTrafficSecret(ctx, true);
+    if (ret == HITLS_SUCCESS) {
+        ctx->recCtx->lastFastRtxTimeUs = 0;
+    }
+    return ret;
 }
 #endif /* HITLS_TLS_FEATURE_KEY_UPDATE */
 

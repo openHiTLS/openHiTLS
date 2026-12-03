@@ -5322,3 +5322,78 @@ EXIT:
     FRAME_FreeLink(server);
 }
 /* END_CASE */
+
+/** @
+* @test SDV_TLS_DTLS13_EPOCH2_APP_ALERT_TC001
+* @spec -
+* @title DTLS1.3 server terminates when receiving epoch-2 APP data after handshake.
+* @precon nan
+* @brief
+*    1. Establish a full DTLS1.3 handshake; the server is at readEpoch 3.
+*    2. Switch the client write epoch back to 2 and write app data under stale epoch-2 keys.
+*    3. Deliver the epoch-2 APP record to the server and call HITLS_Read.
+* @expect
+*    1. The record decrypts successfully under the outdated epoch-2 read state.
+*    2. The server sends a fatal unexpected_message alert and returns an error.
+@ */
+/* BEGIN_CASE */
+void SDV_TLS_DTLS13_EPOCH2_APP_ALERT_TC001(void)
+{
+    HITLS_Config *config = NULL;
+    FRAME_LinkObj *client = NULL;
+    FRAME_LinkObj *server = NULL;
+    uint8_t readBuf[APP_READ_BUF_SIZE] = {0};
+    uint32_t readLen = 0;
+    uint8_t appData[] = "epoch2 app data";
+    uint32_t writeLen = 0;
+    int32_t ret;
+
+    FRAME_Init();
+
+    config = HITLS_CFG_NewDTLS13Config();
+    ASSERT_TRUE(config != NULL);
+    ASSERT_EQ(HITLS_CFG_SetTicketNums(config, 0), HITLS_SUCCESS);
+
+    client = FRAME_CreateLink(config, BSL_UIO_UDP);
+    ASSERT_TRUE(client != NULL);
+    server = FRAME_CreateLink(config, BSL_UIO_UDP);
+    ASSERT_TRUE(server != NULL);
+
+    ASSERT_EQ(FRAME_CreateConnection(client, server, true, HS_STATE_BUTT), HITLS_SUCCESS);
+    ASSERT_EQ(server->ssl->recCtx->readEpoch, 3);
+
+    FrameUioUserData *clientIoUserData = BSL_UIO_GetUserData(client->io);
+    ASSERT_TRUE(clientIoUserData != NULL);
+    FrameUioUserData *serverIoUserData = BSL_UIO_GetUserData(server->io);
+    ASSERT_TRUE(serverIoUserData != NULL);
+    clientIoUserData->sndMsg.len = 0;
+    clientIoUserData->recMsg.len = 0;
+    serverIoUserData->sndMsg.len = 0;
+    serverIoUserData->recMsg.len = 0;
+
+    RecConnState *outdatedWrite = client->ssl->recCtx->writeStates.outdatedState;
+    ASSERT_TRUE(outdatedWrite != NULL);
+    ASSERT_EQ(RecConnGetEpoch(outdatedWrite), 2);
+    RecConnState *originCurrentWrite = client->ssl->recCtx->writeStates.currentState;
+    client->ssl->recCtx->writeStates.currentState = outdatedWrite;
+    client->ssl->recCtx->writeEpoch = 2;
+
+    ASSERT_EQ(HITLS_Write(client->ssl, appData, sizeof(appData), &writeLen), HITLS_SUCCESS);
+    ASSERT_EQ(writeLen, sizeof(appData));
+    ASSERT_TRUE(clientIoUserData->sndMsg.len != 0);
+    ASSERT_EQ(clientIoUserData->sndMsg.msg[0] & REC_DTLS13_UNI_HEADER_EPOCH_BITS_MASK, 2);
+
+    client->ssl->recCtx->writeStates.currentState = originCurrentWrite;
+    client->ssl->recCtx->writeEpoch = 3;
+
+    ASSERT_EQ(FRAME_TrasferMsgBetweenLink(client, server), HITLS_SUCCESS);
+    ret = HITLS_Read(server->ssl, readBuf, sizeof(readBuf), &readLen);
+    ASSERT_TRUE(ret == HITLS_REC_ERR_RECV_UNEXPECTED_MSG);
+    ASSERT_TRUE(server->ssl->state == CM_STATE_ALERTED);
+
+EXIT:
+    HITLS_CFG_FreeConfig(config);
+    FRAME_FreeLink(client);
+    FRAME_FreeLink(server);
+}
+/* END_CASE */
