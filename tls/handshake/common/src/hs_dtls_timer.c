@@ -129,7 +129,7 @@ static int32_t IsDtlsTimerTimeout(TLS_Ctx *ctx, const BSL_TIME *deadline, bool *
     /* When the server sends the hello verify request, the timer does not need to be started. In this case, the function
      * returns a failure. Therefore, the failure is not considered as timeout */
     ret = (int32_t)BSL_SAL_DateTimeCompareByUs(&curTime, deadline);
-    if (ret == BSL_TIME_DATE_AFTER) {
+    if (ret == BSL_TIME_DATE_AFTER || ret == BSL_TIME_CMP_EQUAL) {
         *isTimeout = true;
     }
 

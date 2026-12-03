@@ -287,6 +287,12 @@ static int32_t HITLS_WritePreporcess(HITLS_Ctx *ctx)
         return ret;
     }
 #endif
+#if defined(HITLS_TLS_PROTO_DTLS13) && defined(HITLS_TLS_FEATURE_KEY_UPDATE)
+    ret = CommonCheckDtls13PendingKeyUpdate(ctx);
+    if (ret != HITLS_SUCCESS) {
+        return ret;
+    }
+#endif
 #ifdef HITLS_TLS_PROTO_DTLS13
     ret = CommonCheckDtls13BufferedHandshake(ctx);
     if (ret != HITLS_SUCCESS) {

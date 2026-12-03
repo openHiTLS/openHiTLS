@@ -39,6 +39,7 @@
 #include "record.h"
 #include "rec.h"
 #include "rec_header.h"
+#include "hs.h"
 #include "hs_msg.h"
 #ifdef HITLS_TLS_FEATURE_ANTI_REPLAY
 #include "rec_anti_replay.h"
@@ -248,6 +249,77 @@ static int32_t Dtls13SendAppAndCheck(FRAME_LinkObj *sender, FRAME_LinkObj *recei
         return (ret != HITLS_SUCCESS) ? ret : HITLS_INTERNAL_EXCEPTION;
     }
     return HITLS_SUCCESS;
+}
+
+STUB_DEFINE_RET1(int32_t, HS_Init, TLS_Ctx *);
+
+static int32_t StubHsInitMemAllocFail(TLS_Ctx *ctx)
+{
+    (void)ctx;
+    return HITLS_MEMALLOC_FAIL;
+}
+
+static int32_t Dtls13SetupUnackedNst(HITLS_Config **outConfig, FRAME_LinkObj **outClient, FRAME_LinkObj **outServer,
+    uint8_t *nstBuf, uint32_t nstBufSize, uint32_t *nstLen)
+{
+    HITLS_Config *config = HITLS_CFG_NewDTLS13Config();
+    if (config == NULL) {
+        return HITLS_MEMALLOC_FAIL;
+    }
+    int32_t ret = HITLS_CFG_SetTicketNums(config, 1);
+    if (ret != HITLS_SUCCESS) {
+        HITLS_CFG_FreeConfig(config);
+        return ret;
+    }
+    FRAME_LinkObj *client = FRAME_CreateLink(config, BSL_UIO_UDP);
+    FRAME_LinkObj *server = FRAME_CreateLink(config, BSL_UIO_UDP);
+    if (client == NULL || server == NULL) {
+        FRAME_FreeLink(client);
+        FRAME_FreeLink(server);
+        HITLS_CFG_FreeConfig(config);
+        return HITLS_MEMALLOC_FAIL;
+    }
+    ret = FRAME_CreateConnection(client, server, false, TRY_SEND_NEW_SESSION_TICKET);
+    if (ret != HITLS_SUCCESS) {
+        FRAME_FreeLink(client);
+        FRAME_FreeLink(server);
+        HITLS_CFG_FreeConfig(config);
+        return ret;
+    }
+    Dtls13ClearFrameIo(client);
+    Dtls13ClearFrameIo(server);
+    ret = HITLS_Accept(server->ssl);
+    if (!Dtls13HandshakeRetIsPending(ret)) {
+        FRAME_FreeLink(client);
+        FRAME_FreeLink(server);
+        HITLS_CFG_FreeConfig(config);
+        return ret;
+    }
+    ret = FRAME_TransportSendMsg(server->io, nstBuf, nstBufSize, nstLen);
+    if (ret != HITLS_SUCCESS || *nstLen == 0) {
+        FRAME_FreeLink(client);
+        FRAME_FreeLink(server);
+        HITLS_CFG_FreeConfig(config);
+        return (ret != HITLS_SUCCESS) ? ret : HITLS_INTERNAL_EXCEPTION;
+    }
+    *outConfig = config;
+    *outClient = client;
+    *outServer = server;
+    return HITLS_SUCCESS;
+}
+
+static int32_t Dtls13DeliverMsgAndQueueAck(FRAME_LinkObj *receiver, FRAME_LinkObj *sender,
+    const uint8_t *msgBuf, uint32_t msgLen)
+{
+    int32_t ret = FRAME_TransportRecMsg(receiver->io, (void *)msgBuf, msgLen);
+    if (ret != HITLS_SUCCESS) {
+        return ret;
+    }
+    ret = Dtls13ReadPostHandshake(receiver);
+    if (!Dtls13ReadRetIsDone(ret)) {
+        return ret;
+    }
+    return FRAME_TrasferMsgBetweenLink(receiver, sender);
 }
 /* END_HEADER */
 
@@ -3212,6 +3284,651 @@ void SDV_TLS_DTLS13_ANTI_REPLAY_EPOCH0_HRR_TC041(void)
 #else
     SKIP_TEST();
 #endif
+EXIT:
+    HITLS_CFG_FreeConfig(config);
+    FRAME_FreeLink(client);
+    FRAME_FreeLink(server);
+}
+/* END_CASE */
+
+/** @
+* @test SDV_TLS_DTLS13_KEY_UPDATE_DEFERRED_QUEUE_TC042
+* @spec -
+* @title DTLS1.3 records deferred KeyUpdate reply when retransmit queue is non-empty.
+* @precon nan
+* @brief
+*    1. Establish a DTLS1.3 connection and keep a server NewSessionTicket unacked in the retransmit queue.
+*    2. Let the client send KeyUpdate(update_requested) and have the server process it.
+* @expect
+*    1. The server does not immediately send a KeyUpdate reply.
+*    2. server->ssl->isKeyUpdateRequest is true and HITLS_GetKeyUpdateType returns HITLS_UPDATE_NOT_REQUESTED.
+*    3. The server stays in CM_STATE_TRANSPORTING and flushes ACK for the received KeyUpdate.
+@ */
+/* BEGIN_CASE */
+void SDV_TLS_DTLS13_KEY_UPDATE_DEFERRED_QUEUE_TC042(void)
+{
+    HITLS_Config *config = NULL;
+    FRAME_LinkObj *client = NULL;
+    FRAME_LinkObj *server = NULL;
+    uint8_t nstBuf[MAX_RECORD_LENTH] = {0};
+    uint32_t nstLen = 0;
+
+    FRAME_Init();
+    ASSERT_EQ(Dtls13SetupUnackedNst(&config, &client, &server, nstBuf, sizeof(nstBuf), &nstLen), HITLS_SUCCESS);
+    ASSERT_TRUE(REC_RetransmitIsEmpty(server->ssl->recCtx) == false);
+
+    uint16_t seqBefore = server->ssl->dtls13NextSendSeq;
+    uint16_t writeEpochBefore = server->ssl->recCtx->writeEpoch;
+
+    ASSERT_EQ(Dtls13SendKeyUpdateAndProcess(client, server, HITLS_UPDATE_REQUESTED), HITLS_SUCCESS);
+    ASSERT_EQ(server->ssl->state, CM_STATE_TRANSPORTING);
+    ASSERT_TRUE(server->ssl->hsCtx == NULL);
+    ASSERT_EQ(server->ssl->isKeyUpdateRequest, true);
+    ASSERT_EQ(HITLS_GetKeyUpdateType(server->ssl), HITLS_UPDATE_NOT_REQUESTED);
+    ASSERT_EQ(server->ssl->dtls13NextSendSeq, seqBefore);
+    ASSERT_EQ(server->ssl->recCtx->writeEpoch, writeEpochBefore);
+    ASSERT_TRUE(REC_RetransmitIsEmpty(server->ssl->recCtx) == false);
+
+    ASSERT_EQ(Dtls13ProcessKeyUpdateAck(server, client), HITLS_SUCCESS);
+    ASSERT_EQ(client->ssl->recCtx->writeEpoch, writeEpochBefore + 1u);
+
+EXIT:
+    HITLS_CFG_FreeConfig(config);
+    FRAME_FreeLink(client);
+    FRAME_FreeLink(server);
+}
+/* END_CASE */
+
+/** @
+* @test SDV_TLS_DTLS13_KEY_UPDATE_DEFERRED_WRITE_TC043
+* @spec -
+* @title DTLS1.3 dispatches deferred KeyUpdate reply on HITLS_Write after retransmit queue empties.
+* @precon nan
+* @brief
+*    1. Establish a DTLS1.3 connection with an unacked server NST and receive client KeyUpdate(update_requested).
+*    2. Deliver the NST to the client and transfer the client's ACK into the server receive buffer.
+*    3. Call HITLS_Write on the server; it consumes the ACK while writing. Then call HITLS_Write again.
+* @expect
+*    1. The first HITLS_Write consumes the NST ACK and sends application data before the reply; the reply stays pending.
+*    2. The second HITLS_Write dispatches KeyUpdate(update_not_requested) at its entry point and returns HITLS_REC_NORMAL_IO_BUSY for the data.
+*    3. After the client ACKs the reply KeyUpdate, server writeEpoch increments by 1 and HITLS_GetKeyUpdateType returns HITLS_KEY_UPDATE_REQ_END.
+*    4. Application data exchanges cleanly under the updated epoch.
+@ */
+/* BEGIN_CASE */
+void SDV_TLS_DTLS13_KEY_UPDATE_DEFERRED_WRITE_TC043(void)
+{
+    HITLS_Config *config = NULL;
+    FRAME_LinkObj *client = NULL;
+    FRAME_LinkObj *server = NULL;
+    uint8_t nstBuf[MAX_RECORD_LENTH] = {0};
+    uint32_t nstLen = 0;
+    const char *appMsg = "server app after deferred keyupdate via write";
+    uint32_t writeLen = 0;
+
+    FRAME_Init();
+    ASSERT_EQ(Dtls13SetupUnackedNst(&config, &client, &server, nstBuf, sizeof(nstBuf), &nstLen), HITLS_SUCCESS);
+    uint16_t initWriteEpoch = server->ssl->recCtx->writeEpoch;
+    uint16_t seqBefore = server->ssl->dtls13NextSendSeq;
+
+    ASSERT_EQ(Dtls13SendKeyUpdateAndProcess(client, server, HITLS_UPDATE_REQUESTED), HITLS_SUCCESS);
+    ASSERT_EQ(server->ssl->isKeyUpdateRequest, true);
+    ASSERT_EQ(HITLS_GetKeyUpdateType(server->ssl), HITLS_UPDATE_NOT_REQUESTED);
+    ASSERT_EQ(Dtls13ProcessKeyUpdateAck(server, client), HITLS_SUCCESS);
+
+    ASSERT_EQ(Dtls13DeliverMsgAndQueueAck(client, server, nstBuf, nstLen), HITLS_SUCCESS);
+    ASSERT_TRUE(REC_RetransmitIsEmpty(server->ssl->recCtx) == false);
+
+    /* Entry-only dispatch: this Write drains the queue while writing, so the data goes out before the reply. */
+    ASSERT_EQ(HITLS_Write(server->ssl, (const uint8_t *)appMsg, strlen(appMsg), &writeLen), HITLS_SUCCESS);
+    ASSERT_EQ(writeLen, strlen(appMsg));
+    ASSERT_TRUE(REC_RetransmitIsEmpty(server->ssl->recCtx) == true);
+    ASSERT_EQ(server->ssl->isKeyUpdateRequest, true);
+    ASSERT_EQ(server->ssl->dtls13NextSendSeq, seqBefore);
+    ASSERT_EQ(FRAME_TrasferMsgBetweenLink(server, client), HITLS_SUCCESS);
+    uint8_t readBuf[APP_READ_BUF_SIZE] = {0};
+    uint32_t readLen = 0;
+    ASSERT_EQ(HITLS_Read(client->ssl, readBuf, sizeof(readBuf), &readLen), HITLS_SUCCESS);
+    ASSERT_EQ(readLen, strlen(appMsg));
+    ASSERT_EQ(memcmp(readBuf, appMsg, readLen), 0);
+
+    /* The next Write dispatches the reply at its entry point before writing data. */
+    ASSERT_EQ(HITLS_Write(server->ssl, (const uint8_t *)appMsg, strlen(appMsg), &writeLen), HITLS_REC_NORMAL_IO_BUSY);
+    ASSERT_EQ(writeLen, 0u);
+    ASSERT_EQ(server->ssl->isKeyUpdateRequest, false);
+    ASSERT_EQ(HITLS_GetKeyUpdateType(server->ssl), HITLS_KEY_UPDATE_REQ_END);
+    ASSERT_EQ(server->ssl->dtls13NextSendSeq, seqBefore + 1u);
+    ASSERT_TRUE(REC_Dtls13RetransmitListHasKeyUpdate(server->ssl->recCtx) == true);
+
+    ASSERT_EQ(FRAME_TrasferMsgBetweenLink(server, client), HITLS_SUCCESS);
+    ASSERT_EQ(Dtls13ReadPostHandshake(client), HITLS_REC_NORMAL_RECV_BUF_EMPTY);
+    ASSERT_EQ(client->ssl->recCtx->readEpoch, initWriteEpoch + 1u);
+
+    ASSERT_EQ(Dtls13ProcessKeyUpdateAck(client, server), HITLS_SUCCESS);
+    ASSERT_EQ(server->ssl->recCtx->writeEpoch, initWriteEpoch + 1u);
+    ASSERT_EQ(HITLS_GetKeyUpdateType(server->ssl), HITLS_KEY_UPDATE_REQ_END);
+    ASSERT_EQ(Dtls13SendAppAndCheck(server, client, appMsg, (uint16_t)(initWriteEpoch + 1u)), HITLS_SUCCESS);
+
+EXIT:
+    HITLS_CFG_FreeConfig(config);
+    FRAME_FreeLink(client);
+    FRAME_FreeLink(server);
+}
+/* END_CASE */
+
+/** @
+* @test SDV_TLS_DTLS13_KEY_UPDATE_DEFERRED_COALESCE_TC045
+* @spec -
+* @title DTLS1.3 coalesces multiple update_requested KeyUpdates while retransmit queue is non-empty.
+* @precon nan
+* @brief
+*    1. Keep an unacked server NST in the retransmit queue.
+*    2. Let the client send two successive KeyUpdate(update_requested) messages while NST remains unacked.
+*    3. Drain the NST with its ACK and verify only a single reply KeyUpdate is sent.
+* @expect
+*    1. Only a single KeyUpdate(update_not_requested) reply is sent.
+*    2. Server writeEpoch advances by exactly 1 after ACK, and no second KeyUpdate is emitted on subsequent IO.
+@ */
+/* BEGIN_CASE */
+void SDV_TLS_DTLS13_KEY_UPDATE_DEFERRED_COALESCE_TC045(void)
+{
+    HITLS_Config *config = NULL;
+    FRAME_LinkObj *client = NULL;
+    FRAME_LinkObj *server = NULL;
+    uint8_t nstBuf[MAX_RECORD_LENTH] = {0};
+    uint32_t nstLen = 0;
+
+    FRAME_Init();
+    ASSERT_EQ(Dtls13SetupUnackedNst(&config, &client, &server, nstBuf, sizeof(nstBuf), &nstLen), HITLS_SUCCESS);
+    uint16_t initWriteEpoch = server->ssl->recCtx->writeEpoch;
+    uint16_t seqBefore = server->ssl->dtls13NextSendSeq;
+
+    ASSERT_EQ(Dtls13SendKeyUpdateAndProcess(client, server, HITLS_UPDATE_REQUESTED), HITLS_SUCCESS);
+    ASSERT_EQ(Dtls13ProcessKeyUpdateAck(server, client), HITLS_SUCCESS);
+    ASSERT_EQ(server->ssl->isKeyUpdateRequest, true);
+    ASSERT_EQ(server->ssl->recCtx->readEpoch, initWriteEpoch + 1u);
+
+    ASSERT_EQ(Dtls13SendKeyUpdateAndProcess(client, server, HITLS_UPDATE_REQUESTED), HITLS_SUCCESS);
+    ASSERT_EQ(Dtls13ProcessKeyUpdateAck(server, client), HITLS_SUCCESS);
+    ASSERT_EQ(server->ssl->isKeyUpdateRequest, true);
+    ASSERT_EQ(server->ssl->recCtx->readEpoch, initWriteEpoch + 2u);
+    ASSERT_EQ(server->ssl->dtls13NextSendSeq, seqBefore);
+
+    ASSERT_EQ(Dtls13DeliverMsgAndQueueAck(client, server, nstBuf, nstLen), HITLS_SUCCESS);
+    ASSERT_EQ(Dtls13ReadPostHandshake(server), HITLS_REC_NORMAL_RECV_BUF_EMPTY);
+    /* HITLS_Read never dispatches the pending reply; the next Write/Connect/Accept entry does. */
+    ASSERT_EQ(server->ssl->isKeyUpdateRequest, true);
+    ASSERT_EQ(HITLS_Accept(server->ssl), HITLS_SUCCESS);
+    ASSERT_EQ(server->ssl->isKeyUpdateRequest, false);
+    ASSERT_EQ(server->ssl->dtls13NextSendSeq, seqBefore + 1u);
+    ASSERT_TRUE(REC_Dtls13RetransmitListHasKeyUpdate(server->ssl->recCtx) == true);
+
+    ASSERT_EQ(FRAME_TrasferMsgBetweenLink(server, client), HITLS_SUCCESS);
+    ASSERT_EQ(Dtls13ReadPostHandshake(client), HITLS_REC_NORMAL_RECV_BUF_EMPTY);
+    ASSERT_EQ(Dtls13ProcessKeyUpdateAck(client, server), HITLS_SUCCESS);
+    ASSERT_EQ(server->ssl->recCtx->writeEpoch, initWriteEpoch + 1u);
+    ASSERT_EQ(client->ssl->recCtx->readEpoch, initWriteEpoch + 1u);
+
+    ASSERT_EQ(Dtls13ReadPostHandshake(server), HITLS_REC_NORMAL_RECV_BUF_EMPTY);
+    ASSERT_EQ(server->ssl->dtls13NextSendSeq, seqBefore + 1u);
+    ASSERT_TRUE(REC_RetransmitIsEmpty(server->ssl->recCtx) == true);
+    ASSERT_EQ(Dtls13SendAppAndCheck(server, client, "single coalesced reply", (uint16_t)(initWriteEpoch + 1u)),
+        HITLS_SUCCESS);
+
+EXIT:
+    HITLS_CFG_FreeConfig(config);
+    FRAME_FreeLink(client);
+    FRAME_FreeLink(server);
+}
+/* END_CASE */
+
+/** @
+* @test SDV_TLS_DTLS13_KEY_UPDATE_DEFERRED_AFTER_LOCAL_KU_TC046
+* @spec -
+* @title DTLS1.3 sends deferred KeyUpdate reply after local unacked KeyUpdate(update_not_requested) is ACKed.
+* @precon nan
+* @brief
+*    1. Establish a DTLS1.3 connection.
+*    2. Let the server send KU1(update_not_requested) and withhold it so it remains unacked.
+*    3. Let the client send KeyUpdate(update_requested) and have the server process it.
+*    4. Deliver KU1 to the client and process KU1's ACK on the server.
+* @expect
+*    1. After KU1 is ACKed, server writeEpoch advances to e+1 and KU2(update_not_requested) is dispatched at epoch e+1.
+*    2. After KU2 is ACKed, server writeEpoch advances to e+2.
+@ */
+/* BEGIN_CASE */
+void SDV_TLS_DTLS13_KEY_UPDATE_DEFERRED_AFTER_LOCAL_KU_TC046(void)
+{
+    HITLS_Config *config = NULL;
+    FRAME_LinkObj *client = NULL;
+    FRAME_LinkObj *server = NULL;
+    uint8_t ku1Buf[MAX_RECORD_LENTH] = {0};
+    uint32_t ku1Len = 0;
+
+    FRAME_Init();
+    config = HITLS_CFG_NewDTLS13Config();
+    ASSERT_TRUE(config != NULL);
+    ASSERT_EQ(HITLS_CFG_SetTicketNums(config, 0), HITLS_SUCCESS);
+    client = FRAME_CreateLink(config, BSL_UIO_UDP);
+    server = FRAME_CreateLink(config, BSL_UIO_UDP);
+    ASSERT_TRUE(client != NULL && server != NULL);
+    ASSERT_EQ(FRAME_CreateConnection(client, server, true, HS_STATE_BUTT), HITLS_SUCCESS);
+    Dtls13ClearFrameIo(client);
+    Dtls13ClearFrameIo(server);
+
+    uint16_t initEpoch = server->ssl->recCtx->writeEpoch;
+
+    ASSERT_EQ(Dtls13RunKeyUpdateSend(server, HITLS_UPDATE_NOT_REQUESTED), HITLS_SUCCESS);
+    ASSERT_EQ(FRAME_TransportSendMsg(server->io, ku1Buf, sizeof(ku1Buf), &ku1Len), HITLS_SUCCESS);
+    ASSERT_TRUE(ku1Len > 0);
+    uint16_t seqAfterKu1 = server->ssl->dtls13NextSendSeq;
+    ASSERT_EQ(server->ssl->isKeyUpdateRequest, false);
+    ASSERT_TRUE(REC_Dtls13RetransmitListHasKeyUpdate(server->ssl->recCtx) == true);
+
+    ASSERT_EQ(Dtls13SendKeyUpdateAndProcess(client, server, HITLS_UPDATE_REQUESTED), HITLS_SUCCESS);
+    ASSERT_EQ(server->ssl->isKeyUpdateRequest, true);
+    ASSERT_EQ(HITLS_GetKeyUpdateType(server->ssl), HITLS_UPDATE_NOT_REQUESTED);
+    ASSERT_EQ(server->ssl->dtls13NextSendSeq, seqAfterKu1);
+    ASSERT_EQ(server->ssl->recCtx->writeEpoch, initEpoch);
+    ASSERT_EQ(Dtls13ProcessKeyUpdateAck(server, client), HITLS_SUCCESS);
+
+    ASSERT_EQ(Dtls13DeliverMsgAndQueueAck(client, server, ku1Buf, ku1Len), HITLS_SUCCESS);
+    ASSERT_EQ(client->ssl->recCtx->readEpoch, initEpoch + 1u);
+
+    ASSERT_EQ(Dtls13ReadPostHandshake(server), HITLS_REC_NORMAL_RECV_BUF_EMPTY);
+    ASSERT_EQ(server->ssl->recCtx->writeEpoch, initEpoch + 1u);
+    /* HITLS_Read never dispatches the pending reply; the next Write/Connect/Accept entry does. */
+    ASSERT_EQ(server->ssl->isKeyUpdateRequest, true);
+    ASSERT_EQ(HITLS_Accept(server->ssl), HITLS_SUCCESS);
+    ASSERT_EQ(server->ssl->isKeyUpdateRequest, false);
+    ASSERT_EQ(server->ssl->dtls13NextSendSeq, seqAfterKu1 + 1u);
+    ASSERT_TRUE(REC_Dtls13RetransmitListHasKeyUpdate(server->ssl->recCtx) == true);
+
+    ASSERT_EQ(FRAME_TrasferMsgBetweenLink(server, client), HITLS_SUCCESS);
+    ASSERT_EQ(Dtls13ReadPostHandshake(client), HITLS_REC_NORMAL_RECV_BUF_EMPTY);
+    ASSERT_EQ(client->ssl->recCtx->readEpoch, initEpoch + 2u);
+
+    ASSERT_EQ(Dtls13ProcessKeyUpdateAck(client, server), HITLS_SUCCESS);
+    ASSERT_EQ(server->ssl->recCtx->writeEpoch, initEpoch + 2u);
+    ASSERT_EQ(HITLS_GetKeyUpdateType(server->ssl), HITLS_KEY_UPDATE_REQ_END);
+    ASSERT_EQ(Dtls13SendAppAndCheck(server, client, "epoch e+2 app", (uint16_t)(initEpoch + 2u)), HITLS_SUCCESS);
+
+EXIT:
+    HITLS_CFG_FreeConfig(config);
+    FRAME_FreeLink(client);
+    FRAME_FreeLink(server);
+}
+/* END_CASE */
+
+/** @
+* @test SDV_TLS_DTLS13_KEY_UPDATE_DEFERRED_CROSS_REQ_TC047
+* @spec -
+* @title DTLS1.3 handles simultaneous crossed update_requested KeyUpdates from both peers in deterministic order.
+* @precon nan
+* @brief
+*    1. Server sends KU_S1(update_requested) (withheld) and client sends KU_C1(update_requested).
+*    2. Server processes KU_C1 (defers KU_S2) and ACKs KU_C1; client consumes KU_C1 ACK.
+*    3. Deliver KU_S1 to client; client immediately replies KU_C2(update_not_requested) while holding ACK(KU_S1).
+*    4. Server processes KU_C2 (verifying KU_S2 remains deferred) and ACKs KU_C2.
+*    5. Client consumes ACK(KU_C2) and flushes ACK(KU_S1); server consumes ACK(KU_S1) and dispatches KU_S2.
+*    6. Client processes KU_S2 and sends ACK(KU_S2); server consumes ACK(KU_S2).
+* @expect
+*    1. Server keeps KU_S2 deferred until ACK(KU_S1) arrives, then dispatches KU_S2 at epoch e+1.
+*    2. Both peers advance writeEpoch and readEpoch by 2 generations (e -> e+2) and exchange app data cleanly.
+@ */
+/* BEGIN_CASE */
+void SDV_TLS_DTLS13_KEY_UPDATE_DEFERRED_CROSS_REQ_TC047(void)
+{
+    HITLS_Config *config = NULL;
+    FRAME_LinkObj *client = NULL;
+    FRAME_LinkObj *server = NULL;
+    uint8_t kuS1Buf[MAX_RECORD_LENTH] = {0};
+    uint32_t kuS1Len = 0;
+
+    FRAME_Init();
+    config = HITLS_CFG_NewDTLS13Config();
+    ASSERT_TRUE(config != NULL);
+    ASSERT_EQ(HITLS_CFG_SetTicketNums(config, 0), HITLS_SUCCESS);
+    client = FRAME_CreateLink(config, BSL_UIO_UDP);
+    server = FRAME_CreateLink(config, BSL_UIO_UDP);
+    ASSERT_TRUE(client != NULL && server != NULL);
+    ASSERT_EQ(FRAME_CreateConnection(client, server, true, HS_STATE_BUTT), HITLS_SUCCESS);
+    Dtls13ClearFrameIo(client);
+    Dtls13ClearFrameIo(server);
+
+    uint16_t initEpoch = server->ssl->recCtx->writeEpoch;
+
+    /* 1. Server sends KU_S1(update_requested) and withholds it. */
+    ASSERT_EQ(Dtls13RunKeyUpdateSend(server, HITLS_UPDATE_REQUESTED), HITLS_SUCCESS);
+    ASSERT_EQ(FRAME_TransportSendMsg(server->io, kuS1Buf, sizeof(kuS1Buf), &kuS1Len), HITLS_SUCCESS);
+    ASSERT_TRUE(kuS1Len > 0);
+    uint16_t seqAfterKuS1 = server->ssl->dtls13NextSendSeq;
+
+    /* 2. Client sends KU_C1(update_requested); server defers KU_S2 and sends ACK(KU_C1). */
+    ASSERT_EQ(Dtls13SendKeyUpdateAndProcess(client, server, HITLS_UPDATE_REQUESTED), HITLS_SUCCESS);
+    ASSERT_EQ(server->ssl->recCtx->readEpoch, initEpoch + 1u);
+    ASSERT_EQ(server->ssl->recCtx->writeEpoch, initEpoch);
+    ASSERT_EQ(server->ssl->isKeyUpdateRequest, true);
+    ASSERT_EQ(HITLS_GetKeyUpdateType(server->ssl), HITLS_UPDATE_NOT_REQUESTED);
+    ASSERT_EQ(server->ssl->dtls13NextSendSeq, seqAfterKuS1);
+
+    /* 3. Client consumes ACK(KU_C1) -> client writeEpoch advances to e+1 and queue empties. */
+    ASSERT_EQ(Dtls13ProcessKeyUpdateAck(server, client), HITLS_SUCCESS);
+    ASSERT_EQ(client->ssl->recCtx->writeEpoch, initEpoch + 1u);
+    ASSERT_TRUE(REC_RetransmitIsEmpty(client->ssl->recCtx) == true);
+
+    /* 4. Deliver KU_S1 to client: client immediately emits KU_C2(update_not_requested) into sndMsg,
+     * leaving ACK(KU_S1) queued in ackList because SimulateIo holds one outgoing datagram at a time. */
+    ASSERT_EQ(FRAME_TransportRecMsg(client->io, kuS1Buf, kuS1Len), HITLS_SUCCESS);
+    ASSERT_EQ(Dtls13ReadPostHandshake(client), HITLS_REC_NORMAL_RECV_BUF_EMPTY);
+    ASSERT_EQ(client->ssl->recCtx->readEpoch, initEpoch + 1u);
+    ASSERT_TRUE(REC_Dtls13RetransmitListHasKeyUpdate(client->ssl->recCtx) == true);
+
+    /* 5. Transfer KU_C2 to server: server updates readEpoch to e+2 and keeps KU_S2 deferred while KU_S1 is unacked. */
+    ASSERT_EQ(FRAME_TrasferMsgBetweenLink(client, server), HITLS_SUCCESS);
+    ASSERT_EQ(Dtls13ReadPostHandshake(server), HITLS_REC_NORMAL_RECV_BUF_EMPTY);
+    ASSERT_EQ(server->ssl->recCtx->readEpoch, initEpoch + 2u);
+    ASSERT_EQ(server->ssl->recCtx->writeEpoch, initEpoch);
+    ASSERT_EQ(server->ssl->isKeyUpdateRequest, true);
+    ASSERT_EQ(HITLS_GetKeyUpdateType(server->ssl), HITLS_UPDATE_NOT_REQUESTED);
+    ASSERT_EQ(server->ssl->dtls13NextSendSeq, seqAfterKuS1);
+
+    /* 6. Transfer ACK(KU_C2) to client: client advances writeEpoch to e+2 and flushes queued ACK(KU_S1). */
+    ASSERT_EQ(FRAME_TrasferMsgBetweenLink(server, client), HITLS_SUCCESS);
+    ASSERT_EQ(Dtls13ReadPostHandshake(client), HITLS_REC_NORMAL_RECV_BUF_EMPTY);
+    ASSERT_EQ(client->ssl->recCtx->writeEpoch, initEpoch + 2u);
+    ASSERT_TRUE(REC_RetransmitIsEmpty(client->ssl->recCtx) == true);
+
+    /* 7. Transfer ACK(KU_S1) to server: server advances writeEpoch to e+1 and dispatches deferred KU_S2. */
+    ASSERT_EQ(FRAME_TrasferMsgBetweenLink(client, server), HITLS_SUCCESS);
+    ASSERT_EQ(Dtls13ReadPostHandshake(server), HITLS_REC_NORMAL_RECV_BUF_EMPTY);
+    ASSERT_EQ(server->ssl->recCtx->writeEpoch, initEpoch + 1u);
+    /* HITLS_Read never dispatches the pending reply; the next Write/Connect/Accept entry does. */
+    ASSERT_EQ(server->ssl->isKeyUpdateRequest, true);
+    ASSERT_EQ(HITLS_Accept(server->ssl), HITLS_SUCCESS);
+    ASSERT_EQ(server->ssl->isKeyUpdateRequest, false);
+    ASSERT_EQ(HITLS_GetKeyUpdateType(server->ssl), HITLS_KEY_UPDATE_REQ_END);
+    ASSERT_EQ(server->ssl->dtls13NextSendSeq, seqAfterKuS1 + 1u);
+    ASSERT_TRUE(REC_Dtls13RetransmitListHasKeyUpdate(server->ssl->recCtx) == true);
+
+    /* 8. Transfer KU_S2 to client and ACK(KU_S2) back to server -> both reach e+2. */
+    ASSERT_EQ(FRAME_TrasferMsgBetweenLink(server, client), HITLS_SUCCESS);
+    ASSERT_EQ(Dtls13ReadPostHandshake(client), HITLS_REC_NORMAL_RECV_BUF_EMPTY);
+    ASSERT_EQ(client->ssl->recCtx->readEpoch, initEpoch + 2u);
+
+    ASSERT_EQ(Dtls13ProcessKeyUpdateAck(client, server), HITLS_SUCCESS);
+    ASSERT_EQ(server->ssl->recCtx->writeEpoch, initEpoch + 2u);
+    ASSERT_TRUE(REC_RetransmitIsEmpty(server->ssl->recCtx) == true);
+
+    ASSERT_EQ(Dtls13SendAppAndCheck(server, client, "crossed server e+2", (uint16_t)(initEpoch + 2u)), HITLS_SUCCESS);
+    ASSERT_EQ(Dtls13SendAppAndCheck(client, server, "crossed client e+2", (uint16_t)(initEpoch + 2u)), HITLS_SUCCESS);
+
+EXIT:
+    HITLS_CFG_FreeConfig(config);
+    FRAME_FreeLink(client);
+    FRAME_FreeLink(server);
+}
+/* END_CASE */
+
+/** @
+* @test SDV_TLS_DTLS13_KEY_UPDATE_DEFERRED_MAX_EPOCH_TC048
+* @spec -
+* @title DTLS1.3 drops deferred KeyUpdate reply if writeEpoch reaches REC_EPOCH_MAX_VALUE after prior KeyUpdate ACK.
+* @precon nan
+* @brief
+*    1. Align server writeEpoch and client readEpoch to REC_EPOCH_MAX_VALUE - 1.
+*    2. Server sends KU1(update_not_requested) (withheld).
+*    3. Client sends KeyUpdate(update_requested); server records deferred KU2.
+*    4. Deliver KU1 and process its ACK on the server so writeEpoch advances to REC_EPOCH_MAX_VALUE.
+* @expect
+*    1. Deferred KeyUpdate state is cleared without sending KU2.
+*    2. Server writeEpoch stays at REC_EPOCH_MAX_VALUE and application data still works.
+@ */
+/* BEGIN_CASE */
+void SDV_TLS_DTLS13_KEY_UPDATE_DEFERRED_MAX_EPOCH_TC048(void)
+{
+    HITLS_Config *config = NULL;
+    FRAME_LinkObj *client = NULL;
+    FRAME_LinkObj *server = NULL;
+    uint8_t ku1Buf[MAX_RECORD_LENTH] = {0};
+    uint32_t ku1Len = 0;
+    uint16_t nearMaxEpoch = (uint16_t)(REC_EPOCH_MAX_VALUE - 1u);
+
+    FRAME_Init();
+    config = HITLS_CFG_NewDTLS13Config();
+    ASSERT_TRUE(config != NULL);
+    ASSERT_EQ(HITLS_CFG_SetTicketNums(config, 0), HITLS_SUCCESS);
+    client = FRAME_CreateLink(config, BSL_UIO_UDP);
+    server = FRAME_CreateLink(config, BSL_UIO_UDP);
+    ASSERT_TRUE(client != NULL && server != NULL);
+    ASSERT_EQ(FRAME_CreateConnection(client, server, true, HS_STATE_BUTT), HITLS_SUCCESS);
+    Dtls13ClearFrameIo(client);
+    Dtls13ClearFrameIo(server);
+
+    Dtls13AlignWriteReadEpoch(server, client, nearMaxEpoch);
+
+    ASSERT_EQ(Dtls13RunKeyUpdateSend(server, HITLS_UPDATE_NOT_REQUESTED), HITLS_SUCCESS);
+    ASSERT_EQ(FRAME_TransportSendMsg(server->io, ku1Buf, sizeof(ku1Buf), &ku1Len), HITLS_SUCCESS);
+    ASSERT_TRUE(ku1Len > 0);
+    uint16_t seqAfterKu1 = server->ssl->dtls13NextSendSeq;
+
+    ASSERT_EQ(Dtls13SendKeyUpdateAndProcess(client, server, HITLS_UPDATE_REQUESTED), HITLS_SUCCESS);
+    ASSERT_EQ(server->ssl->isKeyUpdateRequest, true);
+    ASSERT_EQ(Dtls13ProcessKeyUpdateAck(server, client), HITLS_SUCCESS);
+
+    ASSERT_EQ(Dtls13DeliverMsgAndQueueAck(client, server, ku1Buf, ku1Len), HITLS_SUCCESS);
+    ASSERT_EQ(Dtls13ReadPostHandshake(server), HITLS_REC_NORMAL_RECV_BUF_EMPTY);
+    ASSERT_EQ(server->ssl->recCtx->writeEpoch, REC_EPOCH_MAX_VALUE);
+    /* HITLS_Read never dispatches the pending reply; the next Write/Connect/Accept entry does. */
+    ASSERT_EQ(server->ssl->isKeyUpdateRequest, true);
+    ASSERT_EQ(HITLS_Accept(server->ssl), HITLS_SUCCESS);
+    ASSERT_EQ(server->ssl->isKeyUpdateRequest, false);
+    ASSERT_EQ(HITLS_GetKeyUpdateType(server->ssl), HITLS_KEY_UPDATE_REQ_END);
+    ASSERT_EQ(server->ssl->dtls13NextSendSeq, seqAfterKu1);
+    ASSERT_TRUE(REC_RetransmitIsEmpty(server->ssl->recCtx) == true);
+    ASSERT_EQ(Dtls13SendAppAndCheck(server, client, "max epoch app after dropped deferred ku", REC_EPOCH_MAX_VALUE),
+        HITLS_SUCCESS);
+
+EXIT:
+    HITLS_CFG_FreeConfig(config);
+    FRAME_FreeLink(client);
+    FRAME_FreeLink(server);
+}
+/* END_CASE */
+
+/** @
+* @test SDV_TLS_DTLS13_KEY_UPDATE_DEFERRED_API_REJECT_TC049
+* @spec -
+* @title HITLS_KeyUpdate rejects application call while DTLS1.3 retransmit queue is non-empty and preserves deferred reply.
+* @precon nan
+* @brief
+*    1. Keep an unacked server NST and receive client KeyUpdate(update_requested) so a deferred reply is pending.
+*    2. Call HITLS_KeyUpdate with update_requested and update_not_requested while the queue is still non-empty.
+*    3. Drain the NST and verify the deferred reply is dispatched.
+* @expect
+*    1. Both HITLS_KeyUpdate calls return HITLS_MSG_HANDLE_STATE_ILLEGAL.
+*    2. The deferred reply remains HITLS_UPDATE_NOT_REQUESTED and is dispatched once the queue empties.
+@ */
+/* BEGIN_CASE */
+void SDV_TLS_DTLS13_KEY_UPDATE_DEFERRED_API_REJECT_TC049(void)
+{
+    HITLS_Config *config = NULL;
+    FRAME_LinkObj *client = NULL;
+    FRAME_LinkObj *server = NULL;
+    uint8_t nstBuf[MAX_RECORD_LENTH] = {0};
+    uint32_t nstLen = 0;
+
+    FRAME_Init();
+    ASSERT_EQ(Dtls13SetupUnackedNst(&config, &client, &server, nstBuf, sizeof(nstBuf), &nstLen), HITLS_SUCCESS);
+    uint16_t initWriteEpoch = server->ssl->recCtx->writeEpoch;
+
+    ASSERT_EQ(Dtls13SendKeyUpdateAndProcess(client, server, HITLS_UPDATE_REQUESTED), HITLS_SUCCESS);
+    ASSERT_EQ(Dtls13ProcessKeyUpdateAck(server, client), HITLS_SUCCESS);
+    ASSERT_EQ(server->ssl->isKeyUpdateRequest, true);
+    ASSERT_EQ(HITLS_GetKeyUpdateType(server->ssl), HITLS_UPDATE_NOT_REQUESTED);
+
+    ASSERT_EQ(HITLS_KeyUpdate(server->ssl, HITLS_UPDATE_REQUESTED), HITLS_MSG_HANDLE_STATE_ILLEGAL);
+    ASSERT_EQ(HITLS_KeyUpdate(server->ssl, HITLS_UPDATE_NOT_REQUESTED), HITLS_MSG_HANDLE_STATE_ILLEGAL);
+    ASSERT_EQ(server->ssl->isKeyUpdateRequest, true);
+    ASSERT_EQ(HITLS_GetKeyUpdateType(server->ssl), HITLS_UPDATE_NOT_REQUESTED);
+
+    ASSERT_EQ(Dtls13DeliverMsgAndQueueAck(client, server, nstBuf, nstLen), HITLS_SUCCESS);
+    ASSERT_EQ(Dtls13ReadPostHandshake(server), HITLS_REC_NORMAL_RECV_BUF_EMPTY);
+    /* HITLS_Read never dispatches the pending reply; the next Write/Connect/Accept entry does. */
+    ASSERT_EQ(server->ssl->isKeyUpdateRequest, true);
+    ASSERT_EQ(HITLS_Accept(server->ssl), HITLS_SUCCESS);
+    ASSERT_EQ(server->ssl->isKeyUpdateRequest, false);
+    ASSERT_EQ(FRAME_TrasferMsgBetweenLink(server, client), HITLS_SUCCESS);
+    ASSERT_EQ(Dtls13ReadPostHandshake(client), HITLS_REC_NORMAL_RECV_BUF_EMPTY);
+    ASSERT_EQ(Dtls13ProcessKeyUpdateAck(client, server), HITLS_SUCCESS);
+    ASSERT_EQ(server->ssl->recCtx->writeEpoch, initWriteEpoch + 1u);
+
+EXIT:
+    HITLS_CFG_FreeConfig(config);
+    FRAME_FreeLink(client);
+    FRAME_FreeLink(server);
+}
+/* END_CASE */
+
+/** @
+* @test SDV_TLS_DTLS13_KEY_UPDATE_HS_INIT_FAIL_TC050
+* @spec -
+* @title HITLS_KeyUpdate leaves isKeyUpdateRequest false when HS_Init fails.
+* @precon nan
+* @brief
+*    1. Establish a DTLS1.3 connection.
+*    2. Stub HS_Init to return HITLS_MEMALLOC_FAIL and call HITLS_KeyUpdate.
+*    3. Restore HS_Init and drive IO to verify no unintended KeyUpdate is dispatched.
+* @expect
+*    1. HITLS_KeyUpdate returns HITLS_MEMALLOC_FAIL.
+*    2. isKeyUpdateRequest remains false and HITLS_GetKeyUpdateType returns HITLS_KEY_UPDATE_REQ_END.
+*    3. Subsequent Read does not silently send a KeyUpdate.
+@ */
+/* BEGIN_CASE */
+void SDV_TLS_DTLS13_KEY_UPDATE_HS_INIT_FAIL_TC050(void)
+{
+    HITLS_Config *config = NULL;
+    FRAME_LinkObj *client = NULL;
+    FRAME_LinkObj *server = NULL;
+    bool stubReplaced = false;
+
+    FRAME_Init();
+    config = HITLS_CFG_NewDTLS13Config();
+    ASSERT_TRUE(config != NULL);
+    ASSERT_EQ(HITLS_CFG_SetTicketNums(config, 0), HITLS_SUCCESS);
+    client = FRAME_CreateLink(config, BSL_UIO_UDP);
+    server = FRAME_CreateLink(config, BSL_UIO_UDP);
+    ASSERT_TRUE(client != NULL && server != NULL);
+    ASSERT_EQ(FRAME_CreateConnection(client, server, true, HS_STATE_BUTT), HITLS_SUCCESS);
+    Dtls13ClearFrameIo(client);
+    Dtls13ClearFrameIo(server);
+
+    uint16_t seqBefore = client->ssl->dtls13NextSendSeq;
+
+    STUB_REPLACE(HS_Init, StubHsInitMemAllocFail);
+    stubReplaced = true;
+
+    ASSERT_EQ(HITLS_KeyUpdate(client->ssl, HITLS_UPDATE_REQUESTED), HITLS_MEMALLOC_FAIL);
+    ASSERT_EQ(client->ssl->state, CM_STATE_TRANSPORTING);
+    ASSERT_EQ(client->ssl->isKeyUpdateRequest, false);
+    ASSERT_EQ(client->ssl->isWaitKeyUpdate, false);
+    ASSERT_EQ(HITLS_GetKeyUpdateType(client->ssl), HITLS_KEY_UPDATE_REQ_END);
+
+    STUB_RESTORE(HS_Init);
+    stubReplaced = false;
+
+    ASSERT_EQ(Dtls13ReadPostHandshake(client), HITLS_REC_NORMAL_RECV_BUF_EMPTY);
+    ASSERT_EQ(client->ssl->dtls13NextSendSeq, seqBefore);
+    ASSERT_TRUE(REC_RetransmitIsEmpty(client->ssl->recCtx) == true);
+
+EXIT:
+    if (stubReplaced) {
+        STUB_RESTORE(HS_Init);
+    }
+    HITLS_CFG_FreeConfig(config);
+    FRAME_FreeLink(client);
+    FRAME_FreeLink(server);
+}
+/* END_CASE */
+
+/** @
+* @test SDV_TLS_DTLS13_KEY_UPDATE_DEFERRED_APP_OVERRIDE_TC052
+* @spec -
+* @title Application HITLS_KeyUpdate(HITLS_UPDATE_REQUESTED) after queue empties overrides pending deferred reply type.
+* @precon nan
+* @brief
+*    1. Keep an unacked server NST and receive client KeyUpdate(update_requested) so a deferred reply (NOT_REQUESTED) is queued.
+*    2. Drain the NST ACK at the record layer without running CM lazy dispatch, leaving the queue empty and reply still pending.
+*    3. Application calls HITLS_KeyUpdate(server, HITLS_UPDATE_REQUESTED) and drives HITLS_Accept.
+* @expect
+*    1. HITLS_KeyUpdate succeeds and overrides keyUpdateType to HITLS_UPDATE_REQUESTED.
+*    2. Only a single KeyUpdate(update_requested) is sent, causing the client to reply with KeyUpdate(update_not_requested).
+*    3. Subsequent IO does not emit a second KeyUpdate from the server.
+@ */
+/* BEGIN_CASE */
+void SDV_TLS_DTLS13_KEY_UPDATE_DEFERRED_APP_OVERRIDE_TC052(void)
+{
+    HITLS_Config *config = NULL;
+    FRAME_LinkObj *client = NULL;
+    FRAME_LinkObj *server = NULL;
+    uint8_t nstBuf[MAX_RECORD_LENTH] = {0};
+    uint32_t nstLen = 0;
+
+    FRAME_Init();
+    ASSERT_EQ(Dtls13SetupUnackedNst(&config, &client, &server, nstBuf, sizeof(nstBuf), &nstLen), HITLS_SUCCESS);
+    uint16_t initEpoch = server->ssl->recCtx->writeEpoch;
+    uint16_t serverSeqBefore = server->ssl->dtls13NextSendSeq;
+
+    ASSERT_EQ(Dtls13SendKeyUpdateAndProcess(client, server, HITLS_UPDATE_REQUESTED), HITLS_SUCCESS);
+    ASSERT_EQ(Dtls13ProcessKeyUpdateAck(server, client), HITLS_SUCCESS);
+    ASSERT_EQ(server->ssl->isKeyUpdateRequest, true);
+    ASSERT_EQ(HITLS_GetKeyUpdateType(server->ssl), HITLS_UPDATE_NOT_REQUESTED);
+    uint16_t clientSeqBefore = client->ssl->dtls13NextSendSeq;
+
+    /* HITLS_Read drains the queue but never dispatches the pending reply. */
+    ASSERT_EQ(Dtls13DeliverMsgAndQueueAck(client, server, nstBuf, nstLen), HITLS_SUCCESS);
+    ASSERT_EQ(Dtls13ReadPostHandshake(server), HITLS_REC_NORMAL_RECV_BUF_EMPTY);
+    ASSERT_TRUE(REC_RetransmitIsEmpty(server->ssl->recCtx) == true);
+    ASSERT_EQ(server->ssl->state, CM_STATE_TRANSPORTING);
+    ASSERT_EQ(server->ssl->isKeyUpdateRequest, true);
+    ASSERT_EQ(HITLS_GetKeyUpdateType(server->ssl), HITLS_UPDATE_NOT_REQUESTED);
+
+    /* Application calls HITLS_KeyUpdate(HITLS_UPDATE_REQUESTED), overriding the deferred reply type. */
+    ASSERT_EQ(HITLS_KeyUpdate(server->ssl, HITLS_UPDATE_REQUESTED), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_GetKeyUpdateType(server->ssl), HITLS_UPDATE_REQUESTED);
+    ASSERT_EQ(server->ssl->isWaitKeyUpdate, true);
+    ASSERT_EQ(HITLS_Accept(server->ssl), HITLS_SUCCESS);
+    ASSERT_EQ(server->ssl->isKeyUpdateRequest, false);
+    ASSERT_EQ(server->ssl->dtls13NextSendSeq, serverSeqBefore + 1u);
+
+    /* Client processes server's KeyUpdate(update_requested) and immediately replies KeyUpdate(update_not_requested). */
+    ASSERT_EQ(FRAME_TrasferMsgBetweenLink(server, client), HITLS_SUCCESS);
+    ASSERT_EQ(Dtls13ReadPostHandshake(client), HITLS_REC_NORMAL_RECV_BUF_EMPTY);
+    ASSERT_EQ(client->ssl->recCtx->readEpoch, initEpoch + 1u);
+    ASSERT_EQ(client->ssl->dtls13NextSendSeq, clientSeqBefore + 1u);
+
+    /* Server receives client's reply KeyUpdate(update_not_requested) -> server readEpoch advances to e+2. */
+    ASSERT_EQ(FRAME_TrasferMsgBetweenLink(client, server), HITLS_SUCCESS);
+    ASSERT_EQ(Dtls13ReadPostHandshake(server), HITLS_REC_NORMAL_RECV_BUF_EMPTY);
+    ASSERT_EQ(server->ssl->recCtx->readEpoch, initEpoch + 2u);
+    ASSERT_EQ(server->ssl->dtls13NextSendSeq, serverSeqBefore + 1u);
+
+    /* Client consumes ACK for its reply KeyUpdate and flushes ACK for server's KeyUpdate. */
+    ASSERT_EQ(FRAME_TrasferMsgBetweenLink(server, client), HITLS_SUCCESS);
+    ASSERT_EQ(Dtls13ReadPostHandshake(client), HITLS_REC_NORMAL_RECV_BUF_EMPTY);
+    ASSERT_EQ(client->ssl->recCtx->writeEpoch, initEpoch + 2u);
+
+    /* Server consumes ACK for its KeyUpdate -> writeEpoch advances to e+1, still only one KeyUpdate sent. */
+    ASSERT_EQ(Dtls13ProcessKeyUpdateAck(client, server), HITLS_SUCCESS);
+    ASSERT_EQ(server->ssl->recCtx->writeEpoch, initEpoch + 1u);
+    ASSERT_EQ(server->ssl->dtls13NextSendSeq, serverSeqBefore + 1u);
+    ASSERT_EQ(Dtls13ReadPostHandshake(server), HITLS_REC_NORMAL_RECV_BUF_EMPTY);
+    ASSERT_EQ(server->ssl->dtls13NextSendSeq, serverSeqBefore + 1u);
+
+    ASSERT_EQ(Dtls13SendAppAndCheck(server, client, "server app after override", (uint16_t)(initEpoch + 1u)),
+        HITLS_SUCCESS);
+    ASSERT_EQ(Dtls13SendAppAndCheck(client, server, "client app after override", (uint16_t)(initEpoch + 2u)),
+        HITLS_SUCCESS);
+
 EXIT:
     HITLS_CFG_FreeConfig(config);
     FRAME_FreeLink(client);

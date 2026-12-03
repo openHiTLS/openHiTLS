@@ -129,6 +129,17 @@ const char *HS_GetStateStr(uint32_t state);
  */
 int32_t HS_CheckKeyUpdateState(TLS_Ctx *ctx, uint32_t updateType);
 
+#if defined(HITLS_TLS_PROTO_DTLS13) && defined(HITLS_TLS_FEATURE_KEY_UPDATE)
+/**
+ * @brief  Check whether DTLS1.3 write epoch and handshake message sequence allow sending KeyUpdate
+ *
+ * @param  ctx [IN] TLS context
+ *
+ * @retval true  KeyUpdate can be sent
+ * @retval false KeyUpdate cannot be sent because write epoch or send sequence reached the limit
+ */
+bool HS_Dtls13CanSendKeyUpdate(const TLS_Ctx *ctx);
+#endif
 
 /**
  * @brief  Obtain the server_name in the handshake TLS context.

@@ -886,6 +886,8 @@ int32_t HITLS_KeyUpdate(HITLS_Ctx *ctx, uint32_t updateType);
 /**
  * @ingroup tls
  * @brief   Return the keyupdate type of the current context.
+ *          In DTLS 1.3, while a KeyUpdate reply is deferred waiting for the retransmit
+ *          queue to drain, this returns HITLS_UPDATE_NOT_REQUESTED.
  *
  * @param   ctx  [IN] TLS connection handle
  * @retval  KeyUpdateType in ctx

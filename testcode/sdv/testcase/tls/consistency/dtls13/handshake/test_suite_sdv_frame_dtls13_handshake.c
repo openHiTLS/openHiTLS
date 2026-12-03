@@ -2760,7 +2760,7 @@ EXIT:
 /** @
 * @test SDV_TLS_DTLS13_HANDSHAKE_CONSISTENCY_FUNC_TC032
 * @spec -
-* @title DTLS1.3 ignores requested KeyUpdate response while local retransmit queue is non-empty.
+* @title DTLS1.3 defers requested KeyUpdate response while local retransmit queue is non-empty.
 * @precon nan
 * @brief
 *    1. Establish a DTLS1.3 connection and stop the server before sending NewSessionTicket.
@@ -2769,7 +2769,7 @@ EXIT:
 *    4. Trace the server state changes while it processes the KeyUpdate.
 * @expect
 *    1. The server keeps the NewSessionTicket retransmit node.
-*    2. The server returns to transporting without changing to TRY_SEND_KEY_UPDATE.
+*    2. The server records the deferred KeyUpdate reply and returns to transporting without changing to TRY_SEND_KEY_UPDATE.
 *    3. The ACK for the received KeyUpdate is flushed by the outer read path.
 @ */
 /* BEGIN_CASE */
@@ -2827,7 +2827,8 @@ void SDV_TLS_DTLS13_HANDSHAKE_CONSISTENCY_FUNC_TC032(void)
     ASSERT_EQ(readLen, 0);
     ASSERT_EQ(server->ssl->state, CM_STATE_TRANSPORTING);
     ASSERT_TRUE(server->ssl->hsCtx == NULL);
-    ASSERT_EQ(server->ssl->isKeyUpdateRequest, false);
+    ASSERT_EQ(server->ssl->isKeyUpdateRequest, true);
+    ASSERT_EQ(HITLS_GetKeyUpdateType(server->ssl), HITLS_UPDATE_NOT_REQUESTED);
     ASSERT_EQ(g_dtls13TrySendKeyUpdateCnt, 0);
     ASSERT_TRUE(REC_RetransmitIsEmpty(server->ssl->recCtx) == false);
 

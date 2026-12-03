@@ -86,6 +86,9 @@ void ConnCleanSensitiveData(TLS_Ctx *ctx);
 
 #ifdef HITLS_TLS_PROTO_DTLS13
 int32_t CommonCheckDtls13BufferedHandshake(HITLS_Ctx *ctx);
+#ifdef HITLS_TLS_FEATURE_KEY_UPDATE
+int32_t CommonCheckDtls13PendingKeyUpdate(TLS_Ctx *ctx);
+#endif
 #endif
 
 #ifdef HITLS_TLS_FEATURE_RENEGOTIATION

@@ -150,6 +150,34 @@ int32_t CommonCheckDtls13BufferedHandshake(HITLS_Ctx *ctx)
     ChangeConnState(ctx, CM_STATE_HANDSHAKING);
     return HS_ChangeState(ctx, TRY_RECV_MSG);
 }
+
+#ifdef HITLS_TLS_FEATURE_KEY_UPDATE
+/*
+ * Dispatch a deferred DTLS1.3 KeyUpdate reply at the next Write/Connect/Accept entry point once the
+ * retransmit queue has drained, mirroring CommonCheckPostHandshakeCid.
+ */
+int32_t CommonCheckDtls13PendingKeyUpdate(TLS_Ctx *ctx)
+{
+    if (ctx == NULL) {
+        return HITLS_NULL_INPUT;
+    }
+    if (!IS_DTLS13_CTX(ctx) || ctx->state != CM_STATE_TRANSPORTING ||
+        !ctx->isKeyUpdateRequest || !REC_RetransmitIsEmpty(ctx->recCtx)) {
+        return HITLS_SUCCESS;
+    }
+    if (!HS_Dtls13CanSendKeyUpdate(ctx)) {
+        ctx->isKeyUpdateRequest = false;
+        ctx->keyUpdateType = HITLS_KEY_UPDATE_REQ_END;
+        return HITLS_SUCCESS;
+    }
+    int32_t ret = HS_Init(ctx);
+    if (ret != HITLS_SUCCESS) {
+        return ret;
+    }
+    ChangeConnState(ctx, CM_STATE_HANDSHAKING);
+    return HS_ChangeState(ctx, TRY_SEND_KEY_UPDATE);
+}
+#endif /* HITLS_TLS_FEATURE_KEY_UPDATE */
 #endif /* HITLS_TLS_PROTO_DTLS13 */
 
 int32_t CommonEventInAlertingState(HITLS_Ctx *ctx)

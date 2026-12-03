@@ -75,17 +75,6 @@ static int32_t CheckHsMsg(TLS_Ctx *ctx, HS_Msg *hsMsg, int32_t ret)
 }
 
 #ifdef HITLS_TLS_FEATURE_KEY_UPDATE
-#ifdef HITLS_TLS_PROTO_DTLS13
-static bool Dtls13CanReplyKeyUpdate(const TLS_Ctx *ctx)
-{
-    if (!IS_DTLS13_CTX(ctx)) {
-        return true;
-    }
-    return ctx->recCtx != NULL && ctx->recCtx->writeEpoch < REC_EPOCH_MAX_VALUE &&
-        ctx->dtls13NextSendSeq < DTLS_HS_MSG_SEQ_MAX;
-}
-#endif
-
 static int32_t Tls13RecvKeyUpdateProcess(TLS_Ctx *ctx, const HS_Msg *hsMsg)
 {
     HITLS_KeyUpdateRequest requestUpdateType = hsMsg->body.keyUpdate.requestUpdate;
@@ -112,18 +101,22 @@ static int32_t Tls13RecvKeyUpdateProcess(TLS_Ctx *ctx, const HS_Msg *hsMsg)
 
     if (hsMsg->body.keyUpdate.requestUpdate == HITLS_UPDATE_REQUESTED) {
 #ifdef HITLS_TLS_PROTO_DTLS13
-        /*
-         * Local DTLS1.3 policy: do not enqueue a response KeyUpdate while any
-         * post-handshake flight is still awaiting ACK. This is stricter than
-         * RFC 9147's same-message-type rule, but keeps this endpoint from
-         * having multiple outbound key generations simultaneously usable.
-         */
-        if (IS_DTLS13_CTX(ctx) && (!REC_RetransmitIsEmpty(ctx->recCtx) || !Dtls13CanReplyKeyUpdate(ctx))) {
+        if (IS_DTLS13_CTX(ctx) && !HS_Dtls13CanSendKeyUpdate(ctx)) {
             return HS_ChangeState(ctx, TLS_CONNECTED);
         }
 #endif /* HITLS_TLS_PROTO_DTLS13 */
         ctx->isKeyUpdateRequest = true;
         ctx->keyUpdateType = HITLS_UPDATE_NOT_REQUESTED;
+#ifdef HITLS_TLS_PROTO_DTLS13
+        /*
+         * Local DTLS1.3 policy: defer sending the response KeyUpdate while any
+         * post-handshake flight is still awaiting ACK, so this endpoint does not
+         * have multiple outbound key generations simultaneously usable.
+         */
+        if (IS_DTLS13_CTX(ctx) && !REC_RetransmitIsEmpty(ctx->recCtx)) {
+            return HS_ChangeState(ctx, TLS_CONNECTED);
+        }
+#endif /* HITLS_TLS_PROTO_DTLS13 */
         return HS_ChangeState(ctx, TRY_SEND_KEY_UPDATE);
     }
     return HS_ChangeState(ctx, TLS_CONNECTED);

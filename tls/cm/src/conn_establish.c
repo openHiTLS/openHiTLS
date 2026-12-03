@@ -389,6 +389,12 @@ int32_t HITLS_ConnectInternal(HITLS_Ctx *ctx)
         return ret;
     }
 #endif
+#if defined(HITLS_TLS_PROTO_DTLS13) && defined(HITLS_TLS_FEATURE_KEY_UPDATE)
+    ret = CommonCheckDtls13PendingKeyUpdate(ctx);
+    if (ret != HITLS_SUCCESS) {
+        return ret;
+    }
+#endif
     ManageEventProcess connectEventProcess[CM_STATE_END] = {
         ConnectEventInIdleState,
         CommonEventInHandshakingState,
@@ -439,6 +445,12 @@ int32_t HITLS_AcceptInternal(HITLS_Ctx *ctx)
 #endif
 #ifdef HITLS_TLS_FEATURE_DTLS_CID
     ret = CommonCheckPostHandshakeCid(ctx);
+    if (ret != HITLS_SUCCESS) {
+        return ret;
+    }
+#endif
+#if defined(HITLS_TLS_PROTO_DTLS13) && defined(HITLS_TLS_FEATURE_KEY_UPDATE)
+    ret = CommonCheckDtls13PendingKeyUpdate(ctx);
     if (ret != HITLS_SUCCESS) {
         return ret;
     }
@@ -874,14 +886,14 @@ int32_t HITLS_KeyUpdate(HITLS_Ctx *ctx, uint32_t updateType)
     if (ret != HITLS_SUCCESS) {
         return ret;
     }
-    ctx->keyUpdateType = updateType;
-    ctx->isKeyUpdateRequest = true;
     ret = HS_Init(ctx);
     if (ret != HITLS_SUCCESS) {
         BSL_LOG_BINLOG_FIXLEN(BINLOG_ID15955, BSL_LOG_LEVEL_INFO, BSL_LOG_BINLOG_TYPE_RUN,
             "HS_Init fail when start keyupdate.", 0, 0, 0, 0);
         return ret;
     }
+    ctx->keyUpdateType = updateType;
+    ctx->isKeyUpdateRequest = true;
     if (updateType == HITLS_UPDATE_REQUESTED) {
         ctx->isWaitKeyUpdate = true;
     }

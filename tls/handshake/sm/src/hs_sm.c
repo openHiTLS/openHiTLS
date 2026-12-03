@@ -216,7 +216,7 @@ int32_t HS_DoHandshake(TLS_Ctx *ctx)
 
 #ifdef HITLS_TLS_FEATURE_KEY_UPDATE
 #ifdef HITLS_TLS_PROTO_DTLS13
-static bool Dtls13CanSendKeyUpdate(const TLS_Ctx *ctx)
+bool HS_Dtls13CanSendKeyUpdate(const TLS_Ctx *ctx)
 {
     if (!IS_DTLS13_CTX(ctx)) {
         return true;
@@ -240,7 +240,7 @@ int32_t HS_CheckKeyUpdateState(TLS_Ctx *ctx, uint32_t updateType)
     if (ctx->negotiatedInfo.version == HITLS_VERSION_DTLS13 && !REC_RetransmitIsEmpty(ctx->recCtx)) {
         return HITLS_MSG_HANDLE_STATE_ILLEGAL;
     }
-    if (!Dtls13CanSendKeyUpdate(ctx)) {
+    if (!HS_Dtls13CanSendKeyUpdate(ctx)) {
         return HITLS_MSG_HANDLE_STATE_ILLEGAL;
     }
 #endif
