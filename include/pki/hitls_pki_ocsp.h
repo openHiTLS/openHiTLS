@@ -323,9 +323,11 @@ int32_t HITLS_OCSP_ReqGenBuff(int32_t format, const HITLS_OCSP_Req *req, BSL_Buf
  * @param encode [IN]  DER-encoded data.
  * @param req    [OUT] Decoded OCSPRequest. Caller must free with HITLS_OCSP_ReqFree.
  *
- * @note Parsing enforces the OCSP limits: at most 1024 SingleRequests, 16 extensions per
- *       Extensions sequence, 16 certificates in the certs field, and 4096 bytes for
- *       requestorName (see HITLS_OCSP_ERR_TOO_MANY and HITLS_OCSP_ERR_FIELD_TOO_LONG).
+ * @note Parsing enforces the OCSP limits: at most 1024 SingleRequests
+ *       (HITLS_OCSP_ERR_SINGLE_REQ_COUNT_EXCEEDED), 16 certificates in the certs field
+ *       (HITLS_OCSP_ERR_CERT_COUNT_EXCEEDED), and 4096 bytes for requestorName
+ *       (HITLS_OCSP_ERR_NAME_LEN_EXCEEDED). An Extensions sequence is capped at 16 entries
+ *       and reported with HITLS_X509_ERR_EXT_COUNT_EXCEEDED.
  *
  * @retval #HITLS_PKI_SUCCESS, success.
  *         #HITLS_OCSP_ERR_INVALID_REQUEST, the OCSPRequest DER is malformed.
@@ -394,8 +396,8 @@ int32_t HITLS_OCSP_ReqIsSigned(const HITLS_OCSP_Req *req, bool *isSigned);
  *       This module supports only the directoryName form of requestorName.
  * @note The generated requestorName is rejected when its DER encoding exceeds 4096 bytes, and the
  *       embedded certs field is rejected when it would hold more than 16 certificates (requestorCert
- *       included; not applicable with HITLS_OCSP_SIGN_NOCERTS), mirroring the parse limits.
- *       See HITLS_OCSP_ERR_FIELD_TOO_LONG and HITLS_OCSP_ERR_TOO_MANY.
+ *       included; not applicable with HITLS_OCSP_SIGN_NOCERTS), mirroring the parse limits and
+ *       reported with HITLS_OCSP_ERR_NAME_LEN_EXCEEDED and HITLS_OCSP_ERR_CERT_COUNT_EXCEEDED.
  *
  * @retval #HITLS_PKI_SUCCESS, success.
  *         Error codes can be found in hitls_pki_errno.h
@@ -557,8 +559,8 @@ void HITLS_OCSP_BasicRespFree(HITLS_OCSP_BasicResp *bs);
  *
  * @note The generated responderID byName is rejected when its DER encoding exceeds 4096 bytes, and the
  *       embedded certs field is rejected when it would hold more than 16 certificates (signerCert
- *       included; not applicable with HITLS_OCSP_SIGN_NOCERTS), mirroring the parse limits. See
- *       HITLS_OCSP_ERR_FIELD_TOO_LONG and HITLS_OCSP_ERR_TOO_MANY.
+ *       included; not applicable with HITLS_OCSP_SIGN_NOCERTS), mirroring the parse limits and reported
+ *       with HITLS_OCSP_ERR_NAME_LEN_EXCEEDED and HITLS_OCSP_ERR_CERT_COUNT_EXCEEDED.
  *
  * @retval #HITLS_PKI_SUCCESS, success.
  *         Error codes can be found in hitls_pki_errno.h
@@ -690,9 +692,11 @@ int32_t HITLS_OCSP_RespGenBuff(int32_t format, const HITLS_OCSP_Resp *resp, BSL_
  * @param encode [IN]  DER-encoded data.
  * @param resp   [OUT] Decoded OCSPResponse. Caller must free with HITLS_OCSP_RespFree.
  *
- * @note Parsing enforces the OCSP limits: at most 1024 SingleResponses, 16 extensions per
- *       Extensions sequence, 16 certificates in the certs field, and 4096 bytes for the
- *       responderID byName (see HITLS_OCSP_ERR_TOO_MANY and HITLS_OCSP_ERR_FIELD_TOO_LONG).
+ * @note Parsing enforces the OCSP limits: at most 1024 SingleResponses
+ *       (HITLS_OCSP_ERR_SINGLE_RESP_COUNT_EXCEEDED), 16 certificates in the certs field
+ *       (HITLS_OCSP_ERR_CERT_COUNT_EXCEEDED), and 4096 bytes for the responderID byName
+ *       (HITLS_OCSP_ERR_NAME_LEN_EXCEEDED). An Extensions sequence is capped at 16 entries
+ *       and reported with HITLS_X509_ERR_EXT_COUNT_EXCEEDED.
  *
  * @retval #HITLS_PKI_SUCCESS, success.
  *         #HITLS_OCSP_ERR_INVALID_RESPONSE, the OCSPResponse DER is malformed.

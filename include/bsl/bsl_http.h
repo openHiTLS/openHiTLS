@@ -68,7 +68,7 @@ typedef enum {
                                                               (NULL = skip the check entirely; max 128 bytes, no
                                                               leading/trailing OWS). Case-insensitive; parameters
                                                               are ignored unless the expected value has them; OWS
-                                                              before ';' is not ignored. */
+                                                              around ';' is ignored. */
     HITLS_HTTP_CTRL_SET_TIMEOUT, /**< val = uint32_t*, transfer time budget in seconds, counted from
                                       this ctrl call until the transfer completes; 0 disables it. */
     HITLS_HTTP_CTRL_GET_RESP_STATUS, /**< val = uint32_t*, get the HTTP response status code
@@ -166,7 +166,9 @@ int32_t HITLS_HTTP_ReqCtxAddHeader(HITLS_HTTP_ReqCtx *ctx, const char *name, con
  *         HITLS_HTTP_ReqCtxSetReq yet (a POST always carries a body).
  * @note Response status/header lines containing NUL or another CTL (HTAB is
  *       allowed in field values) are rejected with BSL_HTTP_ERR_RESP_PARSE, as
- *       are empty or otherwise invalid Content-Length/Content-Type values.
+ *       are empty Content-Length/Content-Type values. A non-empty Content-Type
+ *       is compared only when HITLS_HTTP_CTRL_SET_EXP_CONTENT_TYPE is set; its
+ *       media-type syntax is not validated otherwise.
  *       This follows RFC 9110 Section 5.5 and RFC 9112 Section 6.3.
  * @note When ret == BSL_SUCCESS, *respBody points to the ctx internal buffer (shallow reference).
  *       When ret != BSL_SUCCESS, *respBody = NULL, *respLen = 0.

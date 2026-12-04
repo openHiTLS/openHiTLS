@@ -50,10 +50,11 @@ extern "C" {
  *     X.509 name parser does not bound the number of RDN/AVA nodes, so the raw
  *     blob is capped before parsing.
  *
- * Exceeding a count limit fails with HITLS_OCSP_ERR_TOO_MANY; an over-long name
- * fails with HITLS_OCSP_ERR_FIELD_TOO_LONG. The public comments of these two
- * codes in include/pki/hitls_pki_errno.h restate the same numbers, keep them in
- * sync.
+ * Exceeding a count limit fails with HITLS_OCSP_ERR_SINGLE_REQ_COUNT_EXCEEDED,
+ * HITLS_OCSP_ERR_SINGLE_RESP_COUNT_EXCEEDED or HITLS_OCSP_ERR_CERT_COUNT_EXCEEDED;
+ * an over-long name fails with HITLS_OCSP_ERR_NAME_LEN_EXCEEDED. The public
+ * comments of these codes in include/pki/hitls_pki_errno.h restate the same
+ * numbers, keep them in sync.
  */
 #define HITLS_OCSP_MAX_SINGLE_REQ  1024
 #define HITLS_OCSP_MAX_SINGLE_RESP 1024

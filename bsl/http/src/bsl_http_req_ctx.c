@@ -143,8 +143,8 @@ static bool HttpStrCaseEqN(const char *a, const char *b, size_t n)
 /* Case-insensitive media type match: a full-string match always passes;
  * otherwise parameters after ';' in the received value are ignored, but only
  * when the expected type carries no parameters itself and the value up to
- * ';' is exactly the expected string. The prefix is compared by length, so
- * "type/subtype ; param" does not match while "type/subtype; param" does. */
+ * ';' is exactly the expected string. RFC 9110 Section 5.6.6 allows OWS before
+ * the ';', so trailing SP/HTAB of that prefix is not compared. */
 static bool HttpMediaTypeMatch(const char *value, const char *expected)
 {
     if (BSL_SAL_StrcaseCmp(value, expected) == 0) {
@@ -158,6 +158,9 @@ static bool HttpMediaTypeMatch(const char *value, const char *expected)
         return false;
     }
     size_t prefixLen = (size_t)(semicolon - value);
+    while (prefixLen > 0 && (value[prefixLen - 1] == ' ' || value[prefixLen - 1] == '\t')) {
+        prefixLen--;
+    }
     if (prefixLen != strlen(expected)) {
         return false;
     }

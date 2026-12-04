@@ -256,6 +256,15 @@ enum {
  * UnknownInfo ::= NULL
  */
 
+/* GeneralizedTime carries a four-digit year, so 9999 is the last value the DER
+ * encoder can emit. Fields that are only converted (thisUpdate/nextUpdate) may
+ * stay within the wider BSL_TIME range; the revocationTime setter uses this to
+ * reject a value that could never be encoded. */
+static bool OcspTimeCheck(const BSL_TIME *time)
+{
+    return time != NULL && time->year <= 9999 && BSL_DateTimeCheck(time);
+}
+
 HITLS_OCSP_SingleResp *HITLS_OCSP_SingleRespNew(HITLS_OCSP_CertId *certId,
                                                  HITLS_OCSP_CertStatus certStatus,
                                                  const BSL_TIME *thisUpdate)
@@ -422,10 +431,10 @@ static int32_t OcspSingleRespSetCtrl(HITLS_OCSP_SingleResp_Internal *internal, i
                 BSL_ERR_PUSH_ERROR(HITLS_OCSP_ERR_INVALID_PARAM);
                 return HITLS_OCSP_ERR_INVALID_PARAM;
             }
-            /* Same structural validation as thisUpdate (SingleRespNew) and nextUpdate
-             * (OcspCheckNextUpdateOrder): reject a malformed BSL_TIME here instead of
-             * letting it fail later in the ASN.1 encoder. */
-            if (valLen != sizeof(BSL_TIME) || !BSL_DateTimeCheck((const BSL_TIME *)val)) {
+            /* Same validation as thisUpdate (SingleRespNew) and nextUpdate
+             * (OcspCheckNextUpdateOrder): reject a BSL_TIME the GeneralizedTime
+             * encoder cannot represent instead of failing later at sign time. */
+            if (valLen != sizeof(BSL_TIME) || !OcspTimeCheck((const BSL_TIME *)val)) {
                 BSL_ERR_PUSH_ERROR(HITLS_OCSP_ERR_INVALID_PARAM);
                 return HITLS_OCSP_ERR_INVALID_PARAM;
             }
@@ -552,8 +561,8 @@ static int32_t OcspBasicRespAddSingleResp(HITLS_OCSP_BasicResp_Internal *interna
         return HITLS_OCSP_ERR_NO_REVOCATION_TIME;
     }
     if (BSL_LIST_COUNT(internal->responses) >= HITLS_OCSP_MAX_SINGLE_RESP) {
-        BSL_ERR_PUSH_ERROR(HITLS_OCSP_ERR_TOO_MANY);
-        return HITLS_OCSP_ERR_TOO_MANY;
+        BSL_ERR_PUSH_ERROR(HITLS_OCSP_ERR_SINGLE_RESP_COUNT_EXCEEDED);
+        return HITLS_OCSP_ERR_SINGLE_RESP_COUNT_EXCEEDED;
     }
     int32_t ret = BSL_LIST_AddElement(internal->responses, val, BSL_LIST_POS_END);
     if (ret != BSL_SUCCESS) {
@@ -943,8 +952,8 @@ static int32_t OcspResponderIdNewFromCert(const HITLS_X509_Cert *cert, HITLS_OCS
         }
         if (dnDer.dataLen > HITLS_OCSP_MAX_NAME_DER_LEN) {
             BSL_SAL_Free(dnDer.data);
-            BSL_ERR_PUSH_ERROR(HITLS_OCSP_ERR_FIELD_TOO_LONG);
-            ret = HITLS_OCSP_ERR_FIELD_TOO_LONG;
+            BSL_ERR_PUSH_ERROR(HITLS_OCSP_ERR_NAME_LEN_EXCEEDED);
+            ret = HITLS_OCSP_ERR_NAME_LEN_EXCEEDED;
             goto EXIT;
         }
         rid->value.byName.data = dnDer.data;
@@ -2127,7 +2136,7 @@ static int32_t OcspParseSingleResp(uint32_t layer, BSL_ASN1_Buffer *asn, void *c
      * force the whole list to be built before it is rejected. The caller
      * pushes the returned code, so do not duplicate it here. */
     if (BSL_LIST_COUNT(list) >= HITLS_OCSP_MAX_SINGLE_RESP) {
-        return HITLS_OCSP_ERR_TOO_MANY;
+        return HITLS_OCSP_ERR_SINGLE_RESP_COUNT_EXCEEDED;
     }
 
     BSL_ASN1_Buffer asns[SINGLE_RESP_DEC_MAX_IDX] = {0};
@@ -2188,9 +2197,9 @@ static int32_t OcspParseResponderID(BSL_ASN1_Buffer *ridAsn, HITLS_OCSP_BasicRes
          * does not limit the number of RDN/AVA nodes. ridAsn->len is the whole
          * inner Name SEQUENCE TLV. */
         if (ridAsn->len > HITLS_OCSP_MAX_NAME_DER_LEN) {
-            BSL_ERR_PUSH_ERROR(HITLS_OCSP_ERR_FIELD_TOO_LONG);
+            BSL_ERR_PUSH_ERROR(HITLS_OCSP_ERR_NAME_LEN_EXCEEDED);
             BSL_SAL_Free(rid);
-            return HITLS_OCSP_ERR_FIELD_TOO_LONG;
+            return HITLS_OCSP_ERR_NAME_LEN_EXCEEDED;
         }
         /* byName [1] Name: the content must be exactly one Name SEQUENCE (no
          * non-Name type, no trailing bytes), and its RDNSequence structure must

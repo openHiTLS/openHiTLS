@@ -261,8 +261,8 @@ static int32_t OcspReqAddSingleReq(HITLS_OCSP_Req_Internal *internal, HITLS_OCSP
         return HITLS_OCSP_ERR_NULL_POINTER;
     }
     if (BSL_LIST_COUNT(internal->singleReqs) >= HITLS_OCSP_MAX_SINGLE_REQ) {
-        BSL_ERR_PUSH_ERROR(HITLS_OCSP_ERR_TOO_MANY);
-        return HITLS_OCSP_ERR_TOO_MANY;
+        BSL_ERR_PUSH_ERROR(HITLS_OCSP_ERR_SINGLE_REQ_COUNT_EXCEEDED);
+        return HITLS_OCSP_ERR_SINGLE_REQ_COUNT_EXCEEDED;
     }
     int32_t ret = BSL_LIST_AddElement(internal->singleReqs, singleReq, BSL_LIST_POS_END);
     if (ret != BSL_SUCCESS) {
@@ -643,7 +643,7 @@ static int32_t OcspParseSingleReq(uint32_t layer, BSL_ASN1_Buffer *asn, void *cb
     /* Cap the count while decoding so an attacker-supplied request cannot
      * force the whole list to be built before it is rejected. */
     if (BSL_LIST_COUNT(list) >= HITLS_OCSP_MAX_SINGLE_REQ) {
-        return HITLS_OCSP_ERR_TOO_MANY;
+        return HITLS_OCSP_ERR_SINGLE_REQ_COUNT_EXCEEDED;
     }
 
     BSL_ASN1_Buffer reqAsns[REQUEST_DEC_MAX_IDX] = {0};
@@ -797,8 +797,8 @@ static int32_t OcspParseReqFields(BSL_ASN1_Buffer *asns, HITLS_OCSP_Req_Internal
          * not limit directoryName RDN/AVA nodes); this also bounds the retained
          * requestorName copy. */
         if (asns[OCSP_REQ_DEC_REQUESTOR_NAME_IDX].len > HITLS_OCSP_MAX_NAME_DER_LEN) {
-            BSL_ERR_PUSH_ERROR(HITLS_OCSP_ERR_FIELD_TOO_LONG);
-            return HITLS_OCSP_ERR_FIELD_TOO_LONG;
+            BSL_ERR_PUSH_ERROR(HITLS_OCSP_ERR_NAME_LEN_EXCEEDED);
+            return HITLS_OCSP_ERR_NAME_LEN_EXCEEDED;
         }
         /* The [1] EXPLICIT wrapper is unwrapped by the template; the leaf holds the inner
          * GeneralName TLV. OCSP carries exactly one, checked here before the parser so that a
@@ -1030,8 +1030,8 @@ static int32_t OcspGenRequestorName(HITLS_OCSP_Req_Internal *internal, const HIT
     }
     if (gnDerLen > HITLS_OCSP_MAX_NAME_DER_LEN) {
         BSL_SAL_Free(gnDer);
-        BSL_ERR_PUSH_ERROR(HITLS_OCSP_ERR_FIELD_TOO_LONG);
-        return HITLS_OCSP_ERR_FIELD_TOO_LONG;
+        BSL_ERR_PUSH_ERROR(HITLS_OCSP_ERR_NAME_LEN_EXCEEDED);
+        return HITLS_OCSP_ERR_NAME_LEN_EXCEEDED;
     }
     /* Re-signing a parsed request overwrites requestorName: release the old buffer first. */
     BSL_SAL_FREE(internal->requestorName.data);

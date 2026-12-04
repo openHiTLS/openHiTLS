@@ -72,6 +72,9 @@ extern "C" {
  *       are not verified, and without a callback nothing is checked.
  * @note It also runs when the peer sent no response (the list is then empty), so
  *       enforcing mandatory stapling is up to the application.
+ * @note A resumed session never invokes it (there is no Certificate or
+ *       CertificateStatus flight), so mandatory stapling cannot be enforced for
+ *       resumed connections through this callback alone.
  */
 typedef int32_t (*HITLS_StatusCb)(HITLS_Ctx *ctx, void *arg);
 

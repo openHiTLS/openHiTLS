@@ -2534,6 +2534,12 @@ static const char RESP_CT_PARAMS_OWS[] = "HTTP/1.0 200 OK\r\n"
                                          "\r\n"
                                          "12345";
 
+static const char RESP_CT_PARAMS_TAB[] = "HTTP/1.0 200 OK\r\n"
+                                         "Content-Type: application/ocsp-response\t; p1=x\r\n"
+                                         "Content-Length: 5\r\n"
+                                         "\r\n"
+                                         "12345";
+
 static const char RESP_CT_UPPER[] = "HTTP/1.0 200 OK\r\n"
                                     "Content-Type: Application/OCSP-Response\r\n"
                                     "Content-Length: 5\r\n"
@@ -2606,32 +2612,40 @@ EXIT:
 
 /**
  * @test  SDV_BSL_HTTP_EXCHANGE_TC022A
- * @title  OWS before the ';' of a Content-Type parameter is rejected
+ * @title  OWS before the ';' of a Content-Type parameter is accepted
  * @precon  nan
  * @brief
- *    1. Set the expected Content-Type and drive Exchange against a response whose
- *       Content-Type is "application/ocsp-response ; charset=utf-8".
+ *    1. Set the expected Content-Type and drive Exchange against responses whose
+ *       Content-Type is "application/ocsp-response ; charset=utf-8" and
+ *       "application/ocsp-response<TAB>; p1=x".
  * @expect
- *    1. Exchange returns BSL_HTTP_ERR_CONTENT_TYPE: OWS before ';' lengthens the
- *       compared prefix, so the value is not accepted.
+ *    1. Exchange returns BSL_SUCCESS and the 5-byte body is delivered: RFC 9110
+ *       Section 5.6.6 allows OWS before the ';', so it is not part of the
+ *       compared media type.
  */
 /* BEGIN_CASE */
 void SDV_BSL_HTTP_EXCHANGE_TC022A(void)
 {
-    HttpTestReset();
-    BSL_UIO *uio = HttpTestNewUio();
-    ASSERT_TRUE(uio != NULL);
-    HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
-    ASSERT_TRUE(ctx != NULL);
-    ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_SET_EXP_CONTENT_TYPE, "application/ocsp-response", 0),
-              BSL_SUCCESS);
-    ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "application/ocsp-request", NULL, 0), BSL_SUCCESS);
-    HttpTestSetResponse(RESP_CT_PARAMS_OWS);
-    int32_t ret = HttpTestDrive(ctx, NULL, NULL, NULL);
-    ASSERT_EQ(ret, BSL_HTTP_ERR_CONTENT_TYPE);
-    ASSERT_EQ(ctx->state, HITLS_HTTP_STATE_ERROR);
-    HITLS_HTTP_ReqCtxFree(ctx);
-    BSL_UIO_Free(uio);
+    static const char *const responses[] = {RESP_CT_PARAMS_OWS, RESP_CT_PARAMS_TAB};
+
+    for (uint32_t i = 0; i < sizeof(responses) / sizeof(responses[0]); i++) {
+        HttpTestReset();
+        BSL_UIO *uio = HttpTestNewUio();
+        ASSERT_TRUE(uio != NULL);
+        HITLS_HTTP_ReqCtx *ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
+        ASSERT_TRUE(ctx != NULL);
+        ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_SET_EXP_CONTENT_TYPE, "application/ocsp-response", 0),
+                  BSL_SUCCESS);
+        ASSERT_EQ(HITLS_HTTP_ReqCtxSetReq(ctx, "application/ocsp-request", NULL, 0), BSL_SUCCESS);
+        HttpTestSetResponse(responses[i]);
+        const uint8_t *body = NULL;
+        uint32_t len = 0;
+        ASSERT_EQ(HttpTestDrive(ctx, &body, &len, NULL), BSL_SUCCESS);
+        ASSERT_EQ(len, 5);
+        ASSERT_TRUE(body != NULL && memcmp(body, "12345", 5) == 0);
+        HITLS_HTTP_ReqCtxFree(ctx);
+        BSL_UIO_Free(uio);
+    }
 EXIT:
     return;
 }

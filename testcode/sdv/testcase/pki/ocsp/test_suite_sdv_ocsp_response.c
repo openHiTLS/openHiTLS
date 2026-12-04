@@ -932,7 +932,7 @@ void SDV_PKI_OCSP_RESP_ADD_ITEM_TC002(void)
             single = NULL;
         } else {
             ASSERT_EQ(HITLS_OCSP_BasicRespCtrl(basic, HITLS_OCSP_BASICRESP_ADD_RESP, single, sizeof(single)),
-                HITLS_OCSP_ERR_TOO_MANY);
+                HITLS_OCSP_ERR_SINGLE_RESP_COUNT_EXCEEDED);
         }
 
         /* 1023 and 1024: zero-based indices of the last accepted and first rejected insertions. */
@@ -2513,7 +2513,11 @@ static uint32_t OcspDerLenSize(uint32_t len)
     if (len <= 0xFF) { /* 0xFF: one length octet. */
         return 2;
     }
-    return (len <= 0xFFFF) ? 3 : 5; /* 0xFFFF: two length octets. */
+    if (len <= 0xFFFF) { /* 0xFFFF: two length octets. */
+        return 3;
+    }
+    /* DER requires the shortest length form, so three octets up to 0xFFFFFF. */
+    return (len <= 0xFFFFFF) ? 4 : 5;
 }
 
 static uint32_t OcspEncodeDerLen(uint32_t len, uint8_t *out)
@@ -2528,6 +2532,11 @@ static uint32_t OcspEncodeDerLen(uint32_t len, uint8_t *out)
         out[0] = 0x82;
         out[1] = (uint8_t)(len >> 8);
         out[2] = (uint8_t)len;
+    } else if (size == 4) { /* 4: 0x83 + three octets. */
+        out[0] = 0x83;
+        out[1] = (uint8_t)(len >> 16);
+        out[2] = (uint8_t)(len >> 8);
+        out[3] = (uint8_t)len;
     } else {
         out[0] = 0x84;
         out[1] = (uint8_t)(len >> 24);
@@ -2928,7 +2937,8 @@ EXIT:
 /**
  * @test  SDV_PKI_OCSP_RESP_EXT_LIMIT_TC001
  * @brief Check the response-level extension count while parsing.
- * @expect The at-limit response parses; one extension more returns TOO_MANY.
+ * @expect The at-limit response parses; one extension more returns
+ *         HITLS_X509_ERR_EXT_COUNT_EXCEEDED.
  */
 /* BEGIN_CASE */
 void SDV_PKI_OCSP_RESP_EXT_LIMIT_TC001(void)
@@ -2949,9 +2959,8 @@ void SDV_PKI_OCSP_RESP_EXT_LIMIT_TC001(void)
 
     der.data = OcspBuildRespDer(1, HITLS_OCSP_MAX_EXT_COUNT + 1, &der.dataLen);
     ASSERT_TRUE(der.data != NULL);
-    ASSERT_EQ(HITLS_OCSP_RespParseBuff(BSL_FORMAT_ASN1, &der, &resp), HITLS_OCSP_ERR_TOO_MANY);
-    /* The X.509 root cause stays first on the stack; the translated OCSP code is on top. */
-    ASSERT_EQ(BSL_ERR_PeekLastError(), HITLS_OCSP_ERR_TOO_MANY);
+    ASSERT_EQ(HITLS_OCSP_RespParseBuff(BSL_FORMAT_ASN1, &der, &resp), HITLS_X509_ERR_EXT_COUNT_EXCEEDED);
+    ASSERT_EQ(BSL_ERR_GetError(), HITLS_X509_ERR_EXT_COUNT_EXCEEDED);
     ASSERT_TRUE(resp == NULL);
 
 EXIT:
@@ -2963,7 +2972,7 @@ EXIT:
 /**
  * @test  SDV_PKI_OCSP_RESP_NAME_LIMIT_TC001
  * @brief Check the responderID byName length before name parsing.
- * @expect The Name TLV at the limit parses; one byte more returns FIELD_TOO_LONG.
+ * @expect The Name TLV at the limit parses; one byte more returns NAME_LEN_EXCEEDED.
  */
 /* BEGIN_CASE */
 void SDV_PKI_OCSP_RESP_NAME_LIMIT_TC001(void)
@@ -2985,8 +2994,8 @@ void SDV_PKI_OCSP_RESP_NAME_LIMIT_TC001(void)
 
     der.data = OcspBuildRespDerWithName(373, &der.dataLen);
     ASSERT_TRUE(der.data != NULL);
-    ASSERT_EQ(HITLS_OCSP_RespParseBuff(BSL_FORMAT_ASN1, &der, &resp), HITLS_OCSP_ERR_FIELD_TOO_LONG);
-    ASSERT_EQ(BSL_ERR_GetError(), HITLS_OCSP_ERR_FIELD_TOO_LONG);
+    ASSERT_EQ(HITLS_OCSP_RespParseBuff(BSL_FORMAT_ASN1, &der, &resp), HITLS_OCSP_ERR_NAME_LEN_EXCEEDED);
+    ASSERT_EQ(BSL_ERR_GetError(), HITLS_OCSP_ERR_NAME_LEN_EXCEEDED);
     ASSERT_TRUE(resp == NULL);
 
 EXIT:
@@ -2998,7 +3007,7 @@ EXIT:
 /**
  * @test  SDV_PKI_OCSP_RESP_CERTS_LIMIT_TC001
  * @brief Check the certs field count while parsing.
- * @expect The at-limit response parses; one certificate more returns TOO_MANY.
+ * @expect The at-limit response parses; one certificate more returns CERT_COUNT_EXCEEDED.
  */
 /* BEGIN_CASE */
 void SDV_PKI_OCSP_RESP_CERTS_LIMIT_TC001(void)
@@ -3019,8 +3028,8 @@ void SDV_PKI_OCSP_RESP_CERTS_LIMIT_TC001(void)
 
     der.data = OcspBuildRespDerWithCerts(HITLS_OCSP_MAX_CERTS + 1, &der.dataLen);
     ASSERT_TRUE(der.data != NULL);
-    ASSERT_EQ(HITLS_OCSP_RespParseBuff(BSL_FORMAT_ASN1, &der, &resp), HITLS_OCSP_ERR_TOO_MANY);
-    ASSERT_EQ(BSL_ERR_GetError(), HITLS_OCSP_ERR_TOO_MANY);
+    ASSERT_EQ(HITLS_OCSP_RespParseBuff(BSL_FORMAT_ASN1, &der, &resp), HITLS_OCSP_ERR_CERT_COUNT_EXCEEDED);
+    ASSERT_EQ(BSL_ERR_GetError(), HITLS_OCSP_ERR_CERT_COUNT_EXCEEDED);
     ASSERT_TRUE(resp == NULL);
 
 EXIT:
@@ -3032,7 +3041,8 @@ EXIT:
 /**
  * @test  SDV_PKI_OCSP_RESP_SINGLEEXT_LIMIT_TC001
  * @brief Check the singleExtensions count while parsing.
- * @expect The at-limit response parses; one extension more returns TOO_MANY.
+ * @expect The at-limit response parses; one extension more returns
+ *         HITLS_X509_ERR_EXT_COUNT_EXCEEDED.
  */
 /* BEGIN_CASE */
 void SDV_PKI_OCSP_RESP_SINGLEEXT_LIMIT_TC001(void)
@@ -3053,8 +3063,8 @@ void SDV_PKI_OCSP_RESP_SINGLEEXT_LIMIT_TC001(void)
 
     der.data = OcspBuildRespDerWithSingleExt(HITLS_OCSP_MAX_EXT_COUNT + 1, &der.dataLen);
     ASSERT_TRUE(der.data != NULL);
-    ASSERT_EQ(HITLS_OCSP_RespParseBuff(BSL_FORMAT_ASN1, &der, &resp), HITLS_OCSP_ERR_TOO_MANY);
-    ASSERT_EQ(BSL_ERR_PeekLastError(), HITLS_OCSP_ERR_TOO_MANY);
+    ASSERT_EQ(HITLS_OCSP_RespParseBuff(BSL_FORMAT_ASN1, &der, &resp), HITLS_X509_ERR_EXT_COUNT_EXCEEDED);
+    ASSERT_EQ(BSL_ERR_GetError(), HITLS_X509_ERR_EXT_COUNT_EXCEEDED);
     ASSERT_TRUE(resp == NULL);
 
 EXIT:
@@ -3066,7 +3076,7 @@ EXIT:
 /**
  * @test  SDV_PKI_OCSP_RESP_SIGN_NAME_LIMIT_TC001
  * @brief Reject an over-long responderID byName when signing a response.
- * @expect Signing fails with FIELD_TOO_LONG, mirroring the parse limit.
+ * @expect Signing fails with NAME_LEN_EXCEEDED, mirroring the parse limit.
  */
 /* BEGIN_CASE */
 void SDV_PKI_OCSP_RESP_SIGN_NAME_LIMIT_TC001(void)
@@ -3084,8 +3094,8 @@ void SDV_PKI_OCSP_RESP_SIGN_NAME_LIMIT_TC001(void)
     ASSERT_TRUE(NewLongDnCert(&signer, key, 4200));
 
     ASSERT_EQ(HITLS_OCSP_BasicRespSign(CRYPT_MD_SHA256, key, NULL, signer, NULL, basic, 0),
-              HITLS_OCSP_ERR_FIELD_TOO_LONG);
-    ASSERT_EQ(BSL_ERR_GetError(), HITLS_OCSP_ERR_FIELD_TOO_LONG);
+              HITLS_OCSP_ERR_NAME_LEN_EXCEEDED);
+    ASSERT_EQ(BSL_ERR_GetError(), HITLS_OCSP_ERR_NAME_LEN_EXCEEDED);
 
 EXIT:
     HITLS_OCSP_BasicRespFree(basic);
@@ -3100,7 +3110,7 @@ EXIT:
 /**
  * @test  SDV_PKI_OCSP_RESP_SIGN_CERTS_LIMIT_TC001
  * @brief Reject a certs list over the limit without freezing the response.
- * @expect The over-limit signing attempt returns TOO_MANY before any reference is
+ * @expect The over-limit signing attempt returns CERT_COUNT_EXCEEDED before any reference is
  *         taken, so signing the same response again without extra certs succeeds.
  */
 /* BEGIN_CASE */
@@ -3127,8 +3137,8 @@ void SDV_PKI_OCSP_RESP_SIGN_CERTS_LIMIT_TC001(void)
         ASSERT_EQ(BSL_LIST_AddElement(certs, extra[i], BSL_LIST_POS_END), BSL_SUCCESS);
     }
     ASSERT_EQ(HITLS_OCSP_BasicRespSign(CRYPT_MD_SHA256, key, NULL, signer, certs, basic, 0),
-              HITLS_OCSP_ERR_TOO_MANY);
-    ASSERT_EQ(BSL_ERR_GetError(), HITLS_OCSP_ERR_TOO_MANY);
+              HITLS_OCSP_ERR_CERT_COUNT_EXCEEDED);
+    ASSERT_EQ(BSL_ERR_GetError(), HITLS_OCSP_ERR_CERT_COUNT_EXCEEDED);
     ASSERT_EQ(HITLS_OCSP_BasicRespSign(CRYPT_MD_SHA256, key, NULL, signer, NULL, basic, 0), HITLS_PKI_SUCCESS);
 
 EXIT:
@@ -3147,9 +3157,10 @@ EXIT:
 
 /**
  * @test  SDV_PKI_OCSP_RESP_REVOCATION_TIME_TC001
- * @brief Reject a malformed revocationTime at SET_REVOCATION_TIME.
- * @expect Out-of-range month and year return INVALID_PARAM; a valid value is
- *         accepted and returned unchanged by the getter.
+ * @brief Reject a revocationTime the encoder cannot represent.
+ * @expect Out-of-range month, a pre-1970 year and a year above 9999 return
+ *         INVALID_PARAM; 9999-12-31 23:59:59 is accepted and returned unchanged
+ *         by the getter.
  */
 /* BEGIN_CASE */
 void SDV_PKI_OCSP_RESP_REVOCATION_TIME_TC001(void)
@@ -3174,7 +3185,17 @@ void SDV_PKI_OCSP_RESP_REVOCATION_TIME_TC001(void)
               HITLS_OCSP_ERR_INVALID_PARAM);
     ASSERT_EQ(BSL_ERR_GetError(), HITLS_OCSP_ERR_INVALID_PARAM);
 
-    ASSERT_EQ(BSL_SAL_SysTimeGet(&good), BSL_SUCCESS);
+    bad.year = 10000; /* 10000: beyond the four-digit year of GeneralizedTime. */
+    ASSERT_EQ(HITLS_OCSP_SingleRespCtrl(single, HITLS_OCSP_SINGLERESP_SET_REVOCATION_TIME, &bad, sizeof(bad)),
+              HITLS_OCSP_ERR_INVALID_PARAM);
+    ASSERT_EQ(BSL_ERR_GetError(), HITLS_OCSP_ERR_INVALID_PARAM);
+
+    good.year = 9999; /* 9999: last year the encoder can represent. */
+    good.month = 12;
+    good.day = 31;
+    good.hour = 23;
+    good.minute = 59;
+    good.second = 59;
     ASSERT_EQ(HITLS_OCSP_SingleRespCtrl(single, HITLS_OCSP_SINGLERESP_SET_REVOCATION_TIME, &good, sizeof(good)),
               HITLS_PKI_SUCCESS);
     ASSERT_EQ(HITLS_OCSP_SingleRespCtrl(single, HITLS_OCSP_SINGLERESP_GET_REVOCATION_TIME, &readBack,

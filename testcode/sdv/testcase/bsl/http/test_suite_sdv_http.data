@@ -388,7 +388,7 @@ SDV_BSL_HTTP_UIO_TC041:
 SET_EXP_CONTENT_TYPE rejects empty, OWS-padded and all-OWS values
 SDV_BSL_HTTP_CTX_TC034:
 
-OWS before the ';' of a Content-Type parameter is rejected
+OWS before the ';' of a Content-Type parameter is accepted
 SDV_BSL_HTTP_EXCHANGE_TC022A:
 
 The Content-Type comparison is case-insensitive

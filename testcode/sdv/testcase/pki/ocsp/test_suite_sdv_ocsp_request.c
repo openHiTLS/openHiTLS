@@ -289,7 +289,7 @@ void SDV_PKI_OCSP_REQ_ADD_ITEM_TC002(void)
         /* The rejected 1025th entry remains owned by the caller. */
         if (i == 1024) { /* 1024: zero-based index of the first entry beyond the limit. */
             ASSERT_EQ(HITLS_OCSP_ReqCtrl(req, HITLS_OCSP_REQ_ADD_SINGLEREQ, single, sizeof(single)),
-                HITLS_OCSP_ERR_TOO_MANY);
+                HITLS_OCSP_ERR_SINGLE_REQ_COUNT_EXCEEDED);
             ASSERT_EQ(HITLS_OCSP_ReqGetSingleReqCount(req, &count), HITLS_PKI_SUCCESS);
             ASSERT_EQ(count, 1024); /* 1024: maximum accepted request entries. */
         } else {
@@ -1996,7 +1996,11 @@ static uint32_t OcspDerLenSize(uint32_t len)
     if (len <= 0xFF) { /* 0xFF: one length octet. */
         return 2;
     }
-    return (len <= 0xFFFF) ? 3 : 5; /* 0xFFFF: two length octets. */
+    if (len <= 0xFFFF) { /* 0xFFFF: two length octets. */
+        return 3;
+    }
+    /* DER requires the shortest length form, so three octets up to 0xFFFFFF. */
+    return (len <= 0xFFFFFF) ? 4 : 5;
 }
 
 static uint32_t OcspEncodeDerLen(uint32_t len, uint8_t *out)
@@ -2011,6 +2015,11 @@ static uint32_t OcspEncodeDerLen(uint32_t len, uint8_t *out)
         out[0] = 0x82;
         out[1] = (uint8_t)(len >> 8);
         out[2] = (uint8_t)len;
+    } else if (size == 4) { /* 4: 0x83 + three octets. */
+        out[0] = 0x83;
+        out[1] = (uint8_t)(len >> 16);
+        out[2] = (uint8_t)(len >> 8);
+        out[3] = (uint8_t)len;
     } else {
         out[0] = 0x84;
         out[1] = (uint8_t)(len >> 24);
@@ -2330,7 +2339,7 @@ EXIT:
 /**
  * @test  SDV_PKI_OCSP_REQ_NAME_LIMIT_TC001
  * @brief Reject a requestorName one byte over the DER length limit.
- * @expect The value at the limit parses; one byte more returns FIELD_TOO_LONG.
+ * @expect The value at the limit parses; one byte more returns NAME_LEN_EXCEEDED.
  */
 /* BEGIN_CASE */
 void SDV_PKI_OCSP_REQ_NAME_LIMIT_TC001(void)
@@ -2353,8 +2362,8 @@ void SDV_PKI_OCSP_REQ_NAME_LIMIT_TC001(void)
 
     der.data = OcspBuildReqDerWithNameTail(370, 9, &der.dataLen);
     ASSERT_TRUE(der.data != NULL);
-    ASSERT_EQ(HITLS_OCSP_ReqParseBuff(BSL_FORMAT_ASN1, &der, &req), HITLS_OCSP_ERR_FIELD_TOO_LONG);
-    ASSERT_EQ(BSL_ERR_GetError(), HITLS_OCSP_ERR_FIELD_TOO_LONG);
+    ASSERT_EQ(HITLS_OCSP_ReqParseBuff(BSL_FORMAT_ASN1, &der, &req), HITLS_OCSP_ERR_NAME_LEN_EXCEEDED);
+    ASSERT_EQ(BSL_ERR_GetError(), HITLS_OCSP_ERR_NAME_LEN_EXCEEDED);
     ASSERT_TRUE(req == NULL);
 
 EXIT:
@@ -2366,7 +2375,8 @@ EXIT:
 /**
  * @test  SDV_PKI_OCSP_REQ_SINGLEEXT_LIMIT_TC001
  * @brief Check the singleRequestExtensions count while parsing.
- * @expect The at-limit request parses; one extension more returns TOO_MANY.
+ * @expect The at-limit request parses; one extension more returns
+ *         HITLS_X509_ERR_EXT_COUNT_EXCEEDED.
  */
 /* BEGIN_CASE */
 void SDV_PKI_OCSP_REQ_SINGLEEXT_LIMIT_TC001(void)
@@ -2387,8 +2397,8 @@ void SDV_PKI_OCSP_REQ_SINGLEEXT_LIMIT_TC001(void)
 
     der.data = OcspBuildReqDerWithSingleExt(HITLS_OCSP_MAX_EXT_COUNT + 1, &der.dataLen);
     ASSERT_TRUE(der.data != NULL);
-    ASSERT_EQ(HITLS_OCSP_ReqParseBuff(BSL_FORMAT_ASN1, &der, &req), HITLS_OCSP_ERR_TOO_MANY);
-    ASSERT_EQ(BSL_ERR_PeekLastError(), HITLS_OCSP_ERR_TOO_MANY);
+    ASSERT_EQ(HITLS_OCSP_ReqParseBuff(BSL_FORMAT_ASN1, &der, &req), HITLS_X509_ERR_EXT_COUNT_EXCEEDED);
+    ASSERT_EQ(BSL_ERR_GetError(), HITLS_X509_ERR_EXT_COUNT_EXCEEDED);
     ASSERT_TRUE(req == NULL);
 
 EXIT:
@@ -2400,7 +2410,7 @@ EXIT:
 /**
  * @test  SDV_PKI_OCSP_REQ_SIGN_NAME_LIMIT_TC001
  * @brief Reject an over-long requestorName when signing a request.
- * @expect Signing fails with FIELD_TOO_LONG, mirroring the parse limit.
+ * @expect Signing fails with NAME_LEN_EXCEEDED, mirroring the parse limit.
  */
 /* BEGIN_CASE */
 void SDV_PKI_OCSP_REQ_SIGN_NAME_LIMIT_TC001(void)
@@ -2421,8 +2431,8 @@ void SDV_PKI_OCSP_REQ_SIGN_NAME_LIMIT_TC001(void)
     ASSERT_TRUE(NewLongDnCert(&signer, key, 4200));
 
     ASSERT_EQ(HITLS_OCSP_ReqSign(CRYPT_MD_SHA256, key, NULL, signer, NULL, req, 0),
-              HITLS_OCSP_ERR_FIELD_TOO_LONG);
-    ASSERT_EQ(BSL_ERR_GetError(), HITLS_OCSP_ERR_FIELD_TOO_LONG);
+              HITLS_OCSP_ERR_NAME_LEN_EXCEEDED);
+    ASSERT_EQ(BSL_ERR_GetError(), HITLS_OCSP_ERR_NAME_LEN_EXCEEDED);
 
 EXIT:
     HITLS_OCSP_ReqFree(req);
@@ -2439,7 +2449,7 @@ EXIT:
  * @test  SDV_PKI_OCSP_REQ_SIGN_CERTS_LIMIT_TC001
  * @brief Reject a certs list over the limit when signing a request.
  * @expect The signer certificate plus MAX_CERTS - 1 extras is accepted; one more
- *         returns TOO_MANY, mirroring the parse limit.
+ *         returns CERT_COUNT_EXCEEDED, mirroring the parse limit.
  */
 /* BEGIN_CASE */
 void SDV_PKI_OCSP_REQ_SIGN_CERTS_LIMIT_TC001(void)
@@ -2476,8 +2486,8 @@ void SDV_PKI_OCSP_REQ_SIGN_CERTS_LIMIT_TC001(void)
     ASSERT_EQ(BSL_LIST_AddElement(certs, extra[HITLS_OCSP_MAX_CERTS - 1], BSL_LIST_POS_END), BSL_SUCCESS);
     ASSERT_TRUE(NewRequest(ee, ica, &reqOverLimit));
     ASSERT_EQ(HITLS_OCSP_ReqSign(CRYPT_MD_SHA256, key, NULL, signer, certs, reqOverLimit, 0),
-              HITLS_OCSP_ERR_TOO_MANY);
-    ASSERT_EQ(BSL_ERR_GetError(), HITLS_OCSP_ERR_TOO_MANY);
+              HITLS_OCSP_ERR_CERT_COUNT_EXCEEDED);
+    ASSERT_EQ(BSL_ERR_GetError(), HITLS_OCSP_ERR_CERT_COUNT_EXCEEDED);
 
 EXIT:
     HITLS_OCSP_ReqFree(reqAtLimit);

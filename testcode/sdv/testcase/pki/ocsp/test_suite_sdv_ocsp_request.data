@@ -332,7 +332,7 @@ SDV_PKI_OCSP_REQ_PARSE_TC003 1024 independent SingleRequest encodings
 SDV_PKI_OCSP_REQ_PARSE_TC003:"../testdata/cert/ocsp/request-1024-items.der":0:1024
 
 SDV_PKI_OCSP_REQ_PARSE_TC003 1025 independent SingleRequest encodings
-SDV_PKI_OCSP_REQ_PARSE_TC003:"../testdata/cert/ocsp/request-1025-items.der":HITLS_OCSP_ERR_TOO_MANY:0
+SDV_PKI_OCSP_REQ_PARSE_TC003:"../testdata/cert/ocsp/request-1025-items.der":HITLS_OCSP_ERR_SINGLE_REQ_COUNT_EXCEEDED:0
 
 SDV_PKI_OCSP_REQ_ENCODE_TC001 NULL arguments, occupied output and unsupported format
 SDV_PKI_OCSP_REQ_ENCODE_TC001
