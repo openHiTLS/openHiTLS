@@ -27,6 +27,8 @@
 #include "crypt_errno.h"
 #include "hitls_pki_cert.h"
 #include "hitls_pki_ocsp.h"
+#include "hitls_ocsp_local.h"
+#include "hitls_x509_local.h"
 #include "hitls_pki_errno.h"
 #include "stub_utils.h"
 #include "test.h"
@@ -1961,6 +1963,534 @@ EXIT:
     HITLS_X509_StoreCtxFree(store);
     HITLS_X509_CertFree(cert);
     HITLS_X509_CertFree(other);
+    BSL_ERR_ClearError();
+}
+/* END_CASE */
+
+/* ---------------------------------------------------------------------------
+ * Hand-built DER fixtures for the parse limits that have no writer path.
+ * ------------------------------------------------------------------------- */
+
+/* One Request: Request { reqCert }, 62 bytes. */
+static const uint8_t g_ocspTestSingleReqDer[] = {
+    0x30, 0x3C,
+    0x30, 0x3A,
+        0x30, 0x09, 0x06, 0x05, 0x2B, 0x0E, 0x03, 0x02, 0x1A, 0x05, 0x00,
+        0x04, 0x14, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22,
+        0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22,
+        0x04, 0x14, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33,
+        0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33,
+        0x02, 0x01, 0x01,
+};
+
+/* 1.2.3 as the OID of every synthetic RDN. */
+static const uint8_t g_ocspTestRdnDer[] = {
+    0x31, 0x09, 0x30, 0x07, 0x06, 0x02, 0x2A, 0x03, 0x0C, 0x01, 0x61,
+};
+
+static uint32_t OcspDerLenSize(uint32_t len)
+{
+    if (len < 0x80) { /* 0x80: short-form limit. */
+        return 1;
+    }
+    if (len <= 0xFF) { /* 0xFF: one length octet. */
+        return 2;
+    }
+    return (len <= 0xFFFF) ? 3 : 5; /* 0xFFFF: two length octets. */
+}
+
+static uint32_t OcspEncodeDerLen(uint32_t len, uint8_t *out)
+{
+    uint32_t size = OcspDerLenSize(len);
+    if (size == 1) {
+        out[0] = (uint8_t)len;
+    } else if (size == 2) { /* 2: 0x81 + one octet. */
+        out[0] = 0x81;
+        out[1] = (uint8_t)len;
+    } else if (size == 3) { /* 3: 0x82 + two octets. */
+        out[0] = 0x82;
+        out[1] = (uint8_t)(len >> 8);
+        out[2] = (uint8_t)len;
+    } else {
+        out[0] = 0x84;
+        out[1] = (uint8_t)(len >> 24);
+        out[2] = (uint8_t)(len >> 16);
+        out[3] = (uint8_t)(len >> 8);
+        out[4] = (uint8_t)len;
+    }
+    return size;
+}
+
+/* Wrap |content| in a DER TLV. A NULL content means an earlier step failed. */
+static uint8_t *OcspWrapTlv(uint8_t tag, const uint8_t *content, uint32_t contentLen, uint32_t *outLen)
+{
+    if (content == NULL || outLen == NULL) {
+        return NULL;
+    }
+    uint32_t hdrLen = 1 + OcspDerLenSize(contentLen);
+    if (contentLen > UINT32_MAX - hdrLen) {
+        return NULL;
+    }
+    uint8_t *out = BSL_SAL_Malloc(hdrLen + contentLen);
+    if (out == NULL) {
+        return NULL;
+    }
+    out[0] = tag;
+    (void)OcspEncodeDerLen(contentLen, out + 1);
+    if (contentLen != 0) {
+        memcpy(out + hdrLen, content, contentLen);
+    }
+    *outLen = hdrLen + contentLen;
+    return out;
+}
+
+/* Concatenate |count| byte ranges into one buffer. */
+static uint8_t *OcspConcat(const uint8_t *const *parts, const uint32_t *lens, uint32_t count, uint32_t *outLen)
+{
+    uint32_t total = 0;
+    for (uint32_t i = 0; i < count; i++) {
+        total += lens[i];
+    }
+    uint8_t *out = BSL_SAL_Malloc(total == 0 ? 1 : total);
+    if (out == NULL) {
+        return NULL;
+    }
+    uint32_t pos = 0;
+    for (uint32_t i = 0; i < count; i++) {
+        if (lens[i] != 0) {
+            memcpy(out + pos, parts[i], lens[i]);
+            pos += lens[i];
+        }
+    }
+    *outLen = pos;
+    return out;
+}
+
+/* Extensions SEQUENCE with |extCount| unknown non-critical extensions. */
+static uint8_t *OcspBuildExtSeq(uint32_t extCount, uint32_t *outLen)
+{
+    if (extCount == 0 || extCount > UINT32_MAX / 8) { /* 8: encoded size of one extension. */
+        return NULL;
+    }
+    uint32_t contentLen = extCount * 8;
+    uint8_t *content = BSL_SAL_Malloc(contentLen);
+    if (content == NULL) {
+        return NULL;
+    }
+    for (uint32_t i = 0; i < extCount; i++) {
+        uint8_t *p = content + i * 8;
+        p[0] = 0x30;
+        p[1] = 0x06;
+        p[2] = 0x06;
+        p[3] = 0x02;
+        p[4] = 0x2A;
+        p[5] = (uint8_t)(i + 1);
+        p[6] = 0x04;
+        p[7] = 0x00;
+    }
+    uint8_t *out = OcspWrapTlv(0x30, content, contentLen, outLen);
+    BSL_SAL_Free(content);
+    return out;
+}
+
+/* RDNSequence with |fullRdnCount| 11-byte RDNs plus one RDN whose value is
+ * |tailValLen| 'a' bytes, so a test can land on an exact Name length. */
+static uint8_t *OcspBuildNameDerEx(uint32_t fullRdnCount, uint32_t tailValLen, uint32_t *outLen)
+{
+    if (tailValLen == 0 || tailValLen > 126) { /* 126: largest value a one-octet length holds here. */
+        return NULL;
+    }
+    uint32_t tailLen = 10 + tailValLen;
+    if (fullRdnCount > (UINT32_MAX - tailLen) / sizeof(g_ocspTestRdnDer)) {
+        return NULL;
+    }
+    uint32_t contentLen = fullRdnCount * sizeof(g_ocspTestRdnDer) + tailLen;
+    uint8_t *content = BSL_SAL_Malloc(contentLen);
+    if (content == NULL) {
+        return NULL;
+    }
+    for (uint32_t i = 0; i < fullRdnCount; i++) {
+        memcpy(content + i * sizeof(g_ocspTestRdnDer), g_ocspTestRdnDer, sizeof(g_ocspTestRdnDer));
+    }
+    uint8_t *tail = content + fullRdnCount * sizeof(g_ocspTestRdnDer);
+    tail[0] = 0x31;
+    tail[1] = (uint8_t)(8 + tailValLen);
+    tail[2] = 0x30;
+    tail[3] = (uint8_t)(6 + tailValLen);
+    tail[4] = 0x06;
+    tail[5] = 0x02;
+    tail[6] = 0x2A;
+    tail[7] = 0x03;
+    tail[8] = 0x0C;
+    tail[9] = (uint8_t)tailValLen;
+    memset(tail + 10, 'a', tailValLen);
+    uint8_t *out = OcspWrapTlv(0x30, content, contentLen, outLen);
+    BSL_SAL_Free(content);
+    return out;
+}
+
+/* requestList SEQUENCE OF Request with |reqCount| entries. */
+static uint8_t *OcspBuildReqListDer(uint32_t reqCount, uint32_t *outLen)
+{
+    if (reqCount == 0 || reqCount > UINT32_MAX / sizeof(g_ocspTestSingleReqDer)) {
+        return NULL;
+    }
+    uint32_t contentLen = reqCount * sizeof(g_ocspTestSingleReqDer);
+    uint8_t *content = BSL_SAL_Malloc(contentLen);
+    if (content == NULL) {
+        return NULL;
+    }
+    for (uint32_t i = 0; i < reqCount; i++) {
+        memcpy(content + i * sizeof(g_ocspTestSingleReqDer), g_ocspTestSingleReqDer,
+               sizeof(g_ocspTestSingleReqDer));
+    }
+    uint8_t *out = OcspWrapTlv(0x30, content, contentLen, outLen);
+    BSL_SAL_Free(content);
+    return out;
+}
+
+/* Unsigned OCSPRequest carrying |name| (ownership taken) as requestorName. */
+static uint8_t *OcspBuildReqDerWithNameTlv(uint8_t *name, uint32_t nameLen, uint32_t *outLen)
+{
+    uint32_t gnLen = 0;
+    uint32_t rnLen = 0;
+    uint32_t listLen = 0;
+    uint32_t tbsContentLen = 0;
+    uint32_t tbsLen = 0;
+
+    if (name == NULL) {
+        return NULL;
+    }
+    uint8_t *gn = OcspWrapTlv(0xA4, name, nameLen, &gnLen);
+    BSL_SAL_Free(name);
+    if (gn == NULL) {
+        return NULL;
+    }
+    uint8_t *requestorName = OcspWrapTlv(0xA1, gn, gnLen, &rnLen);
+    BSL_SAL_Free(gn);
+    if (requestorName == NULL) {
+        return NULL;
+    }
+    uint8_t *list = OcspBuildReqListDer(1, &listLen);
+    if (list == NULL) {
+        BSL_SAL_Free(requestorName);
+        return NULL;
+    }
+    const uint8_t *parts[2] = {requestorName, list};
+    uint32_t lens[2] = {rnLen, listLen};
+    uint8_t *tbsContent = OcspConcat(parts, lens, 2, &tbsContentLen);
+    BSL_SAL_Free(requestorName);
+    BSL_SAL_Free(list);
+    if (tbsContent == NULL) {
+        return NULL;
+    }
+    uint8_t *tbs = OcspWrapTlv(0x30, tbsContent, tbsContentLen, &tbsLen);
+    BSL_SAL_Free(tbsContent);
+    if (tbs == NULL) {
+        return NULL;
+    }
+    uint8_t *out = OcspWrapTlv(0x30, tbs, tbsLen, outLen);
+    BSL_SAL_Free(tbs);
+    return out;
+}
+
+static uint8_t *OcspBuildReqDerWithNameTail(uint32_t fullRdnCount, uint32_t tailValLen, uint32_t *outLen)
+{
+    uint32_t nameLen = 0;
+    uint8_t *name = OcspBuildNameDerEx(fullRdnCount, tailValLen, &nameLen);
+    return OcspBuildReqDerWithNameTlv(name, nameLen, outLen);
+}
+
+/* Unsigned OCSPRequest whose single Request carries |extCount| extensions [0]. */
+static uint8_t *OcspBuildReqDerWithSingleExt(uint32_t extCount, uint32_t *outLen)
+{
+    if (extCount == 0) {
+        return NULL;
+    }
+    uint32_t extLen = 0;
+    uint32_t extExplicitLen = 0;
+    uint32_t contentLen = 0;
+    uint32_t singleLen = 0;
+    uint32_t listLen = 0;
+    uint32_t tbsLen = 0;
+    uint8_t *extSeq = OcspBuildExtSeq(extCount, &extLen);
+    if (extSeq == NULL) {
+        return NULL;
+    }
+    uint8_t *extExplicit = OcspWrapTlv(0xA0, extSeq, extLen, &extExplicitLen);
+    BSL_SAL_Free(extSeq);
+    if (extExplicit == NULL) {
+        return NULL;
+    }
+    /* Reuse the reqCert content of the fixed Request (skip its 2-byte header). */
+    const uint8_t *parts[2] = {g_ocspTestSingleReqDer + 2, extExplicit};
+    uint32_t lens[2] = {sizeof(g_ocspTestSingleReqDer) - 2, extExplicitLen};
+    uint8_t *content = OcspConcat(parts, lens, 2, &contentLen);
+    BSL_SAL_Free(extExplicit);
+    if (content == NULL) {
+        return NULL;
+    }
+    uint8_t *single = OcspWrapTlv(0x30, content, contentLen, &singleLen);
+    BSL_SAL_Free(content);
+    if (single == NULL) {
+        return NULL;
+    }
+    uint8_t *list = OcspWrapTlv(0x30, single, singleLen, &listLen);
+    BSL_SAL_Free(single);
+    if (list == NULL) {
+        return NULL;
+    }
+    uint8_t *tbs = OcspWrapTlv(0x30, list, listLen, &tbsLen);
+    BSL_SAL_Free(list);
+    if (tbs == NULL) {
+        return NULL;
+    }
+    uint8_t *out = OcspWrapTlv(0x30, tbs, tbsLen, outLen);
+    BSL_SAL_Free(tbs);
+    return out;
+}
+
+/* Self-signed certificate whose Subject DN exceeds HITLS_OCSP_MAX_NAME_DER_LEN. */
+static bool NewLongDnCert(HITLS_X509_Cert **cert, CRYPT_EAL_PkeyCtx *key, uint32_t valueLen)
+{
+    HITLS_X509_Cert *c = HITLS_X509_CertNew();
+    BslList *dn = NULL;
+    uint8_t *value = NULL;
+    BSL_Buffer der = {0};
+    int32_t version = HITLS_X509_VERSION_3;
+    uint8_t serial[4] = {0x11, 0x22, 0x33, 0x44};
+    BSL_TIME before = {0};
+    BSL_TIME after = {0};
+    bool success = false;
+
+    ASSERT_TRUE(c != NULL);
+    ASSERT_EQ(BSL_SAL_SysTimeGet(&before), BSL_SUCCESS);
+    after = before;
+    after.year += 10;
+    serial[0] |= 0x80; /* keep the synthetic serial positive. */
+    ASSERT_EQ(HITLS_X509_CertCtrl(c, HITLS_X509_SET_VERSION, &version, sizeof(version)), HITLS_PKI_SUCCESS);
+    ASSERT_EQ(HITLS_X509_CertCtrl(c, HITLS_X509_SET_BEFORE_TIME, &before, sizeof(BSL_TIME)), HITLS_PKI_SUCCESS);
+    ASSERT_EQ(HITLS_X509_CertCtrl(c, HITLS_X509_SET_AFTER_TIME, &after, sizeof(BSL_TIME)), HITLS_PKI_SUCCESS);
+    ASSERT_EQ(HITLS_X509_CertCtrl(c, HITLS_X509_SET_SERIALNUM, serial, sizeof(serial)), HITLS_PKI_SUCCESS);
+    value = BSL_SAL_Malloc(valueLen);
+    ASSERT_TRUE(value != NULL);
+    memset(value, 'a', valueLen);
+    dn = HITLS_X509_DnListNew();
+    ASSERT_TRUE(dn != NULL);
+    HITLS_X509_DN name = {BSL_CID_AT_GIVENNAME, value, valueLen};
+    ASSERT_EQ(HITLS_X509_AddDnName(dn, &name, 1), HITLS_PKI_SUCCESS);
+    ASSERT_EQ(HITLS_X509_CertCtrl(c, HITLS_X509_SET_SUBJECT_DN, dn, sizeof(BslList)), HITLS_PKI_SUCCESS);
+    ASSERT_EQ(HITLS_X509_CertCtrl(c, HITLS_X509_SET_ISSUER_DN, dn, sizeof(BslList)), HITLS_PKI_SUCCESS);
+    ASSERT_EQ(HITLS_X509_CertCtrl(c, HITLS_X509_SET_PUBKEY, key, sizeof(void *)), HITLS_PKI_SUCCESS);
+    ASSERT_EQ(HITLS_X509_CertSign(CRYPT_MD_SHA256, key, NULL, c), HITLS_PKI_SUCCESS);
+    ASSERT_EQ(HITLS_X509_CertGenBuff(BSL_FORMAT_ASN1, c, &der), HITLS_PKI_SUCCESS);
+    *cert = c;
+    success = true;
+EXIT:
+    BSL_SAL_Free(der.data);
+    BSL_SAL_Free(value);
+    HITLS_X509_DnListFree(dn);
+    if (!success) {
+        HITLS_X509_CertFree(c);
+    }
+    return success;
+}
+
+/* Unsigned request with one SingleReq for |cert| issued by |issuer|. */
+static bool NewRequest(HITLS_X509_Cert *cert, HITLS_X509_Cert *issuer, HITLS_OCSP_Req **req)
+{
+    CRYPT_EAL_MdCtx *md = NULL;
+    HITLS_OCSP_CertId *id = NULL;
+    HITLS_OCSP_SingleReq *single = NULL;
+    bool success = false;
+
+    md = CRYPT_EAL_MdNewCtx(CRYPT_MD_SHA256);
+    ASSERT_TRUE(md != NULL);
+    id = HITLS_OCSP_CertIdNewFromCert(md, cert, issuer);
+    ASSERT_TRUE(id != NULL);
+    single = HITLS_OCSP_SingleReqNew(id);
+    ASSERT_TRUE(single != NULL);
+    id = NULL;
+    *req = HITLS_OCSP_ReqNew();
+    ASSERT_TRUE(*req != NULL);
+    ASSERT_EQ(HITLS_OCSP_ReqCtrl(*req, HITLS_OCSP_REQ_ADD_SINGLEREQ, single, sizeof(single)), HITLS_PKI_SUCCESS);
+    single = NULL;
+    success = true;
+EXIT:
+    HITLS_OCSP_SingleReqFree(single);
+    HITLS_OCSP_CertIdFree(id);
+    CRYPT_EAL_MdFreeCtx(md);
+    if (!success) {
+        HITLS_OCSP_ReqFree(*req);
+        *req = NULL;
+    }
+    return success;
+}
+
+/**
+ * @test  SDV_PKI_OCSP_REQ_NAME_LIMIT_TC001
+ * @brief Reject a requestorName one byte over the DER length limit.
+ * @expect The value at the limit parses; one byte more returns FIELD_TOO_LONG.
+ */
+/* BEGIN_CASE */
+void SDV_PKI_OCSP_REQ_NAME_LIMIT_TC001(void)
+{
+    HITLS_OCSP_Req *req = NULL;
+    BSL_Buffer der = {0};
+
+    TestMemInit();
+
+    /* 370 uniform 11-byte RDNs plus one 18-byte RDN make the directoryName
+     * GeneralName TLV exactly HITLS_OCSP_MAX_NAME_DER_LEN bytes. */
+    der.data = OcspBuildReqDerWithNameTail(370, 8, &der.dataLen);
+    ASSERT_TRUE(der.data != NULL);
+    ASSERT_EQ(HITLS_OCSP_ReqParseBuff(BSL_FORMAT_ASN1, &der, &req), HITLS_PKI_SUCCESS);
+    ASSERT_TRUE(req != NULL);
+    HITLS_OCSP_ReqFree(req);
+    req = NULL;
+    BSL_SAL_Free(der.data);
+    der.data = NULL;
+
+    der.data = OcspBuildReqDerWithNameTail(370, 9, &der.dataLen);
+    ASSERT_TRUE(der.data != NULL);
+    ASSERT_EQ(HITLS_OCSP_ReqParseBuff(BSL_FORMAT_ASN1, &der, &req), HITLS_OCSP_ERR_FIELD_TOO_LONG);
+    ASSERT_EQ(BSL_ERR_GetError(), HITLS_OCSP_ERR_FIELD_TOO_LONG);
+    ASSERT_TRUE(req == NULL);
+
+EXIT:
+    HITLS_OCSP_ReqFree(req);
+    BSL_SAL_Free(der.data);
+}
+/* END_CASE */
+
+/**
+ * @test  SDV_PKI_OCSP_REQ_SINGLEEXT_LIMIT_TC001
+ * @brief Check the singleRequestExtensions count while parsing.
+ * @expect The at-limit request parses; one extension more returns TOO_MANY.
+ */
+/* BEGIN_CASE */
+void SDV_PKI_OCSP_REQ_SINGLEEXT_LIMIT_TC001(void)
+{
+    HITLS_OCSP_Req *req = NULL;
+    BSL_Buffer der = {0};
+
+    TestMemInit();
+
+    der.data = OcspBuildReqDerWithSingleExt(HITLS_OCSP_MAX_EXT_COUNT, &der.dataLen);
+    ASSERT_TRUE(der.data != NULL);
+    ASSERT_EQ(HITLS_OCSP_ReqParseBuff(BSL_FORMAT_ASN1, &der, &req), HITLS_PKI_SUCCESS);
+    ASSERT_TRUE(req != NULL);
+    HITLS_OCSP_ReqFree(req);
+    req = NULL;
+    BSL_SAL_Free(der.data);
+    der.data = NULL;
+
+    der.data = OcspBuildReqDerWithSingleExt(HITLS_OCSP_MAX_EXT_COUNT + 1, &der.dataLen);
+    ASSERT_TRUE(der.data != NULL);
+    ASSERT_EQ(HITLS_OCSP_ReqParseBuff(BSL_FORMAT_ASN1, &der, &req), HITLS_OCSP_ERR_TOO_MANY);
+    ASSERT_EQ(BSL_ERR_PeekLastError(), HITLS_OCSP_ERR_TOO_MANY);
+    ASSERT_TRUE(req == NULL);
+
+EXIT:
+    HITLS_OCSP_ReqFree(req);
+    BSL_SAL_Free(der.data);
+}
+/* END_CASE */
+
+/**
+ * @test  SDV_PKI_OCSP_REQ_SIGN_NAME_LIMIT_TC001
+ * @brief Reject an over-long requestorName when signing a request.
+ * @expect Signing fails with FIELD_TOO_LONG, mirroring the parse limit.
+ */
+/* BEGIN_CASE */
+void SDV_PKI_OCSP_REQ_SIGN_NAME_LIMIT_TC001(void)
+{
+    HITLS_OCSP_Req *req = NULL;
+    HITLS_X509_Cert *ee = NULL;
+    HITLS_X509_Cert *ica = NULL;
+    HITLS_X509_Cert *signer = NULL;
+    CRYPT_EAL_PkeyCtx *key = NULL;
+
+    TestMemInit();
+    ASSERT_EQ(TestRandInit(), 0);
+    ASSERT_EQ(HITLS_X509_CertParseFile(BSL_FORMAT_PEM, CERT_A, &ee), 0);
+    ASSERT_EQ(HITLS_X509_CertParseFile(BSL_FORMAT_PEM, CERT_CA, &ica), 0);
+    ASSERT_TRUE(NewRequest(ee, ica, &req));
+    ASSERT_TRUE(NewKey(CRYPT_PKEY_RSA, 0, 0, &key));
+    /* 4200 bytes of givenName plus the RDN/Name headers exceed the 4096-byte limit. */
+    ASSERT_TRUE(NewLongDnCert(&signer, key, 4200));
+
+    ASSERT_EQ(HITLS_OCSP_ReqSign(CRYPT_MD_SHA256, key, NULL, signer, NULL, req, 0),
+              HITLS_OCSP_ERR_FIELD_TOO_LONG);
+    ASSERT_EQ(BSL_ERR_GetError(), HITLS_OCSP_ERR_FIELD_TOO_LONG);
+
+EXIT:
+    HITLS_OCSP_ReqFree(req);
+    HITLS_X509_CertFree(ee);
+    HITLS_X509_CertFree(ica);
+    HITLS_X509_CertFree(signer);
+    CRYPT_EAL_PkeyFreeCtx(key);
+    TestRandDeInit();
+    BSL_ERR_ClearError();
+}
+/* END_CASE */
+
+/**
+ * @test  SDV_PKI_OCSP_REQ_SIGN_CERTS_LIMIT_TC001
+ * @brief Reject a certs list over the limit when signing a request.
+ * @expect The signer certificate plus MAX_CERTS - 1 extras is accepted; one more
+ *         returns TOO_MANY, mirroring the parse limit.
+ */
+/* BEGIN_CASE */
+void SDV_PKI_OCSP_REQ_SIGN_CERTS_LIMIT_TC001(void)
+{
+    HITLS_OCSP_Req *reqAtLimit = NULL;
+    HITLS_OCSP_Req *reqOverLimit = NULL;
+    HITLS_X509_Cert *ee = NULL;
+    HITLS_X509_Cert *ica = NULL;
+    HITLS_X509_Cert *signer = NULL;
+    HITLS_X509_Cert *extra[HITLS_OCSP_MAX_CERTS] = {0};
+    HITLS_X509_List *certs = NULL;
+    CRYPT_EAL_PkeyCtx *key = NULL;
+
+    TestMemInit();
+    ASSERT_EQ(TestRandInit(), 0);
+    ASSERT_EQ(HITLS_X509_CertParseFile(BSL_FORMAT_PEM, CERT_A, &ee), 0);
+    ASSERT_EQ(HITLS_X509_CertParseFile(BSL_FORMAT_PEM, CERT_CA, &ica), 0);
+    ASSERT_TRUE(NewKey(CRYPT_PKEY_RSA, 0, 0, &key));
+    ASSERT_TRUE(NewSigner(key, key, CRYPT_MD_SHA256, &signer));
+
+    certs = BSL_LIST_New(sizeof(HITLS_X509_Cert *));
+    ASSERT_TRUE(certs != NULL);
+    for (uint32_t i = 0; i < HITLS_OCSP_MAX_CERTS; i++) {
+        ASSERT_TRUE(NewSigner(key, key, CRYPT_MD_SHA256, &extra[i]));
+    }
+    /* The signer certificate is embedded automatically, so MAX_CERTS - 1 extra
+     * certificates fill the certs SEQUENCE exactly. */
+    for (uint32_t i = 0; i < HITLS_OCSP_MAX_CERTS - 1; i++) {
+        ASSERT_EQ(BSL_LIST_AddElement(certs, extra[i], BSL_LIST_POS_END), BSL_SUCCESS);
+    }
+    ASSERT_TRUE(NewRequest(ee, ica, &reqAtLimit));
+    ASSERT_EQ(HITLS_OCSP_ReqSign(CRYPT_MD_SHA256, key, NULL, signer, certs, reqAtLimit, 0), HITLS_PKI_SUCCESS);
+
+    ASSERT_EQ(BSL_LIST_AddElement(certs, extra[HITLS_OCSP_MAX_CERTS - 1], BSL_LIST_POS_END), BSL_SUCCESS);
+    ASSERT_TRUE(NewRequest(ee, ica, &reqOverLimit));
+    ASSERT_EQ(HITLS_OCSP_ReqSign(CRYPT_MD_SHA256, key, NULL, signer, certs, reqOverLimit, 0),
+              HITLS_OCSP_ERR_TOO_MANY);
+    ASSERT_EQ(BSL_ERR_GetError(), HITLS_OCSP_ERR_TOO_MANY);
+
+EXIT:
+    HITLS_OCSP_ReqFree(reqAtLimit);
+    HITLS_OCSP_ReqFree(reqOverLimit);
+    HITLS_X509_CertFree(ee);
+    HITLS_X509_CertFree(ica);
+    HITLS_X509_CertFree(signer);
+    for (uint32_t i = 0; i < HITLS_OCSP_MAX_CERTS; i++) {
+        HITLS_X509_CertFree(extra[i]);
+    }
+    BSL_LIST_FREE(certs, KeepCert);
+    CRYPT_EAL_PkeyFreeCtx(key);
+    TestRandDeInit();
     BSL_ERR_ClearError();
 }
 /* END_CASE */
