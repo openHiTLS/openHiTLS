@@ -71,7 +71,7 @@ const uint8_t *SHA3_Absorb(uint64_t *state, const uint8_t *in, uint32_t inLen, u
 }
 
 // Squeezing function of the sponge structure
-void SHA3_Squeeze(uint64_t *state, uint8_t *out, uint32_t outLen, uint32_t r, bool isNeedKeccak)
+int32_t SHA3_Squeeze(uint64_t *state, uint8_t *out, uint32_t outLen, uint32_t r, bool isNeedKeccak)
 {
     uint32_t dataLen = outLen;
     uint32_t copyLen;
@@ -85,12 +85,17 @@ void SHA3_Squeeze(uint64_t *state, uint8_t *out, uint32_t outLen, uint32_t r, bo
         for (uint32_t i = 0; i < blockInWord; i++) {
             PUT_UINT64_LE(state[i], outTmp, i << 3); // left shift by 3 bits equals i * 8.
         }
-        (void)memcpy_s(out + outLen - dataLen, dataLen, outTmp, copyLen);
+        // memcpy_s rejects destMax above SECUREC_MEM_MAX_LEN, so the error must be reported.
+        if (memcpy_s(out + outLen - dataLen, dataLen, outTmp, copyLen) != EOK) {
+            BSL_ERR_PUSH_ERROR(CRYPT_SECUREC_FAIL);
+            return CRYPT_SECUREC_FAIL;
+        }
         dataLen -= copyLen;
         if (dataLen > 0 || isNeedKeccak) {
             SHA3_Keccak(state);
         }
     }
+    return CRYPT_SUCCESS;
 }
 
 static void SHA3_Keccak(uint64_t *state)
