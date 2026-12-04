@@ -1402,7 +1402,8 @@ int32_t CryptDsaFips1864ValidatePq(int32_t algId, void *libCtx, const char *mdAt
             continue;
         }
         GOTO_ERR_IF_TRUE(ret != CRYPT_SUCCESS, ret);
-        if (BN_Cmp(pTmp, dsaPara->p) != 0) {
+        /* FIPS 186-4 A.1.1.3 step 14: require computed_p == p and i == counter after primality testing. */
+        if (BN_Cmp(pTmp, dsaPara->p) != 0 || i != counter) {
             BSL_ERR_PUSH_ERROR(CRYPT_DSA_PARA_NOT_EQUAL);
             ret = CRYPT_DSA_PARA_NOT_EQUAL;
         }
@@ -1603,6 +1604,131 @@ static int32_t DSA_GetFipsPara(BSL_Param *params, DSA_FIPS186_4_Para *fipsPara, 
     return CRYPT_SUCCESS;
 }
 
+#ifdef HITLS_CRYPTO_ACVP_TESTS
+static int32_t DsaAcvpOutput(BSL_Param *params, BSL_Buffer *seed, uint32_t counter, uint64_t h)
+{
+    int32_t ids[] = {CRYPT_PARAM_DSA_SEED, CRYPT_PARAM_DSA_COUNTER, CRYPT_PARAM_DSA_H};
+    uint32_t types[] = {BSL_PARAM_TYPE_OCTETS, BSL_PARAM_TYPE_UINT32, BSL_PARAM_TYPE_UINT64};
+    void *values[] = {seed->data, &counter, &h};
+    uint32_t lengths[] = {seed->dataLen, sizeof(counter), sizeof(h)};
+    for (uint32_t i = 0; i < sizeof(ids) / sizeof(ids[0]); i++) {
+        BSL_Param *param = BSL_PARAM_FindParam(params, ids[i]);
+        if (param != NULL) {
+            int32_t ret = BSL_PARAM_SetValue(param, ids[i], types[i], values[i], lengths[i]);
+            RETURN_RET_IF(ret != BSL_SUCCESS, CRYPT_DSA_ERR_KEY_PARA);
+        }
+    }
+    return CRYPT_SUCCESS;
+}
+
+/* Check presence, type and nonempty length within maxLen; callers check exact lengths and value validity. */
+static const BSL_Param *DsaAcvpGetCheckedParam(const BSL_Param *params, int32_t key, uint32_t type, uint32_t maxLen)
+{
+    const BSL_Param *param = BSL_PARAM_FindConstParam(params, key);
+    return param != NULL && param->value != NULL && param->valueType == type &&
+        param->valueLen > 0 && param->valueLen <= maxLen ? param : NULL;
+}
+
+typedef struct {
+    CRYPT_DsaPara raw;  /* Caller-owned P/Q; G is caller-owned for G verification, otherwise points to unusedG. */
+    BSL_Buffer seed;   /* Caller-owned seed for PQ or canonical G verification. */
+    int32_t algId;     /* Hash algorithm ID. */
+    bool verifyG;      /* G selects G verification; COUNTER selects PQ verification. */
+    int32_t index;     /* Canonical G index [0, 255]; -1 selects partial G validation. */
+    uint32_t counter;  /* Candidate counter for PQ verification. */
+    uint8_t unusedG;   /* Placeholder G for PQ-only verification. */
+} DsaAcvpVerifyInput;
+
+static int32_t DsaAcvpParseG(const BSL_Param *params, DsaAcvpVerifyInput *input)
+{
+    const BSL_Param *g = DsaAcvpGetCheckedParam(params, CRYPT_PARAM_DSA_G, BSL_PARAM_TYPE_OCTETS, DSA_MAX_PBITS / 8);
+    const BSL_Param *idx = DsaAcvpGetCheckedParam(params, CRYPT_PARAM_DSA_GINDEX, BSL_PARAM_TYPE_INT32,
+        sizeof(input->index));
+    RETURN_RET_IF(g == NULL || idx == NULL || idx->valueLen != sizeof(input->index), CRYPT_DSA_ERR_KEY_PARA);
+    memcpy(&input->index, idx->value, sizeof(input->index));
+    RETURN_RET_IF(input->index < -1 || input->index > 255, CRYPT_DSA_PARA_ERROR);
+    input->raw.g = g->value;
+    input->raw.gLen = g->valueLen;
+    return CRYPT_SUCCESS;
+}
+
+static int32_t DsaAcvpParseVerifyInput(const BSL_Param *params, DsaAcvpVerifyInput *input)
+{
+    RETURN_RET_IF(params == NULL, CRYPT_NULL_INPUT);
+    input->verifyG = BSL_PARAM_FindConstParam(params, CRYPT_PARAM_DSA_G) != NULL;
+    bool hasCounter = BSL_PARAM_FindConstParam(params, CRYPT_PARAM_DSA_COUNTER) != NULL;
+    RETURN_RET_IF(input->verifyG == hasCounter, CRYPT_DSA_ERR_KEY_PARA);
+
+    const BSL_Param *alg = DsaAcvpGetCheckedParam(params, CRYPT_PARAM_DSA_ALGID, BSL_PARAM_TYPE_INT32, sizeof(int32_t));
+    const BSL_Param *p = DsaAcvpGetCheckedParam(params, CRYPT_PARAM_DSA_P, BSL_PARAM_TYPE_OCTETS, DSA_MAX_PBITS / 8);
+    const BSL_Param *q = DsaAcvpGetCheckedParam(params, CRYPT_PARAM_DSA_Q, BSL_PARAM_TYPE_OCTETS, DSA_MAX_PBITS / 8);
+    RETURN_RET_IF(alg == NULL || alg->valueLen != sizeof(int32_t) || p == NULL || q == NULL,
+        CRYPT_DSA_ERR_KEY_PARA);
+    memcpy(&input->algId, alg->value, sizeof(input->algId));
+    /* PQ verification does not use G, but the shared parameter checks require a valid placeholder. */
+    input->unusedG = 2;
+    input->raw = (CRYPT_DsaPara){p->value, q->value, &input->unusedG, p->valueLen, q->valueLen, 1};
+    if (input->verifyG) {
+        int32_t ret = DsaAcvpParseG(params, input);
+        if (ret != CRYPT_SUCCESS) {
+            return ret;
+        }
+    } else {
+        const BSL_Param *counterParam = DsaAcvpGetCheckedParam(params, CRYPT_PARAM_DSA_COUNTER, BSL_PARAM_TYPE_UINT32,
+            sizeof(input->counter));
+        RETURN_RET_IF(counterParam == NULL || counterParam->valueLen != sizeof(input->counter),
+            CRYPT_DSA_ERR_KEY_PARA);
+        memcpy(&input->counter, counterParam->value, sizeof(input->counter));
+    }
+    if (!input->verifyG || input->index >= 0) {
+        const BSL_Param *seedParam = DsaAcvpGetCheckedParam(params, CRYPT_PARAM_DSA_SEED, BSL_PARAM_TYPE_OCTETS,
+            DSA_SEEDLEN_MAX);
+        RETURN_RET_IF(seedParam == NULL, CRYPT_DSA_ERR_KEY_PARA);
+        input->seed = (BSL_Buffer){seedParam->value, seedParam->valueLen};
+    }
+    /* Match NewParaCheck() constraints to avoid reporting invalid lengths as allocation failures. */
+    RETURN_RET_IF(input->raw.qLen > input->raw.pLen || input->raw.gLen > input->raw.pLen,
+        CRYPT_DSA_ERR_KEY_PARA);
+    return CRYPT_SUCCESS;
+}
+
+static int32_t DsaAcvpDispatchVerify(CRYPT_DSA_Ctx *ctx,
+    DsaAcvpVerifyInput *input, CRYPT_DSA_Para *para)
+{
+    int32_t ret = ParaDataCheck(para);
+    if (ret != CRYPT_SUCCESS) {
+        return ret;
+    }
+    RETURN_RET_IF(DSAFips1864ValidateSecurityLength(BN_Bits(para->p), BN_Bits(para->q),
+        CRYPT_DSA_FFC_PARAM) == 0, CRYPT_DSA_PARA_ERROR);
+    if (!input->verifyG) {
+        return CryptDsaFips1864ValidatePq(input->algId, ctx->libCtx, ctx->mdAttr, CRYPT_DSA_FFC_PARAM,
+            &input->seed, para, input->counter);
+    }
+    if (input->index == -1) {
+        return CryptDsaFips1864PartialValidateG(para);
+    }
+    DSA_FIPS186_4_Para fips = {input->algId, input->index, BN_Bits(para->p), BN_Bits(para->q)};
+    return CryptDsaFips1864ValidateG(ctx->libCtx, ctx->mdAttr, &fips, &input->seed, para);
+}
+
+static int32_t DsaAcvpVerify(CRYPT_DSA_Ctx *ctx, const BSL_Param *params)
+{
+    DsaAcvpVerifyInput input = {0};
+    int32_t ret = DsaAcvpParseVerifyInput(params, &input);
+    if (ret != CRYPT_SUCCESS) {
+        return ret;
+    }
+    CRYPT_DSA_Para *para = CRYPT_DSA_NewPara(&input.raw);
+    if (para == NULL) {
+        return CRYPT_MEM_ALLOC_FAIL;
+    }
+    ret = DsaAcvpDispatchVerify(ctx, &input, para);
+    CRYPT_DSA_FreePara(para);
+    return ret;
+}
+#endif
+
 /* generate PQ NIST.FIPS.186-4 A.1.1.2 */
 /* generate G NIST.FIPS.186-4 A.2.3 */
 int32_t CryptDsaFips1864GenParams(CRYPT_DSA_Ctx *ctx, void *val)
@@ -1636,7 +1762,22 @@ int32_t CryptDsaFips1864GenParams(CRYPT_DSA_Ctx *ctx, void *val)
         ctx->para = oldPara;
         return ret;
     }
-    ret = CryptDsaFips1864GenVerifiableG(ctx->libCtx, ctx->mdAttr, &fipsPara, &seed, ctx->para);
+#ifdef HITLS_CRYPTO_ACVP_TESTS
+    uint64_t h = 0;
+    /* This ACVP adapter uses index -1 to select unverifiable G generation. Require a SEED output entry to
+     * preserve rejection of negative indices for legacy calls without ACVP outputs. */
+    if (fipsPara.index == -1 && BSL_PARAM_FindParam(params, CRYPT_PARAM_DSA_SEED) != NULL) {
+        ret = CryptDsaFips1864GenUnverifiableG(ctx->para, &h);
+    } else
+#endif
+    {
+        ret = CryptDsaFips1864GenVerifiableG(ctx->libCtx, ctx->mdAttr, &fipsPara, &seed, ctx->para);
+    }
+#ifdef HITLS_CRYPTO_ACVP_TESTS
+    if (ret == CRYPT_SUCCESS) {
+        ret = DsaAcvpOutput(params, &seed, counter, h);
+    }
+#endif
     BSL_SAL_ClearFree(seed.data, seed.dataLen);
     if (ret != CRYPT_SUCCESS) {
         CRYPT_DSA_FreePara(ctx->para);
@@ -1692,6 +1833,10 @@ int32_t CRYPT_DSA_Ctrl(CRYPT_DSA_Ctx *ctx, int32_t opt, void *val, uint32_t len)
 #ifdef HITLS_CRYPTO_DSA_GEN_PARA
         case CRYPT_CTRL_GEN_PARA:
             return CryptDsaFips1864GenParams(ctx, val);
+#ifdef HITLS_CRYPTO_ACVP_TESTS
+        case CRYPT_CTRL_DSA_ACVP_VERIFY_PARAMS:
+            return DsaAcvpVerify(ctx, val);
+#endif
 #endif /* HITLS_CRYPTO_DSA_GEN_PARA */
         default:
             break;

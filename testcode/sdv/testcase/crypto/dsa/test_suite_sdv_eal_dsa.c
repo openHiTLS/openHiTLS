@@ -20,6 +20,7 @@
 #include <string.h>
 #include <pthread.h>
 #include "bsl_err.h"
+#include "bsl_errno.h"
 #include "bsl_sal.h"
 #include "crypt_errno.h"
 #include "crypt_dsa.h"
@@ -34,7 +35,241 @@
 
 #include "crypt_encode.h"
 #include "crypt_eal_md.h"
+
+#if defined(HITLS_CRYPTO_DSA_GEN_PARA) && defined(HITLS_CRYPTO_ACVP_TESTS)
+static bool DsaAcvpHMatchesG(const CRYPT_DsaPara *raw, uint64_t h)
+{
+    bool matches = false;
+    uint8_t hBytes[sizeof(h)];
+    CRYPT_DSA_Para *para = CRYPT_DSA_NewPara(raw);
+    BN_Optimizer *opt = BN_OptimizerCreate();
+    BN_BigNum *computedG = BN_Create(raw->pLen * 8);
+    BN_BigNum *exponent = BN_Create(raw->pLen * 8);
+    BN_BigNum *base = BN_Create(sizeof(h) * 8);
+    if (para == NULL || opt == NULL || computedG == NULL || exponent == NULL || base == NULL) {
+        goto EXIT;
+    }
+    for (uint32_t i = 0; i < sizeof(h); i++) {
+        hBytes[sizeof(h) - 1 - i] = (uint8_t)(h >> (8 * i));
+    }
+    if (BN_SubLimb(computedG, para->p, 1) != CRYPT_SUCCESS ||
+        BN_Div(exponent, NULL, computedG, para->q, opt) != CRYPT_SUCCESS ||
+        BN_Bin2Bn(base, hBytes, sizeof(hBytes)) != CRYPT_SUCCESS ||
+        BN_ModExp(computedG, base, exponent, para->p, opt) != CRYPT_SUCCESS) {
+        goto EXIT;
+    }
+    matches = BN_Cmp(computedG, para->g) == 0;
+EXIT:
+    BN_Destroy(computedG);
+    BN_Destroy(exponent);
+    BN_Destroy(base);
+    BN_OptimizerDestroy(opt);
+    CRYPT_DSA_FreePara(para);
+    return matches;
+}
+#endif
 /* END_HEADER */
+
+/**
+ * @test SDV_CRYPTO_DSA_ACVP_CTRL_TC001
+ * @brief Generate evidence and verify PQ/G through existing EAL control dispatch.
+ * @precon DSA parameter generation and ACVP test controls are enabled.
+ * @expect Valid evidence passes; invalid inputs fail; generation failure preserves PQG.
+ */
+/* BEGIN_CASE */
+void SDV_CRYPTO_DSA_ACVP_CTRL_TC001(int index, int isProvider)
+{
+#if !defined(HITLS_CRYPTO_DSA_GEN_PARA) || !defined(HITLS_CRYPTO_ACVP_TESTS)
+    (void)index;
+    (void)isProvider;
+    SKIP_TEST();
+#else
+#ifndef HITLS_CRYPTO_PROVIDER
+    if (isProvider) {
+        SKIP_TEST();
+    }
+#endif
+    int32_t alg = CRYPT_MD_SHA256;
+    if (IsMdAlgDisabled(alg)) {
+        SKIP_TEST();
+    }
+    CRYPT_EAL_PkeyCtx *ctx = NULL;
+    TestMemInit();
+    ASSERT_EQ(TestRandInit(), CRYPT_SUCCESS);
+    uint32_t l = 2048, n = 256, seedLen = 32, counter = 0;
+    uint64_t h = 0;
+    uint8_t seed[32] = {0}, p[384] = {0}, q[64] = {0}, g[384] = {0};
+    BSL_Param generation[] = {
+        {CRYPT_PARAM_DSA_ALGID, BSL_PARAM_TYPE_INT32, &alg, sizeof(alg), 0},
+        {CRYPT_PARAM_DSA_PBITS, BSL_PARAM_TYPE_UINT32, &l, sizeof(l), 0},
+        {CRYPT_PARAM_DSA_QBITS, BSL_PARAM_TYPE_UINT32, &n, sizeof(n), 0},
+        {CRYPT_PARAM_DSA_GINDEX, BSL_PARAM_TYPE_INT32, &index, sizeof(index), 0},
+        {CRYPT_PARAM_DSA_SEEDLEN, BSL_PARAM_TYPE_UINT32, &seedLen, sizeof(seedLen), 0},
+        {CRYPT_PARAM_DSA_SEED, BSL_PARAM_TYPE_OCTETS, seed, sizeof(seed), 0},
+        {CRYPT_PARAM_DSA_COUNTER, BSL_PARAM_TYPE_UINT32, &counter, sizeof(counter), 0},
+        {CRYPT_PARAM_DSA_H, BSL_PARAM_TYPE_UINT64, &h, sizeof(h), 0}, BSL_PARAM_END
+    };
+    ctx = TestPkeyNewCtx(NULL, CRYPT_PKEY_DSA, CRYPT_EAL_PKEY_UNKNOWN_OPERATE, "provider=default", isProvider);
+    ASSERT_TRUE(ctx != NULL);
+    ASSERT_EQ(CRYPT_EAL_PkeyCtrl(ctx, CRYPT_CTRL_GEN_PARA, generation, 0), CRYPT_SUCCESS);
+    ASSERT_EQ(generation[5].useLen, sizeof(seed));
+    if (index == -1) {
+        ASSERT_TRUE(h >= 2);
+    }
+    CRYPT_EAL_PkeyPara para = {0};
+    para.id = CRYPT_PKEY_DSA;
+    para.para.dsaPara = (CRYPT_DsaPara){p, q, g, sizeof(p), sizeof(q), sizeof(g)};
+    ASSERT_EQ(CRYPT_EAL_PkeyGetPara(ctx, &para), CRYPT_SUCCESS);
+    if (index == -1) {
+        ASSERT_TRUE(DsaAcvpHMatchesG(&para.para.dsaPara, h));
+    }
+    const int32_t verifyCmd = CRYPT_CTRL_DSA_ACVP_VERIFY_PARAMS;
+    BSL_Param algParam = {CRYPT_PARAM_DSA_ALGID, BSL_PARAM_TYPE_INT32, &alg, sizeof(alg), 0};
+    BSL_Param pParam = {CRYPT_PARAM_DSA_P, BSL_PARAM_TYPE_OCTETS, p, para.para.dsaPara.pLen, 0};
+    BSL_Param qParam = {CRYPT_PARAM_DSA_Q, BSL_PARAM_TYPE_OCTETS, q, para.para.dsaPara.qLen, 0};
+    BSL_Param seedParam = {CRYPT_PARAM_DSA_SEED, BSL_PARAM_TYPE_OCTETS, seed, sizeof(seed), 0};
+    BSL_Param counterParam = {CRYPT_PARAM_DSA_COUNTER, BSL_PARAM_TYPE_UINT32, &counter, sizeof(counter), 0};
+    BSL_Param gParam = {CRYPT_PARAM_DSA_G, BSL_PARAM_TYPE_OCTETS, g, para.para.dsaPara.gLen, 0};
+    BSL_Param indexParam = {CRYPT_PARAM_DSA_GINDEX, BSL_PARAM_TYPE_INT32, &index, sizeof(index), 0};
+    BSL_Param pqParams[] = {algParam, pParam, qParam, seedParam, counterParam, BSL_PARAM_END};
+    BSL_Param gParams[] = {algParam, pParam, qParam, gParam, indexParam, seedParam, BSL_PARAM_END};
+    ASSERT_EQ(CRYPT_EAL_PkeyCtrl(ctx, verifyCmd, pqParams, 0), CRYPT_SUCCESS);
+    ASSERT_EQ(CRYPT_EAL_PkeyCtrl(ctx, verifyCmd, gParams, 0), CRYPT_SUCCESS);
+    uint8_t savedP[384], savedQ[64], savedG[384];
+    CRYPT_DsaPara savedPara = para.para.dsaPara;
+    memcpy(savedP, p, sizeof(p));
+    memcpy(savedQ, q, sizeof(q));
+    memcpy(savedG, g, sizeof(g));
+    generation[5].valueLen = sizeof(seed) - 1;
+    ASSERT_EQ(CRYPT_EAL_PkeyCtrl(ctx, CRYPT_CTRL_GEN_PARA, generation, 0), CRYPT_DSA_ERR_KEY_PARA);
+    generation[5].valueLen = sizeof(seed);
+    ASSERT_EQ(CRYPT_EAL_PkeyGetPara(ctx, &para), CRYPT_SUCCESS);
+    ASSERT_EQ(para.para.dsaPara.pLen, savedPara.pLen);
+    ASSERT_EQ(para.para.dsaPara.qLen, savedPara.qLen);
+    ASSERT_EQ(para.para.dsaPara.gLen, savedPara.gLen);
+    ASSERT_EQ(memcmp(savedP, p, sizeof(p)), 0);
+    ASSERT_EQ(memcmp(savedQ, q, sizeof(q)), 0);
+    ASSERT_EQ(memcmp(savedG, g, sizeof(g)), 0);
+    ASSERT_EQ(CRYPT_EAL_PkeyCtrl(ctx, verifyCmd, gParams, 0), CRYPT_SUCCESS);
+
+    BSL_Param gWithoutSeed[] = {algParam, pParam, qParam, gParam, indexParam, BSL_PARAM_END};
+    ASSERT_EQ(CRYPT_EAL_PkeyCtrl(ctx, verifyCmd, gWithoutSeed, 0),
+        index == -1 ? CRYPT_SUCCESS : CRYPT_DSA_ERR_KEY_PARA);
+
+    ASSERT_EQ(CRYPT_EAL_PkeyCtrl(ctx, verifyCmd, NULL, 0), CRYPT_NULL_INPUT);
+    BSL_Param both[] = {algParam, pParam, qParam, seedParam, counterParam, gParam, indexParam, BSL_PARAM_END};
+    BSL_Param neither[] = {algParam, pParam, qParam, seedParam, BSL_PARAM_END};
+    ASSERT_EQ(CRYPT_EAL_PkeyCtrl(ctx, verifyCmd, both, 0), CRYPT_DSA_ERR_KEY_PARA);
+    ASSERT_EQ(CRYPT_EAL_PkeyCtrl(ctx, verifyCmd, neither, 0), CRYPT_DSA_ERR_KEY_PARA);
+    BSL_Param *inputs[] = {pqParams, index == -1 ? gWithoutSeed : gParams};
+    for (uint32_t c = 0; c < sizeof(inputs) / sizeof(inputs[0]); c++) {
+        BSL_Param *verification = inputs[c];
+        for (uint32_t i = 0; verification[i].key != 0; i++) {
+            BSL_Param saved = verification[i];
+            verification[i].key = CRYPT_PARAM_DSA_BASE + 99;
+            ASSERT_EQ(CRYPT_EAL_PkeyCtrl(ctx, verifyCmd, verification, 0), CRYPT_DSA_ERR_KEY_PARA);
+            verification[i] = saved;
+            verification[i].value = NULL;
+            ASSERT_EQ(CRYPT_EAL_PkeyCtrl(ctx, verifyCmd, verification, 0), CRYPT_DSA_ERR_KEY_PARA);
+            verification[i] = saved;
+            verification[i].valueType = BSL_PARAM_TYPE_BOOL;
+            ASSERT_EQ(CRYPT_EAL_PkeyCtrl(ctx, verifyCmd, verification, 0), CRYPT_DSA_ERR_KEY_PARA);
+            verification[i] = saved;
+            verification[i].valueLen = 0;
+            ASSERT_EQ(CRYPT_EAL_PkeyCtrl(ctx, verifyCmd, verification, 0), CRYPT_DSA_ERR_KEY_PARA);
+            verification[i] = saved;
+            if (saved.valueType == BSL_PARAM_TYPE_INT32 || saved.valueType == BSL_PARAM_TYPE_UINT32) {
+                verification[i].valueLen = sizeof(uint32_t) - 1;
+                ASSERT_EQ(CRYPT_EAL_PkeyCtrl(ctx, verifyCmd, verification, 0), CRYPT_DSA_ERR_KEY_PARA);
+                verification[i].valueLen = sizeof(uint32_t) + 1;
+                ASSERT_EQ(CRYPT_EAL_PkeyCtrl(ctx, verifyCmd, verification, 0), CRYPT_DSA_ERR_KEY_PARA);
+                verification[i] = saved;
+            }
+        }
+    }
+    int32_t savedIndex = index;
+    const int32_t invalidIndexes[] = {-2, 256};
+    for (uint32_t i = 0; i < sizeof(invalidIndexes) / sizeof(invalidIndexes[0]); i++) {
+        index = invalidIndexes[i];
+        ASSERT_EQ(CRYPT_EAL_PkeyCtrl(ctx, verifyCmd, gParams, 0), CRYPT_DSA_PARA_ERROR);
+    }
+    index = savedIndex;
+    seed[0] ^= 1;
+    ASSERT_NE(CRYPT_EAL_PkeyCtrl(ctx, verifyCmd, pqParams, 0), CRYPT_SUCCESS);
+    seed[0] ^= 1;
+    if (index >= 0) {
+        int32_t saved = index;
+        index = (index + 1) & 255;
+        ASSERT_NE(CRYPT_EAL_PkeyCtrl(ctx, verifyCmd, gParams, 0), CRYPT_SUCCESS);
+        index = saved;
+    }
+    g[0] = 1;
+    gParams[3].valueLen = 1;
+    ASSERT_NE(CRYPT_EAL_PkeyCtrl(ctx, verifyCmd, gParams, 0), CRYPT_SUCCESS);
+EXIT:
+    CRYPT_EAL_PkeyFreeCtx(ctx);
+    TestRandDeInit();
+#endif
+}
+/* END_CASE */
+
+/**
+ * @test SDV_CRYPTO_DSA_ACVP_LEGACY_GEN_TC001
+ * @brief Generate parameters without any ACVP output entries.
+ * @precon DSA parameter generation is enabled.
+ * @expect Legacy canonical generation succeeds; a negative index remains invalid without ACVP outputs.
+ */
+/* BEGIN_CASE */
+void SDV_CRYPTO_DSA_ACVP_LEGACY_GEN_TC001(int index, int isProvider, int expectedResult)
+{
+#ifndef HITLS_CRYPTO_DSA_GEN_PARA
+    (void)index;
+    (void)isProvider;
+    (void)expectedResult;
+    SKIP_TEST();
+#else
+#ifndef HITLS_CRYPTO_PROVIDER
+    if (isProvider) {
+        SKIP_TEST();
+    }
+#endif
+    int32_t alg = CRYPT_MD_SHA256;
+    if (IsMdAlgDisabled(alg)) {
+        SKIP_TEST();
+    }
+    CRYPT_EAL_PkeyCtx *ctx = NULL;
+    TestMemInit();
+    ASSERT_EQ(TestRandInit(), CRYPT_SUCCESS);
+    uint32_t l = 2048, n = 256, seedLen = 32;
+    BSL_Param generation[] = {
+        {CRYPT_PARAM_DSA_ALGID, BSL_PARAM_TYPE_INT32, &alg, sizeof(alg), 0},
+        {CRYPT_PARAM_DSA_PBITS, BSL_PARAM_TYPE_UINT32, &l, sizeof(l), 0},
+        {CRYPT_PARAM_DSA_QBITS, BSL_PARAM_TYPE_UINT32, &n, sizeof(n), 0},
+        {CRYPT_PARAM_DSA_GINDEX, BSL_PARAM_TYPE_INT32, &index, sizeof(index), 0},
+        {CRYPT_PARAM_DSA_SEEDLEN, BSL_PARAM_TYPE_UINT32, &seedLen, sizeof(seedLen), 0}, BSL_PARAM_END
+    };
+    ctx = TestPkeyNewCtx(NULL, CRYPT_PKEY_DSA, CRYPT_EAL_PKEY_UNKNOWN_OPERATE, "provider=default", isProvider);
+    ASSERT_TRUE(ctx != NULL);
+    int32_t ret = CRYPT_EAL_PkeyCtrl(ctx, CRYPT_CTRL_GEN_PARA, generation, 0);
+    ASSERT_EQ(ret, expectedResult);
+    if (ret != CRYPT_SUCCESS) {
+        goto EXIT;
+    }
+    uint8_t p[256] = {0}, q[32] = {0}, g[256] = {0};
+    CRYPT_EAL_PkeyPara para = {0};
+    para.id = CRYPT_PKEY_DSA;
+    para.para.dsaPara = (CRYPT_DsaPara){p, q, g, sizeof(p), sizeof(q), sizeof(g)};
+    ASSERT_EQ(CRYPT_EAL_PkeyGetPara(ctx, &para), CRYPT_SUCCESS);
+    ASSERT_EQ(para.para.dsaPara.pLen, sizeof(p));
+    ASSERT_EQ(para.para.dsaPara.qLen, sizeof(q));
+    ASSERT_TRUE(para.para.dsaPara.gLen > 0);
+    ASSERT_TRUE(TestIsErrStackEmpty());
+EXIT:
+    CRYPT_EAL_PkeyFreeCtx(ctx);
+    TestRandDeInit();
+#endif
+}
+/* END_CASE */
 
 /* ============================================================================
  * Stub Definitions
@@ -1071,6 +1306,11 @@ void SDV_CRYPTO_DSA_VERIFY_PQ_FUNC_TC001(int algId, Hex *seed, char *pHex, char 
     uint32_t counter = 5;
     ASSERT_EQ(TestRandInit(), CRYPT_SUCCESS);
     ASSERT_EQ(CryptDsaFips1864ValidatePq(algId, NULL, NULL, CRYPT_DSA_FFC_PARAM, &seedTmp, &dsaPara, counter), 0);
+    ASSERT_TRUE(TestIsErrStackEmpty());
+    /* The fixed vector first yields p at i = 5; counter = 6 must not be accepted. */
+    ASSERT_EQ(CryptDsaFips1864ValidatePq(algId, NULL, NULL, CRYPT_DSA_FFC_PARAM, &seedTmp, &dsaPara, counter + 1),
+        CRYPT_DSA_PARA_NOT_EQUAL);
+    ASSERT_EQ(BSL_ERR_GetLastError(), CRYPT_DSA_PARA_NOT_EQUAL);
     ASSERT_TRUE(TestIsErrStackEmpty());
 EXIT:
     TestRandDeInit();

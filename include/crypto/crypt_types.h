@@ -750,6 +750,9 @@ typedef enum {
 
     // sm9
     CRYPT_CTRL_SET_SM9_USER_ID = 900,   /**< SM9 set the user ID. */
+
+    // dsa
+    CRYPT_CTRL_DSA_ACVP_VERIFY_PARAMS = 1000, /**< Verify PQ/G (HITLS_CRYPTO_DSA_GEN_PARA + HITLS_CRYPTO_ACVP_TESTS). */
 } CRYPT_PkeyCtrl;
 
 typedef enum {
