@@ -384,3 +384,51 @@ SDV_BSL_HTTP_UIO_TC040:
 
 A transport would-block is passed through and the transfer resumes on retry
 SDV_BSL_HTTP_UIO_TC041:
+
+SET_EXP_CONTENT_TYPE rejects empty, OWS-padded and all-OWS values
+SDV_BSL_HTTP_CTX_TC034:
+
+OWS before the ';' of a Content-Type parameter is rejected
+SDV_BSL_HTTP_EXCHANGE_TC022A:
+
+The Content-Type comparison is case-insensitive
+SDV_BSL_HTTP_EXCHANGE_TC022B:
+
+Close-delimited response with an empty body is accepted
+SDV_BSL_HTTP_EXCHANGE_TC042:
+
+NUL in a trailing Content-Length byte is rejected
+SDV_BSL_HTTP_NUL_TC001:
+
+NUL between Content-Length digits is rejected
+SDV_BSL_HTTP_NUL_TC002:
+
+NUL before Content-Length digits is rejected
+SDV_BSL_HTTP_NUL_TC003:
+
+NUL in a Content-Type value is rejected
+SDV_BSL_HTTP_NUL_TC004:
+
+NUL in a Transfer-Encoding field name is rejected
+SDV_BSL_HTTP_NUL_TC005:
+
+An empty Content-Length value is rejected
+SDV_BSL_HTTP_NUL_TC006:
+
+An empty Content-Type value is rejected
+SDV_BSL_HTTP_NUL_TC007:
+
+NUL in a header field name is rejected
+SDV_BSL_HTTP_NUL_TC008:
+
+NUL in the status line is rejected
+SDV_BSL_HTTP_NUL_TC009:
+
+A control character in a header value is rejected
+SDV_BSL_HTTP_NUL_TC010:
+
+NUL bytes in the response body are accepted
+SDV_BSL_HTTP_NUL_TC011:
+
+HTAB in a header value is accepted
+SDV_BSL_HTTP_NUL_TC012:
