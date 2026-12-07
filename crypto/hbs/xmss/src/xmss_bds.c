@@ -996,10 +996,11 @@ int32_t XmssBds_TreeRound(XmssBdsState *state, uint32_t leafIdx, uint32_t layer,
     uint32_t restartCount = tau < treehashCount ? tau : treehashCount;
     for (uint32_t i = 0; i < restartCount; i++) {
         uint32_t startIdx = leafIdx + 1U + 3U * (1U << i);
+        bool completed = startIdx >= (1U << hp);
         state->treehash[i].height = i;
-        state->treehash[i].nextIdx = startIdx;
+        state->treehash[i].nextIdx = completed ? 0U : startIdx;
         state->treehash[i].stackUsage = 0;
-        state->treehash[i].completed = (startIdx >= (1U << hp));
+        state->treehash[i].completed = completed;
     }
 
     return CRYPT_SUCCESS;
@@ -1042,6 +1043,7 @@ static int32_t TreehashUpdateOne(XmssBdsState *state, XmssBdsTreehash *treehash,
     uint32_t n = treeCtx->n;
     if (treehash->completed || treehash->nextIdx >= (1U << hp)) {
         treehash->completed = true;
+        treehash->nextIdx = 0;
         return CRYPT_SUCCESS;
     }
 
@@ -1072,6 +1074,7 @@ static int32_t TreehashUpdateOne(XmssBdsState *state, XmssBdsTreehash *treehash,
     if (nodeHeight == treehash->height) {
         memcpy(treehash->node, node, n);
         treehash->completed = true;
+        treehash->nextIdx = 0;
     } else {
         if (state->stackOffset >= XMSS_BDS_MAX_HP + 1U) {
             BSL_ERR_PUSH_ERROR(CRYPT_INVALID_ARG);

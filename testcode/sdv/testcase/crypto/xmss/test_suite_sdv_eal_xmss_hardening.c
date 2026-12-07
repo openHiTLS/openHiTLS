@@ -649,3 +649,42 @@ EXIT:
 /* END_CASE */
 
 
+/**
+ * @test SDV_CRYPTO_XMSSMT_BDS_EXPORT_TREE_TAIL_TC001
+ * @precon XMSSMT enabled.
+ * @brief Generate a key and sign through leaf 27 of the first 32-leaf subtree.
+ * @expect All signatures succeed and private key export includes the BDS state.
+ */
+/* BEGIN_CASE */
+void SDV_CRYPTO_XMSSMT_BDS_EXPORT_TREE_TAIL_TC001(void)
+{
+    CRYPT_EAL_PkeyCtx *pkey = NULL;
+    uint8_t prvSeed[32], prvPrf[32], pubSeed[32], pubRoot[32];
+    uint8_t bdsState[14000];
+    uint8_t signature[10000];
+    const uint8_t message[] = {1, 2, 3};
+    uint64_t index = 0;
+    BSL_Param params[7];
+
+    TestMemInit();
+    ASSERT_EQ(TestRandInit(), CRYPT_SUCCESS);
+    pkey = CRYPT_EAL_PkeyNewCtx(CRYPT_PKEY_XMSSMT);
+    ASSERT_TRUE(pkey != NULL);
+    ASSERT_EQ(CRYPT_EAL_PkeySetParaById(pkey, CRYPT_XMSSMT_SHA2_20_4_256), CRYPT_SUCCESS);
+    ASSERT_EQ(CRYPT_EAL_PkeyGen(pkey), CRYPT_SUCCESS);
+
+    for (uint32_t leaf = 0; leaf < 28U; leaf++) {
+        uint32_t signatureLen = sizeof(signature);
+        ASSERT_EQ(CRYPT_EAL_PkeySign(pkey, 0, message, sizeof(message), signature, &signatureLen), CRYPT_SUCCESS);
+    }
+
+    InitXmssPrvParams(params, &index, prvSeed, prvPrf, pubSeed, pubRoot, sizeof(prvSeed), bdsState, sizeof(bdsState));
+    ASSERT_EQ(CRYPT_EAL_PkeyGetPrvEx(pkey, params), CRYPT_SUCCESS);
+    ASSERT_EQ(index, 28U);
+    ASSERT_TRUE(params[5].useLen > 0);
+
+EXIT:
+    CRYPT_EAL_PkeyFreeCtx(pkey);
+    TestRandDeInit();
+}
+/* END_CASE */

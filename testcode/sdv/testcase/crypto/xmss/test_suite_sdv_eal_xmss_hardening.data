@@ -38,3 +38,6 @@ XMSS: import uninitialized BDS states with illegal stackLevel should be rejected
 SDV_CRYPTO_XMSSMT_BDS_NEXT_TREE_STACK_TC001
 XMSSMT: promoted next tree with stale treehash stack ownership must fail safely
 SDV_CRYPTO_XMSSMT_BDS_TREEHASH_STACK_GUARD_TC001
+
+XMSSMT: export the private key after signing near the end of a subtree
+SDV_CRYPTO_XMSSMT_BDS_EXPORT_TREE_TAIL_TC001
