@@ -383,12 +383,8 @@ static int32_t EsRunGatherGetPair(CRYPT_EAL_Es *es)
     return CRYPT_SUCCESS;
 }
 
-/* Fails the Nth SAL thread create while staying faithful to the shipped
-   pass-through (posix_lock.c SAL_ThreadCreate). BSL_SAL_ThreadClose calls
-   the close hook and then falls through to its own join, so the hook only
-   counts: one count proves the pair helper closed the started worker before
-   returning. The create hook keeps the last created id so a variant that
-   breaks the close can still be reaped deterministically. */
+/* The close callback owns the join. Keep the created id so cleanup can reap
+   the worker if the pair helper fails to call the close callback. */
 static uint32_t g_threadCreateCalls = 0;
 static uint32_t g_threadCreateFailAt = 0;
 static uint32_t g_threadCloseCalls = 0;
@@ -412,8 +408,10 @@ static int32_t EntropyThreadCreateHook(BSL_SAL_ThreadId *thread, void *(*startFu
 
 static void EntropyThreadCloseHook(BSL_SAL_ThreadId thread)
 {
-    (void)thread;
     g_threadCloseCalls++;
+    if (thread != NULL) {
+        (void)pthread_join((pthread_t)(uintptr_t)thread, NULL);
+    }
 }
 
 static const char *EsGetCfMode(uint32_t algId)

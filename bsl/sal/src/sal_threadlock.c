@@ -148,6 +148,7 @@ void BSL_SAL_ThreadClose(BSL_SAL_ThreadId thread)
 {
     if ((g_threadCondCallback.pfThreadClose != NULL) && (g_threadCondCallback.pfThreadClose != BSL_SAL_ThreadClose)) {
         g_threadCondCallback.pfThreadClose(thread);
+        return;
     }
 
 #if (defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN))

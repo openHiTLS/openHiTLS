@@ -47,6 +47,7 @@
 STUB_DEFINE_RET1(void *, BSL_SAL_Malloc, uint32_t);
 STUB_DEFINE_RET2(int32_t, HITLS_X509_CheckKey, HITLS_X509_Cert *, CRYPT_EAL_PkeyCtx *);
 STUB_DEFINE_RET1(int32_t, BSL_SAL_SysTimeGet, BSL_TIME *);
+STUB_DEFINE_RET0(BslUnixTime, BSL_SAL_CurrentSysTimeGet);
 static HITLS_X509_AttrEntry *TestFindCmsAttr(HITLS_X509_Attrs *attrs, BslCid cid)
 {
     if (attrs == NULL) {
@@ -3487,6 +3488,12 @@ EXIT:
     return ret;
 }
 
+static BslUnixTime CmsCertChainVerifyTime(void)
+{
+    /* 2025-12-08 UTC is within the fixture certificate validity period. */
+    return 1765152000;
+}
+
 /**
  * @test   SDV_CMS_SIGN_VERIFY_WITH_CERT_CHAIN_CRL_TC001
  * @title  Sign and verify with certificate chain and CRL
@@ -3508,6 +3515,7 @@ void SDV_CMS_SIGN_VERIFY_WITH_CERT_CHAIN_CRL_TC001(char *basePath, char *msg)
     SKIP_TEST();
 #else
     TestRandInit();
+    STUB_REPLACE(BSL_SAL_CurrentSysTimeGet, CmsCertChainVerifyTime);
     HITLS_CMS *cms = NULL;
     HITLS_CMS *cms2 = NULL;
     BSL_Buffer encode1 = {0};
@@ -3564,6 +3572,7 @@ void SDV_CMS_SIGN_VERIFY_WITH_CERT_CHAIN_CRL_TC001(char *basePath, char *msg)
     ASSERT_EQ(HITLS_CMS_DataVerify(cms2, &msgBuf, verifyParams, NULL), HITLS_PKI_SUCCESS);
 
 EXIT:
+    STUB_RESTORE(BSL_SAL_CurrentSysTimeGet);
     BSL_SAL_FREE(encode1.data);
     BSL_SAL_FREE(encode2.data);
     HITLS_CMS_Free(cms);
