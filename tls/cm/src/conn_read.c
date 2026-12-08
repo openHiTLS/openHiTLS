@@ -222,9 +222,11 @@ static int32_t RecvPostFinishPreprocess(TLS_Ctx *ctx)
         return HITLS_REC_NORMAL_RECV_UNEXPECT_MSG;
     }
 
-    if (HS_IsTimeout(ctx, &isTimeout) != HITLS_SUCCESS || isTimeout) {
+    /* The last flight is kept for 2MSL. The timer of the handshake flights says nothing here: it was started
+     * with the flight before the last one and has run out by the time the peer repeats its Finished. */
+    if (!ctx->isDtls2MslTimerActive || HS_Is2MslTimeout(ctx, &isTimeout) != HITLS_SUCCESS || isTimeout) {
         BSL_LOG_BINLOG_FIXLEN(BINLOG_ID16522, BSL_LOG_LEVEL_ERR, BSL_LOG_BINLOG_TYPE_RUN,
-            "HS_IsTimeout fail or timeout", 0, 0, 0, 0);
+            "HS_Is2MslTimeout fail or timeout", 0, 0, 0, 0);
         REC_RetransmitListClean(ctx->recCtx);
         return HITLS_REC_NORMAL_RECV_UNEXPECT_MSG;
     }

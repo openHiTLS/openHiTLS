@@ -3485,6 +3485,82 @@ EXIT:
 /* END_CASE */
 
 /* @
+* @test UT_TLS_DTLS_CONSISTENCY_RETRANSMIT_TC011
+* @spec -
+* @title Testing the behavior of server when the handshake flight timer has expired but the 2MSL timer
+*        is still active, and the client sends its finish to server after handshake
+* @precon nan
+* @brief 1. Use the default configuration items to configure the client and server and do handshake. Expected result 1.
+* 2. Expire the server's handshake flight timer while the 2MSL timer is still active. Expected result 2.
+* 3. After handshake, client send finish to server. Expected result 3.
+* @expect 1. The handshake is successful.
+* 2. The server's flight timer is expired and the 2MSL timer is active.
+* 3. Whether the finish message is accepted is governed by the 2MSL timer instead of the flight timer:
+*    the server accepts the finish message, keeps its last flight queued, and retransmits the last flight.
+*    The server goes back to the handshaking state (TRY_RECV_FINISH) while re-sending the last flight,
+*    and the client stays in the transporting state.
+* @prior Level 1
+* @auto TRUE
+@ */
+/* BEGIN_CASE */
+void UT_TLS_DTLS_CONSISTENCY_RETRANSMIT_TC011()
+{
+    FRAME_Init();
+    HITLS_Config *tlsConfig = HITLS_CFG_NewDTLS12Config();
+    tlsConfig->isSupportRenegotiation = true;
+    tlsConfig->isSupportSessionTicket = false;
+    ASSERT_TRUE(tlsConfig != NULL);
+    FRAME_LinkObj *client = FRAME_CreateLink(tlsConfig, BSL_UIO_UDP);
+    FRAME_LinkObj *server = FRAME_CreateLink(tlsConfig, BSL_UIO_UDP);
+    ASSERT_TRUE(client != NULL);
+    ASSERT_TRUE(server != NULL);
+    HITLS_Ctx *clientTlsCtx = FRAME_GetTlsCtx(client);
+    HITLS_Ctx *serverTlsCtx = FRAME_GetTlsCtx(server);
+    ASSERT_TRUE(FRAME_CreateConnection(client, server, true, HS_STATE_BUTT) == HITLS_SUCCESS);
+    ASSERT_TRUE(serverTlsCtx->state == CM_STATE_TRANSPORTING);
+    ASSERT_TRUE(clientTlsCtx->state == CM_STATE_TRANSPORTING);
+
+    RecRetransmitList *retransmitList = &serverTlsCtx->recCtx->retransmitList;
+    ASSERT_TRUE(LIST_IS_EMPTY(&retransmitList->head) == false);
+    ASSERT_TRUE(serverTlsCtx->isDtls2MslTimerActive == true);
+    // Simulate the peer retransmitting long after the last flight was sent: the handshake flight timer
+    // has expired while the 2MSL timer is still active.
+    sleep(2);
+
+    uint32_t sendFinishLen = 24;
+    // construct finish message with DTLS header
+    uint8_t sendfinish[24] = {0x14, 0x00, 0x00, 0x0c, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0c,
+                              0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01};
+    ASSERT_EQ(REC_Write(clientTlsCtx, REC_TYPE_HANDSHAKE, sendfinish, sendFinishLen), HITLS_SUCCESS);
+    ASSERT_EQ(FRAME_TrasferMsgBetweenLink(client, server), HITLS_SUCCESS);
+
+    uint8_t readBuf[READ_BUF_SIZE] = {0};
+    uint32_t readLen = 0;
+    ASSERT_EQ(HITLS_Read(serverTlsCtx, readBuf, READ_BUF_SIZE, &readLen), HITLS_REC_NORMAL_IO_BUSY);
+
+    FrameUioUserData *ioUserData = BSL_UIO_GetUserData(server->io);
+    uint8_t *sndBuf = ioUserData->sndMsg.msg;
+    uint32_t sndLen = ioUserData->sndMsg.len;
+    // the content of the buffer should be a CCS message
+    ASSERT_EQ(sndLen, 14);
+    uint8_t target[] = {0x14, 0xfe, 0xfd, 0x00, 0x00, 0x00, 0x00, 0x00,
+                        0x00, 0x00, 0x05, 0x00, 0x01, 0x01};
+    ASSERT_TRUE(memcmp(sndBuf, target, 14) == 0);
+    ASSERT_TRUE(serverTlsCtx->state == CM_STATE_HANDSHAKING);
+    ASSERT_TRUE(serverTlsCtx->hsCtx->state == TRY_RECV_FINISH);
+    ASSERT_TRUE(clientTlsCtx->state == CM_STATE_TRANSPORTING);
+
+    /* The last flight must be kept queued so the server can keep retransmitting it. */
+    ASSERT_TRUE(LIST_IS_EMPTY(&retransmitList->head) == false);
+
+EXIT:
+    HITLS_CFG_FreeConfig(tlsConfig);
+    FRAME_FreeLink(client);
+    FRAME_FreeLink(server);
+}
+/* END_CASE */
+
+/* @
 * @test UT_TLS_DTLS_CONSISTENCY_RFC5246_CONSUME_HANDSHAKE_LENGTH_TC001
 * @spec -
 * @title ConsumeHandshakeMessage should validate length after reading header.
