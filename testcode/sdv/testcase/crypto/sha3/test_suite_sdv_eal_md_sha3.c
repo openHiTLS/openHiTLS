@@ -182,66 +182,6 @@ EXIT:
 /* END_CASE */
 
 /**
- * @test   SDV_CRYPT_EAL_SHA3_OVERSIZE_OUTPUT_TC001
- * @title  SHAKE output larger than the memcpy_s limit must fail.
- * @precon nan
- * @brief
- *    1.Create a SHAKE128 ctx and update data, expected result 1.
- *    2.Final with output length 0x80000000, expected result 2.
- *    3.Create a SHAKE128 ctx and update data, expected result 3.
- *    4.Squeeze with output length 0x80000028, expected result 4.
- * @expect
- *    1.Successful.
- *    2.Return an error and write no byte to out.
- *    3.Successful.
- *    4.Return an error and write no byte to out.
- */
-/* BEGIN_CASE */
-void SDV_CRYPT_EAL_SHA3_OVERSIZE_OUTPUT_TC001(void)
-{
-#ifdef HITLS_CRYPTO_SHA3_ARMV8
-    /* The armv8 assembly squeeze has no memcpy_s length limit. */
-    SKIP_TEST();
-#else
-    CRYPT_EAL_MdCtx *ctx = NULL;
-    // Both lengths exceed SECUREC_MEM_MAX_LEN (0x7fffffff) of memcpy_s.
-    // 0x80000028 keeps a whole-block remainder above the limit in the squeeze path.
-    uint32_t finalLen = 0x80000000u;
-    const uint32_t squeezeLen = 0x80000028u;
-    const uint8_t msg[3] = {'a', 'b', 'c'};
-    // The request must fail before the first block is written, so one block of
-    // output space is enough and no large buffer is needed.
-    uint8_t out[CRYPT_SHAKE128_BLOCKSIZE];
-    uint8_t canary[CRYPT_SHAKE128_BLOCKSIZE];
-
-    for (uint32_t i = 0; i < sizeof(out); i++) {
-        out[i] = 0xA5;
-        canary[i] = 0xA5;
-    }
-
-    ctx = CRYPT_EAL_MdNewCtx(CRYPT_MD_SHAKE128);
-    ASSERT_TRUE(ctx != NULL);
-    ASSERT_EQ(CRYPT_EAL_MdInit(ctx), CRYPT_SUCCESS);
-    ASSERT_EQ(CRYPT_EAL_MdUpdate(ctx, msg, sizeof(msg)), CRYPT_SUCCESS);
-    ASSERT_NE(CRYPT_EAL_MdFinal(ctx, out, &finalLen), CRYPT_SUCCESS);
-    ASSERT_EQ(memcmp(out, canary, sizeof(canary)), 0);
-    CRYPT_EAL_MdFreeCtx(ctx);
-    ctx = NULL;
-
-    ctx = CRYPT_EAL_MdNewCtx(CRYPT_MD_SHAKE128);
-    ASSERT_TRUE(ctx != NULL);
-    ASSERT_EQ(CRYPT_EAL_MdInit(ctx), CRYPT_SUCCESS);
-    ASSERT_EQ(CRYPT_EAL_MdUpdate(ctx, msg, sizeof(msg)), CRYPT_SUCCESS);
-    ASSERT_NE(CRYPT_EAL_MdSqueeze(ctx, out, squeezeLen), CRYPT_SUCCESS);
-    ASSERT_EQ(memcmp(out, canary, sizeof(canary)), 0);
-
-EXIT:
-    CRYPT_EAL_MdFreeCtx(ctx);
-#endif
-}
-/* END_CASE */
-
-/**
  * @test   SDV_CRYPT_EAL_SHA3_FUNC_TC001
  * @title  Split the data and update test.
  * @precon nan

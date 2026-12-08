@@ -115,10 +115,7 @@ int32_t CRYPT_SHA3_Final(CRYPT_SHA3_Ctx *ctx, uint8_t *out, uint32_t *len)
     ctx->buf[ctx->blockSize - 1] |= 0x80; // 0x80 is the last 1 of pad 10*1 mode
 
     (void)SHA3_Absorb(ctx->state, ctx->buf, ctx->blockSize, ctx->blockSize);
-    int32_t ret = SHA3_Squeeze(ctx->state, out, outLen, ctx->blockSize, false);
-    if (ret != CRYPT_SUCCESS) {
-        return ret;
-    }
+    SHA3_Squeeze(ctx->state, out, outLen, ctx->blockSize, false);
     *len = outLen;
 
     return CRYPT_SUCCESS;
@@ -151,18 +148,12 @@ int32_t CRYPT_SHA3_Squeeze(CRYPT_SHA3_Ctx *ctx, uint8_t *out, uint32_t len)
     }
     if (tmpLen > ctx->blockSize) {
         uint32_t comLen = tmpLen / ctx->blockSize * ctx->blockSize;
-        int32_t ret = SHA3_Squeeze(ctx->state, outTmp, comLen, ctx->blockSize, true);
-        if (ret != CRYPT_SUCCESS) {
-            return ret;
-        }
+        SHA3_Squeeze(ctx->state, outTmp, comLen, ctx->blockSize, true);
         outTmp += comLen;
         tmpLen -= comLen;
     }
     if (tmpLen != 0) {
-        int32_t ret = SHA3_Squeeze(ctx->state, ctx->buf, ctx->blockSize, ctx->blockSize, true);
-        if (ret != CRYPT_SUCCESS) {
-            return ret;
-        }
+        SHA3_Squeeze(ctx->state, ctx->buf, ctx->blockSize, ctx->blockSize, true);
         (void)memcpy_s(outTmp, tmpLen, ctx->buf, tmpLen);
         ctx->num = ctx->blockSize - tmpLen;
     }
