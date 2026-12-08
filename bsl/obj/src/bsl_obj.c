@@ -558,6 +558,7 @@ static int32_t InsertOidInfoToHashTable(int32_t cid, BslOidInfo *oidInfo)
     ret = BSL_HASH_At(g_oidHashTable, (uintptr_t)cid, (uintptr_t *)&checkInfo);
     if (ret == BSL_SUCCESS) {
         (void)BSL_SAL_ThreadUnlock(g_oidHashRwLock);
+        FreeBslOidInfo(oidInfo);
         return BSL_SUCCESS;
     }
 

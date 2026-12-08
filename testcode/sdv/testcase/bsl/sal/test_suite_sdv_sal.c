@@ -22,6 +22,8 @@
 #include "bsl_sal.h"
 #include "bsl_errno.h"
 #include "sal_atomic.h"
+#include "sal_lockimpl.h"
+#include "stub_utils.h"
 
 #define TEST_THREAD_DEFAULT_TC001_WRITE_CNT 100000
 #define TEST_WRITE_PID_CNT 2
@@ -868,6 +870,52 @@ void SDV_BSL_SAL_CALLBACK_CTRL_FUNC_TC001(void)
 #endif
 EXIT:
     return;
+#endif
+}
+/* END_CASE */
+
+#if defined(HITLS_BSL_SAL_THREAD) && defined(HITLS_BSL_SAL_LINUX)
+STUB_DEFINE_VOID1(SAL_ThreadClose, BSL_SAL_ThreadId);
+
+static int g_userThreadCloseCnt = 0;
+static int g_builtinThreadCloseCnt = 0;
+
+static void TestUserThreadClose(BSL_SAL_ThreadId thread)
+{
+    (void)thread;
+    g_userThreadCloseCnt++;
+}
+
+static void TestBuiltinThreadCloseStub(BSL_SAL_ThreadId thread)
+{
+    (void)thread;
+    g_builtinThreadCloseCnt++;
+}
+#endif
+
+/**
+ * @test UT_BSL_SAL_THREAD_CLOSE_DISPATCH_TC001
+ * @title A registered thread-close callback replaces the built-in close
+ * @precon Thread support and the Linux SAL backend are enabled
+ * @brief Register a user callback and invoke thread close with the built-in close stubbed.
+ * @expect The user callback runs once and the built-in close is not called.
+ */
+/* BEGIN_CASE */
+void UT_BSL_SAL_THREAD_CLOSE_DISPATCH_TC001(void)
+{
+#if !defined(HITLS_BSL_SAL_THREAD) || !defined(HITLS_BSL_SAL_LINUX)
+    SKIP_TEST();
+#else
+    g_userThreadCloseCnt = 0;
+    g_builtinThreadCloseCnt = 0;
+    ASSERT_EQ(BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_CLOSE_CB_FUNC, TestUserThreadClose), BSL_SUCCESS);
+    STUB_REPLACE(SAL_ThreadClose, TestBuiltinThreadCloseStub);
+    BSL_SAL_ThreadClose((BSL_SAL_ThreadId)(uintptr_t)0x1234);
+    ASSERT_EQ(g_userThreadCloseCnt, 1);
+    ASSERT_EQ(g_builtinThreadCloseCnt, 0);
+EXIT:
+    STUB_RESTORE(SAL_ThreadClose);
+    (void)BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_CLOSE_CB_FUNC, NULL);
 #endif
 }
 /* END_CASE */

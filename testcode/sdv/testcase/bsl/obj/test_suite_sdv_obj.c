@@ -26,6 +26,7 @@
 #include "bsl_obj.h"
 #include "bsl_obj_internal.h"
 #include "bsl_hash.h"
+#include "stub_utils.h"
 /* END_HEADER */
 
 extern BslOidInfo g_oidTable[];
@@ -374,5 +375,68 @@ void SDV_BSL_OID_LENGTH_CHECK_TC001()
     ASSERT_TRUE(totalCount == passedCount + KNOWN_EXCEPTIONS);
 EXIT:
     return;
+}
+/* END_CASE */
+
+#ifdef HITLS_BSL_OBJ_CUSTOM
+STUB_DEFINE_RET3(int32_t, BSL_HASH_At, const BSL_HASH_Hash *, uintptr_t, uintptr_t *);
+STUB_DEFINE_VOID1(BSL_SAL_Free, void *);
+
+static int g_stubHashAtCnt = 0;
+static int g_dupOidFreeCnt = 0;
+
+static int32_t StubHashAtFoundOnSecondCall(const BSL_HASH_Hash *hash, uintptr_t key, uintptr_t *value)
+{
+    (void)hash;
+    (void)key;
+    g_stubHashAtCnt++;
+    if (g_stubHashAtCnt == 1) {
+        return BSL_INTERNAL_EXCEPTION;
+    }
+    if (value != NULL) {
+        *value = 0;
+    }
+    return BSL_SUCCESS;
+}
+
+static void CountDupOidFree(void *ptr)
+{
+    if (ptr != NULL) {
+        g_dupOidFreeCnt++;
+    }
+    get_real_BSL_SAL_Free()(ptr);
+}
+#endif
+
+/**
+ * @test UT_BSL_OBJ_CREATE_DUP_INSERT_TC001
+ * @title Free the unused OID info when a concurrent insert is detected
+ * @precon Custom OID support is enabled
+ * @brief Simulate a missing OID at pre-check and a duplicate under the write lock.
+ * @expect Creation succeeds and the OID bytes, name and info are freed.
+ */
+/* BEGIN_CASE */
+void UT_BSL_OBJ_CREATE_DUP_INSERT_TC001(void)
+{
+#ifndef HITLS_BSL_OBJ_CUSTOM
+    SKIP_TEST();
+#else
+    static char oidData[] = "\52\206\110\206\367\15\1\11\33";
+    static char warmOid[] = "\52\206\110\206\367\15\1\11\34";
+
+    BSL_OBJ_FreeHashTable();
+    ASSERT_EQ(BSL_OBJ_Create(warmOid, sizeof(warmOid), "WARM-OID", BSL_CID_MAX + 2), BSL_SUCCESS);
+    g_stubHashAtCnt = 0;
+    g_dupOidFreeCnt = 0;
+    STUB_REPLACE(BSL_HASH_At, StubHashAtFoundOnSecondCall);
+    STUB_REPLACE(BSL_SAL_Free, CountDupOidFree);
+    ASSERT_EQ(BSL_OBJ_Create(oidData, sizeof(oidData), "DUP-OID", BSL_CID_MAX + 1), BSL_SUCCESS);
+    ASSERT_EQ(g_stubHashAtCnt, 2);
+    ASSERT_EQ(g_dupOidFreeCnt, 3);
+EXIT:
+    STUB_RESTORE(BSL_SAL_Free);
+    STUB_RESTORE(BSL_HASH_At);
+    BSL_OBJ_FreeHashTable();
+#endif
 }
 /* END_CASE */
