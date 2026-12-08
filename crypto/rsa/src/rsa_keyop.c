@@ -155,7 +155,16 @@ int32_t CRYPT_RSA_SetPrvKey(CRYPT_RSA_Ctx *ctx, const CRYPT_RsaPrv *prv)
     RSA_BlindFreeCtx(ctx->scBlind);
     ctx->scBlind = newCtx->scBlind;
 #endif
-
+#ifdef HITLS_CRYPTO_RSA_BSSA
+    // reset blindParam
+    if (ctx->blindParam != NULL) {
+        if (ctx->blindParam->type == RSABSSA) {
+            RSA_BlindFreeCtx(ctx->blindParam->para.bssa);
+        }
+        BSL_SAL_Free(ctx->blindParam);
+        ctx->blindParam = NULL;
+    }
+#endif
     ctx->prvKey = newCtx->prvKey;
     ctx->pad = newCtx->pad;
 

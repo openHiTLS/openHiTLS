@@ -573,6 +573,10 @@ static int32_t MsgEncode(const CryptSlhDsaCtx *ctx, int32_t algId, const uint8_t
         }
         RETURN_RET_IF_ERR(SafeAddU32(mpLen, 2 + oid->octetLen, &mpLen), ret);
         prehashLen = GetMdSize(md, algId);
+        if (prehashLen < 2 * ctx->para.n) {
+            BSL_ERR_PUSH_ERROR(CRYPT_SLHDSA_ERR_PREHASH_ID_NOT_SUPPORTED);
+            return CRYPT_SLHDSA_ERR_PREHASH_ID_NOT_SUPPORTED;
+        }
         const CRYPT_ConstData constData = {data, dataLen};
         ret = CRYPT_CalcHash(NULL, md, &constData, 1, prehash, &prehashLen);
         if (ret != CRYPT_SUCCESS) {

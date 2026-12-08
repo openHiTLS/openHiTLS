@@ -26,3 +26,6 @@ SDV_CRYPTO_SLH_DSA_CONTEXT_ATOMICITY_TC001:
 
 SLH_DSA: prehash mode controls signing and verification consistently
 SDV_CRYPTO_SLH_DSA_MODE_CONSISTENCY_TC001:
+
+SLHDSA prehash mode should reject weak hash function
+SDV_CRYPTO_SLH_DSA_REJECT_WEAK_HASH_TC001
