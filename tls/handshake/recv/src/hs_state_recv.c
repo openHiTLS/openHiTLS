@@ -732,7 +732,7 @@ static int32_t DtlsGetCompleteHandshakeMsg(TLS_Ctx *ctx, HS_MsgInfo *hsMsgInfo, 
     Dtls13CleanRetransmitOnNextFlight(ctx, hsMsgInfo);
 
     if (hsMsgInfo->sequence != ctx->hsCtx->expectRecvSeq) {
-        if (GET_VERSION_FROM_CTX(ctx) == HITLS_VERSION_DTLS13) {
+        if (ctx->negotiatedInfo.version == HITLS_VERSION_DTLS13) {
             return DtlsDisorderMsgProcess(ctx, hsMsgInfo);
         }
         /* When the hello verify request is lost, only a complete repeated initial ClientHello

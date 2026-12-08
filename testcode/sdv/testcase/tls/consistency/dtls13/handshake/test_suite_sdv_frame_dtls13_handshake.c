@@ -5250,6 +5250,89 @@ EXIT:
 /* END_CASE */
 
 /** @
+* @test SDV_TLS_DTLS13_HANDSHAKE_CONSISTENCY_FUNC_TC069
+* @spec -
+* @title DTLS1.3-capable server answers the retransmitted initial ClientHello after a lost HelloVerifyRequest.
+* @precon nan
+* @brief
+*    1. Create a DTLS1.2-only client and a DTLS1.2+DTLS1.3 server with DTLS1.2 cookie exchange enabled.
+*    2. Let the client send the initial ClientHello and the server answer a HelloVerifyRequest, then drop the HelloVerifyRequest.
+*    3. Expire the client timer and call HITLS_DtlsProcessTimeout to retransmit the initial ClientHello to the server.
+*    4. Feed the retransmitted initial ClientHello to the server and complete the handshake.
+* @expect
+*    1. The server answers the retransmitted initial ClientHello with a new HelloVerifyRequest instead of discarding it.
+*    2. The handshake completes and negotiates DTLS1.2, and the server random carries the TLS1.2 downgrade marker.
+@ */
+/* BEGIN_CASE */
+void SDV_TLS_DTLS13_HANDSHAKE_CONSISTENCY_FUNC_TC069(void)
+{
+    HITLS_Config *clientConfig = NULL;
+    HITLS_Config *serverConfig = NULL;
+    FRAME_LinkObj *client = NULL;
+    FRAME_LinkObj *server = NULL;
+    uint8_t retransBuf[MAX_RECORD_LENTH] = {0};
+    uint32_t retransLen = 0;
+    uint8_t dropBuf[MAX_RECORD_LENTH] = {0};
+    uint32_t dropLen = 0;
+    uint8_t serverRandom[RANDOM_SIZE] = {0};
+    uint32_t randomSize = sizeof(serverRandom);
+    int32_t ret;
+
+    FRAME_Init();
+
+    clientConfig = HITLS_CFG_NewDTLS12Config();
+    ASSERT_TRUE(clientConfig != NULL);
+    serverConfig = HITLS_CFG_NewDTLSConfig();
+    ASSERT_TRUE(NewDtlsConfigSupportsDtls12AndDtls13(serverConfig));
+    ASSERT_EQ(HITLS_CFG_SetDtlsCookieExchangeSupport(serverConfig, true), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_CFG_SetSessionTicketSupport(serverConfig, false), HITLS_SUCCESS);
+
+    client = FRAME_CreateLink(clientConfig, BSL_UIO_UDP);
+    ASSERT_TRUE(client != NULL);
+    server = FRAME_CreateLink(serverConfig, BSL_UIO_UDP);
+    ASSERT_TRUE(server != NULL);
+
+    /* The client sends the initial ClientHello and the server answers a HelloVerifyRequest. */
+    ASSERT_EQ(FRAME_CreateConnection(client, server, false, TRY_RECV_CLIENT_HELLO), HITLS_SUCCESS);
+    ret = HITLS_Accept(server->ssl);
+    ASSERT_TRUE(IsFrameIoPendingRet(ret));
+    ASSERT_TRUE(IsDtls12HelloVerifyRequestBuffered(server));
+
+    /* Drop the HelloVerifyRequest, which is lost in the network. */
+    ASSERT_EQ(FRAME_TransportSendMsg(server->io, dropBuf, sizeof(dropBuf), &dropLen), HITLS_SUCCESS);
+    ASSERT_TRUE(dropLen != 0);
+
+    /* The client timer expires and the initial ClientHello is retransmitted. */
+    sleep(2);
+    ASSERT_EQ(HITLS_DtlsProcessTimeout(client->ssl), HITLS_SUCCESS);
+    ASSERT_EQ(FRAME_TransportSendMsg(client->io, retransBuf, sizeof(retransBuf), &retransLen), HITLS_SUCCESS);
+    ASSERT_TRUE(retransLen != 0);
+
+    /* The server answers the retransmitted initial ClientHello with a new HelloVerifyRequest. */
+    ASSERT_EQ(FRAME_TransportRecMsg(server->io, retransBuf, retransLen), HITLS_SUCCESS);
+    ret = HITLS_Accept(server->ssl);
+    ASSERT_TRUE(IsFrameIoPendingRet(ret));
+    ASSERT_TRUE(IsDtls12HelloVerifyRequestBuffered(server));
+
+    /* The recovered cookie exchange completes the DTLS1.2 handshake. */
+    ASSERT_EQ(FRAME_CreateConnection(client, server, true, HS_STATE_BUTT), HITLS_SUCCESS);
+    ASSERT_EQ(client->ssl->state, CM_STATE_TRANSPORTING);
+    ASSERT_EQ(server->ssl->state, CM_STATE_TRANSPORTING);
+    ASSERT_EQ(client->ssl->negotiatedInfo.version, HITLS_VERSION_DTLS12);
+    ASSERT_EQ(server->ssl->negotiatedInfo.version, HITLS_VERSION_DTLS12);
+    ASSERT_EQ(HITLS_GetHsRandom(server->ssl, serverRandom, &randomSize, false), HITLS_SUCCESS);
+    ASSERT_EQ(randomSize, RANDOM_SIZE);
+    ASSERT_TRUE(ServerRandomHasTls12Downgrade(serverRandom));
+
+EXIT:
+    HITLS_CFG_FreeConfig(clientConfig);
+    HITLS_CFG_FreeConfig(serverConfig);
+    FRAME_FreeLink(client);
+    FRAME_FreeLink(server);
+}
+/* END_CASE */
+
+/** @
 * @test SDV_TLS_DTLS13_EPOCH2_APP_ALERT_TC001
 * @spec -
 * @title DTLS1.3 server terminates when receiving epoch-2 APP data after handshake.
