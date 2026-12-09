@@ -92,7 +92,7 @@ static void *CRYPT_EAL_IsoRandNewCtx(CRYPT_EAL_IsoProvCtx *provCtx, int32_t algI
     return randCtx;
 }
 
-static void *CRYPT_EAL_IsoRandNewCtxWrapper(CRYPT_EAL_IsoProvCtx *provCtx, int32_t algId, BSL_Param *param)
+static void *CRYPT_EAL_IsoRandNewCtxWrapper(void *provCtx, int32_t algId, BSL_Param *param)
 {
     if (provCtx == NULL) {
         BSL_ERR_PUSH_ERROR(CRYPT_NULL_INPUT);
@@ -103,7 +103,7 @@ static void *CRYPT_EAL_IsoRandNewCtxWrapper(CRYPT_EAL_IsoProvCtx *provCtx, int32
         BSL_ERR_PUSH_ERROR(CRYPT_MEM_ALLOC_FAIL);
         return NULL;
     }
-    void *randCtx = CRYPT_EAL_IsoRandNewCtx(provCtx, algId, param);
+    void *randCtx = CRYPT_EAL_IsoRandNewCtx((CRYPT_EAL_IsoProvCtx *)provCtx, algId, param);
     if (randCtx == NULL) {
         BSL_SAL_FREE(ctx);
         BSL_ERR_PUSH_ERROR(CRYPT_MEM_ALLOC_FAIL);
@@ -115,81 +115,87 @@ static void *CRYPT_EAL_IsoRandNewCtxWrapper(CRYPT_EAL_IsoProvCtx *provCtx, int32
     return ctx;
 }
 
-static int32_t DRBG_InstantiateWrapper(IsoRandCtx *ctx, const uint8_t *person, uint32_t persLen, BSL_Param *param)
+static int32_t DRBG_InstantiateWrapper(void *ctx, const uint8_t *person, uint32_t persLen, BSL_Param *param)
 {
     (void)param;
-    if (ctx == NULL) {
+    IsoRandCtx *isoCtx = (IsoRandCtx *)ctx;
+    if (isoCtx == NULL) {
         BSL_ERR_PUSH_ERROR(CRYPT_NULL_INPUT);
         return CRYPT_NULL_INPUT;
     }
-    int32_t ret = CRYPT_Iso_Log(ctx->provCtx, CRYPT_EVENT_SETSSP, CRYPT_ALGO_RAND, ctx->algId);
+    int32_t ret = CRYPT_Iso_Log(isoCtx->provCtx, CRYPT_EVENT_SETSSP, CRYPT_ALGO_RAND, isoCtx->algId);
     if (ret != CRYPT_SUCCESS) {
         return ret;
     }
-    return DRBG_Instantiate(ctx->ctx, person, persLen);
+    return DRBG_Instantiate(isoCtx->ctx, person, persLen);
 }
 
-static int32_t DRBG_UninstantiateWrapper(IsoRandCtx *ctx)
+static int32_t DRBG_UninstantiateWrapper(void *ctx)
 {
-    if (ctx == NULL) {
+    IsoRandCtx *isoCtx = (IsoRandCtx *)ctx;
+    if (isoCtx == NULL) {
         BSL_ERR_PUSH_ERROR(CRYPT_NULL_INPUT);
         return CRYPT_NULL_INPUT;
     }
-    int32_t ret = CRYPT_Iso_Log(ctx->provCtx, CRYPT_EVENT_ZERO, CRYPT_ALGO_RAND, ctx->algId);
+    int32_t ret = CRYPT_Iso_Log(isoCtx->provCtx, CRYPT_EVENT_ZERO, CRYPT_ALGO_RAND, isoCtx->algId);
     if (ret != CRYPT_SUCCESS) {
         return ret;
     }
-    return DRBG_Uninstantiate(ctx->ctx);
+    return DRBG_Uninstantiate(isoCtx->ctx);
 }
 
-static int32_t DRBG_GenerateBytesWrapper(IsoRandCtx *ctx, uint8_t *out, uint32_t outLen, const uint8_t *adin,
+static int32_t DRBG_GenerateBytesWrapper(void *ctx, uint8_t *out, uint32_t outLen, const uint8_t *adin,
     uint32_t adinLen, BSL_Param *param)
 {
     (void)param;
-    if (ctx == NULL) {
+    IsoRandCtx *isoCtx = (IsoRandCtx *)ctx;
+    if (isoCtx == NULL) {
         BSL_ERR_PUSH_ERROR(CRYPT_NULL_INPUT);
         return CRYPT_NULL_INPUT;
     }
-    int32_t ret = CRYPT_Iso_Log(ctx->provCtx, CRYPT_EVENT_RANDGEN, CRYPT_ALGO_RAND, ctx->algId);
+    int32_t ret = CRYPT_Iso_Log(isoCtx->provCtx, CRYPT_EVENT_RANDGEN, CRYPT_ALGO_RAND, isoCtx->algId);
     if (ret != CRYPT_SUCCESS) {
         return ret;
     }
-    return DRBG_GenerateBytes(ctx->ctx, out, outLen, adin, adinLen);
+    return DRBG_GenerateBytes(isoCtx->ctx, out, outLen, adin, adinLen);
 }
 
-static int32_t DRBG_ReseedWrapper(IsoRandCtx *ctx, const uint8_t *adin, uint32_t adinLen, BSL_Param *param)
+static int32_t DRBG_ReseedWrapper(void *ctx, const uint8_t *adin, uint32_t adinLen, BSL_Param *param)
 {
     (void)param;
-    if (ctx == NULL) {
+    IsoRandCtx *isoCtx = (IsoRandCtx *)ctx;
+    if (isoCtx == NULL) {
         BSL_ERR_PUSH_ERROR(CRYPT_NULL_INPUT);
         return CRYPT_NULL_INPUT;
     }
-    int32_t ret = CRYPT_Iso_Log(ctx->provCtx, CRYPT_EVENT_SETSSP, CRYPT_ALGO_RAND, ctx->algId);
+    int32_t ret = CRYPT_Iso_Log(isoCtx->provCtx, CRYPT_EVENT_SETSSP, CRYPT_ALGO_RAND, isoCtx->algId);
     if (ret != CRYPT_SUCCESS) {
         return ret;
     }
-    return DRBG_Reseed(ctx->ctx, adin, adinLen);
+    return DRBG_Reseed(isoCtx->ctx, adin, adinLen);
 }
 
-static int32_t DRBG_CtrlWrapper(IsoRandCtx *ctx, int32_t opt, void *val, uint32_t len)
+static int32_t DRBG_CtrlWrapper(void *ctx, int32_t opt, void *val, uint32_t len)
 {
-    if (ctx == NULL) {
+    IsoRandCtx *isoCtx = (IsoRandCtx *)ctx;
+    if (isoCtx == NULL) {
         BSL_ERR_PUSH_ERROR(CRYPT_NULL_INPUT);
         return CRYPT_NULL_INPUT;
     }
-    return DRBG_Ctrl(ctx->ctx, opt, val, len);
+    return DRBG_Ctrl(isoCtx->ctx, opt, val, len);
 }
 
-static void DRBG_FreeWrapper(IsoRandCtx *ctx)
+static void DRBG_FreeWrapper(void *ctx)
 {
-    if (ctx == NULL) {
+    IsoRandCtx *isoCtx = (IsoRandCtx *)ctx;
+    if (isoCtx == NULL) {
         return;
     }
-    (void)CRYPT_Iso_Log(ctx->provCtx, CRYPT_EVENT_ZERO, CRYPT_ALGO_RAND, ctx->algId);
-    if (ctx->ctx != NULL) {
-        DRBG_Free(ctx->ctx);
+    (void)CRYPT_Iso_Log(isoCtx->provCtx, CRYPT_EVENT_ZERO, CRYPT_ALGO_RAND, isoCtx->algId);
+    if (isoCtx->ctx != NULL) {
+        DRBG_Free(isoCtx->ctx);
     }
-    BSL_SAL_Free(ctx);
+    BSL_SAL_Free(isoCtx);
 }
 #endif
 

@@ -44,9 +44,10 @@ static void GetDefaultSeed(const CRYPT_EAL_DefProvCtx *provCtx, BSL_Param *param
 }
 #endif
 
-static void *DRBG_DefRandNewCtx(CRYPT_EAL_DefProvCtx *provCtx, int32_t algId, BSL_Param *param)
+static void *DRBG_DefRandNewCtx(void *provCtx, int32_t algId, BSL_Param *param)
 {
-    void *libCtx = provCtx == NULL ? NULL : provCtx->libCtx;
+    CRYPT_EAL_DefProvCtx *defProvCtx = (CRYPT_EAL_DefProvCtx *)provCtx;
+    void *libCtx = defProvCtx == NULL ? NULL : defProvCtx->libCtx;
     void *randCtx = NULL;
 #ifdef HITLS_CRYPTO_ASM_CHECK
     if (CRYPT_ASMCAP_Drbg(algId) != CRYPT_SUCCESS) {
@@ -72,12 +73,12 @@ static void *DRBG_DefRandNewCtx(CRYPT_EAL_DefProvCtx *provCtx, int32_t algId, BS
     }
     if (param == NULL || getEnt == NULL) {
 #ifdef HITLS_CRYPTO_ENTROPY
-        if (provCtx == NULL) {
+        if (defProvCtx == NULL) {
             BSL_ERR_PUSH_ERROR(CRYPT_INVALID_ARG);
             return NULL;
         }
         BSL_Param defaultParam[6] = {BSL_PARAM_END};
-        GetDefaultSeed(provCtx, defaultParam);
+        GetDefaultSeed(defProvCtx, defaultParam);
         return DRBG_NewEx(libCtx, algId, defaultParam);
 #else
         BSL_ERR_PUSH_ERROR(CRYPT_INVALID_ARG);
@@ -92,14 +93,29 @@ static void *DRBG_DefRandNewCtx(CRYPT_EAL_DefProvCtx *provCtx, int32_t algId, BS
     return randCtx;
 }
 
+static int32_t DRBG_UninstantiateWrapper(void *ctx)
+{
+    return DRBG_Uninstantiate((DRBG_Ctx *)ctx);
+}
+
+static int32_t DRBG_CtrlWrapper(void *ctx, int32_t cmd, void *val, uint32_t valLen)
+{
+    return DRBG_Ctrl((DRBG_Ctx *)ctx, cmd, val, valLen);
+}
+
+static void DRBG_FreeWrapper(void *ctx)
+{
+    DRBG_Free((DRBG_Ctx *)ctx);
+}
+
 const CRYPT_EAL_Func g_defEalRand[] = {
     {CRYPT_EAL_IMPLRAND_DRBGNEWCTX, (CRYPT_EAL_ImplRandDrbgNewCtx)DRBG_DefRandNewCtx},
     {CRYPT_EAL_IMPLRAND_DRBGINST, (CRYPT_EAL_ImplRandDrbgInst)DRBG_InstantiateWrapper},
-    {CRYPT_EAL_IMPLRAND_DRBGUNINST, (CRYPT_EAL_ImplRandDrbgUnInst)DRBG_Uninstantiate},
+    {CRYPT_EAL_IMPLRAND_DRBGUNINST, (CRYPT_EAL_ImplRandDrbgUnInst)DRBG_UninstantiateWrapper},
     {CRYPT_EAL_IMPLRAND_DRBGGEN, (CRYPT_EAL_ImplRandDrbgGen)DRBG_GenerateBytesWrapper},
     {CRYPT_EAL_IMPLRAND_DRBGRESEED, (CRYPT_EAL_ImplRandDrbgReSeed)DRBG_ReSeedWrapper},
-    {CRYPT_EAL_IMPLRAND_DRBGCTRL, (CRYPT_EAL_ImplRandDrbgCtrl)DRBG_Ctrl},
-    {CRYPT_EAL_IMPLRAND_DRBGFREECTX, (CRYPT_EAL_ImplRandDrbgFreeCtx)DRBG_Free},
+    {CRYPT_EAL_IMPLRAND_DRBGCTRL, (CRYPT_EAL_ImplRandDrbgCtrl)DRBG_CtrlWrapper},
+    {CRYPT_EAL_IMPLRAND_DRBGFREECTX, (CRYPT_EAL_ImplRandDrbgFreeCtx)DRBG_FreeWrapper},
     CRYPT_EAL_FUNC_END,
 };
 

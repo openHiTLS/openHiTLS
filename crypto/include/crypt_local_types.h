@@ -371,11 +371,11 @@ typedef struct {
 /* Prototype of the RAND algorithm operation functions */
 typedef void *(*RandNewCtx)(void *libCtx, int32_t algId, CRYPT_RandSeedMethod *seedMethod, void *seedCtx);
 typedef void *(*RandProvNewCtx)(void *provCtx, int32_t algId, BSL_Param *param);
-typedef int32_t (*RandDrbgInst)(void *ctx, const uint8_t *person, uint32_t persLen, void *param);
+typedef int32_t (*RandDrbgInst)(void *ctx, const uint8_t *person, uint32_t persLen, BSL_Param *param);
 typedef int32_t (*RandDrbgUnInst)(void *ctx);
 typedef int32_t (*RandDrbgGen)(void *ctx, uint8_t *bytes, uint32_t len, const uint8_t *adin,
-    uint32_t adinLen, void *param);
-typedef int32_t (*RandDrbgReSeed)(void *ctx, const uint8_t *addin, uint32_t addinLen, void *param);
+    uint32_t adinLen, BSL_Param *param);
+typedef int32_t (*RandDrbgReSeed)(void *ctx, const uint8_t *addin, uint32_t addinLen, BSL_Param *param);
 typedef int32_t (*RandDrbgCtrl)(void *ctx, int32_t cmd, void *val, uint32_t valLen);
 typedef void (*RandDrbgFreeCtx)(void *ctx);
 

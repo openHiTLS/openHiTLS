@@ -105,7 +105,7 @@ static void *CRYPT_EAL_SmRandNewCtx(CRYPT_EAL_SmProvCtx *provCtx, int32_t algId,
     return randCtx;
 }
 
-void *CRYPT_EAL_SmRandNewCtxWrapper(CRYPT_EAL_SmProvCtx *provCtx, int32_t algId, BSL_Param *param)
+void *CRYPT_EAL_SmRandNewCtxWrapper(void *provCtx, int32_t algId, BSL_Param *param)
 {
     if (provCtx == NULL) {
         BSL_ERR_PUSH_ERROR(CRYPT_NULL_INPUT);
@@ -116,7 +116,7 @@ void *CRYPT_EAL_SmRandNewCtxWrapper(CRYPT_EAL_SmProvCtx *provCtx, int32_t algId,
         BSL_ERR_PUSH_ERROR(CRYPT_MEM_ALLOC_FAIL);
         return NULL;
     }
-    void *randCtx = CRYPT_EAL_SmRandNewCtx(provCtx, algId, param);
+    void *randCtx = CRYPT_EAL_SmRandNewCtx((CRYPT_EAL_SmProvCtx *)provCtx, algId, param);
     if (randCtx == NULL) {
         BSL_SAL_FREE(ctx);
         BSL_ERR_PUSH_ERROR(CRYPT_MEM_ALLOC_FAIL);
@@ -127,23 +127,25 @@ void *CRYPT_EAL_SmRandNewCtxWrapper(CRYPT_EAL_SmProvCtx *provCtx, int32_t algId,
     return ctx;
 }
 
-static int32_t DRBG_InstantiateWrapper(SmRandCtx *ctx, const uint8_t *person, uint32_t persLen, BSL_Param *param)
+static int32_t DRBG_InstantiateWrapper(void *ctx, const uint8_t *person, uint32_t persLen, BSL_Param *param)
 {
     (void)param;
-    if (ctx == NULL) {
+    SmRandCtx *smCtx = (SmRandCtx *)ctx;
+    if (smCtx == NULL) {
         BSL_ERR_PUSH_ERROR(CRYPT_NULL_INPUT);
         return CRYPT_NULL_INPUT;
     }
-    return DRBG_Instantiate(ctx->ctx, person, persLen);
+    return DRBG_Instantiate(smCtx->ctx, person, persLen);
 }
 
-static int32_t DRBG_UninstantiateWrapper(SmRandCtx *ctx)
+static int32_t DRBG_UninstantiateWrapper(void *ctx)
 {
-    if (ctx == NULL) {
+    SmRandCtx *smCtx = (SmRandCtx *)ctx;
+    if (smCtx == NULL) {
         BSL_ERR_PUSH_ERROR(CRYPT_NULL_INPUT);
         return CRYPT_NULL_INPUT;
     }
-    return DRBG_Uninstantiate(ctx->ctx);
+    return DRBG_Uninstantiate(smCtx->ctx);
 }
 
 static int32_t GenerateBytesAndTest(void *ctx, uint8_t *out, uint32_t outLen,
@@ -165,16 +167,16 @@ static int32_t GenerateBytesAndTest(void *ctx, uint8_t *out, uint32_t outLen,
     return CRYPT_CMVP_RANDOMNESS_ERR;
 }
 
-static int32_t DRBG_GenerateBytesWrapper(SmRandCtx *ctx, uint8_t *out, uint32_t outLen,
+static int32_t DRBG_GenerateBytesWrapper(void *ctx, uint8_t *out, uint32_t outLen,
     const uint8_t *adin, uint32_t adinLen, BSL_Param *param)
 {
-    (void)param;
-    if (ctx == NULL || out == NULL) {
+    SmRandCtx *smCtx = (SmRandCtx *)ctx;
+    if (smCtx == NULL || out == NULL) {
         BSL_ERR_PUSH_ERROR(CRYPT_NULL_INPUT);
         return CRYPT_NULL_INPUT;
     }
-    if (ctx->isSelfTest == 0) {
-        return DRBG_GenerateBytes(ctx->ctx, out, outLen, adin, adinLen);
+    if (smCtx->isSelfTest == 0) {
+        return DRBG_GenerateBytes(smCtx->ctx, out, outLen, adin, adinLen);
     }
 
     /*
@@ -187,7 +189,7 @@ static int32_t DRBG_GenerateBytesWrapper(SmRandCtx *ctx, uint8_t *out, uint32_t 
     uint32_t dataLen = outLen < SM_RANDOM_MIN_LEN ? SM_RANDOM_MIN_LEN : outLen;
     uint8_t *data = outLen < SM_RANDOM_MIN_LEN ? randomData : out;
 
-    int32_t ret = GenerateBytesAndTest(ctx->ctx, data, dataLen, adin, adinLen, param);
+    int32_t ret = GenerateBytesAndTest(smCtx->ctx, data, dataLen, adin, adinLen, param);
     if (ret != CRYPT_SUCCESS) {
         return ret;
     }
@@ -197,19 +199,21 @@ static int32_t DRBG_GenerateBytesWrapper(SmRandCtx *ctx, uint8_t *out, uint32_t 
     return CRYPT_SUCCESS;
 }
 
-static int32_t DRBG_ReseedWrapper(SmRandCtx *ctx, const uint8_t *adin, uint32_t adinLen, BSL_Param *param)
+static int32_t DRBG_ReseedWrapper(void *ctx, const uint8_t *adin, uint32_t adinLen, BSL_Param *param)
 {
     (void)param;
-    if (ctx == NULL) {
+    SmRandCtx *smCtx = (SmRandCtx *)ctx;
+    if (smCtx == NULL) {
         BSL_ERR_PUSH_ERROR(CRYPT_NULL_INPUT);
         return CRYPT_NULL_INPUT;
     }
-    return DRBG_Reseed(ctx->ctx, adin, adinLen);
+    return DRBG_Reseed(smCtx->ctx, adin, adinLen);
 }
 
-static int32_t DRBG_CtrlWrapper(SmRandCtx *ctx, int32_t opt, void *val, uint32_t len)
+static int32_t DRBG_CtrlWrapper(void *ctx, int32_t opt, void *val, uint32_t len)
 {
-    if (ctx == NULL) {
+    SmRandCtx *smCtx = (SmRandCtx *)ctx;
+    if (smCtx == NULL) {
         BSL_ERR_PUSH_ERROR(CRYPT_NULL_INPUT);
         return CRYPT_NULL_INPUT;
     }
@@ -218,19 +222,20 @@ static int32_t DRBG_CtrlWrapper(SmRandCtx *ctx, int32_t opt, void *val, uint32_t
             BSL_ERR_PUSH_ERROR(CRYPT_INVALID_ARG);
             return CRYPT_INVALID_ARG;
         }
-        ctx->isSelfTest = *(int32_t*)val;
+        smCtx->isSelfTest = *(int32_t*)val;
         return CRYPT_SUCCESS;
     }
-    return DRBG_Ctrl(ctx->ctx, opt, val, len);
+    return DRBG_Ctrl(smCtx->ctx, opt, val, len);
 }
 
-static void DRBG_FreeWrapper(SmRandCtx *ctx)
+static void DRBG_FreeWrapper(void *ctx)
 {
-    if (ctx == NULL) {
+    SmRandCtx *smCtx = (SmRandCtx *)ctx;
+    if (smCtx == NULL) {
         return;
     }
-    DRBG_Free(ctx->ctx);
-    BSL_SAL_FREE(ctx);
+    DRBG_Free(smCtx->ctx);
+    BSL_SAL_FREE(smCtx);
 }
 
 const CRYPT_EAL_Func g_smRand[] = {

@@ -29,12 +29,12 @@
 extern "C" {
 #endif // __cplusplus
 
-int32_t DRBG_InstantiateWrapper(DRBG_Ctx *ctx, const uint8_t *person, uint32_t persLen, const BSL_Param *params);
+int32_t DRBG_InstantiateWrapper(void *ctx, const uint8_t *person, uint32_t persLen, BSL_Param *params);
 
-int32_t DRBG_ReSeedWrapper(DRBG_Ctx *ctx, const uint8_t *adin, uint32_t adinLen, const BSL_Param *params);
+int32_t DRBG_ReSeedWrapper(void *ctx, const uint8_t *adin, uint32_t adinLen, BSL_Param *params);
 
-int32_t DRBG_GenerateBytesWrapper(DRBG_Ctx *ctx, uint8_t *out, uint32_t outLen,
-    const uint8_t *adin, uint32_t adinLen, const BSL_Param *params);
+int32_t DRBG_GenerateBytesWrapper(void *ctx, uint8_t *out, uint32_t outLen,
+    const uint8_t *adin, uint32_t adinLen, BSL_Param *params);
 
 #ifdef __cplusplus
 }

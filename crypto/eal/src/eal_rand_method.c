@@ -21,33 +21,53 @@
 #include "crypt_params_key.h"
 #include "eal_rand_local.h"
 
-int32_t DRBG_InstantiateWrapper(DRBG_Ctx *ctx, const uint8_t *person, uint32_t persLen, const BSL_Param *params)
+static void *DRBG_NewWrapper(void *libCtx, int32_t algId, CRYPT_RandSeedMethod *seedMethod, void *seedCtx)
 {
-    (void)params;
-    return DRBG_Instantiate(ctx, person, persLen);
+    return DRBG_New(libCtx, algId, seedMethod, seedCtx);
 }
 
-int32_t DRBG_ReSeedWrapper(DRBG_Ctx *ctx, const uint8_t *adin, uint32_t adinLen, const BSL_Param *params)
+int32_t DRBG_InstantiateWrapper(void *ctx, const uint8_t *person, uint32_t persLen, BSL_Param *params)
 {
     (void)params;
-    return DRBG_Reseed(ctx, adin, adinLen);
+    return DRBG_Instantiate((DRBG_Ctx *)ctx, person, persLen);
 }
 
-int32_t DRBG_GenerateBytesWrapper(DRBG_Ctx *ctx, uint8_t *out, uint32_t outLen,
-    const uint8_t *adin, uint32_t adinLen, const BSL_Param *params)
+static int32_t DRBG_UninstantiateWrapper(void *ctx)
+{
+    return DRBG_Uninstantiate((DRBG_Ctx *)ctx);
+}
+
+int32_t DRBG_ReSeedWrapper(void *ctx, const uint8_t *adin, uint32_t adinLen, BSL_Param *params)
 {
     (void)params;
-    return DRBG_GenerateBytes(ctx, out, outLen, adin, adinLen);
+    return DRBG_Reseed((DRBG_Ctx *)ctx, adin, adinLen);
+}
+
+int32_t DRBG_GenerateBytesWrapper(void *ctx, uint8_t *out, uint32_t outLen,
+    const uint8_t *adin, uint32_t adinLen, BSL_Param *params)
+{
+    (void)params;
+    return DRBG_GenerateBytes((DRBG_Ctx *)ctx, out, outLen, adin, adinLen);
+}
+
+static int32_t DRBG_CtrlWrapper(void *ctx, int32_t cmd, void *val, uint32_t valLen)
+{
+    return DRBG_Ctrl((DRBG_Ctx *)ctx, cmd, val, valLen);
+}
+
+static void DRBG_FreeWrapper(void *ctx)
+{
+    DRBG_Free((DRBG_Ctx *)ctx);
 }
 
 static EAL_RandUnitaryMethod g_randMethod = {
-    .newCtx = (RandNewCtx)DRBG_New,
-    .inst = (RandDrbgInst)DRBG_InstantiateWrapper,
-    .unInst = (RandDrbgUnInst)DRBG_Uninstantiate,
-    .gen = (RandDrbgGen)DRBG_GenerateBytesWrapper,
-    .reSeed = (RandDrbgReSeed)DRBG_ReSeedWrapper,
-    .ctrl = (RandDrbgCtrl)DRBG_Ctrl,
-    .freeCtx = (RandDrbgFreeCtx)DRBG_Free,
+    .newCtx = DRBG_NewWrapper,
+    .inst = DRBG_InstantiateWrapper,
+    .unInst = DRBG_UninstantiateWrapper,
+    .gen = DRBG_GenerateBytesWrapper,
+    .reSeed = DRBG_ReSeedWrapper,
+    .ctrl = DRBG_CtrlWrapper,
+    .freeCtx = DRBG_FreeWrapper,
 };
 
 EAL_RandUnitaryMethod* EAL_RandGetMethod(void)
