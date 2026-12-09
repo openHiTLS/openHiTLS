@@ -85,6 +85,15 @@ static inline bool HS_IsTls13DheMode(uint32_t mode)
         TLS13_CERT_AUTH_WITH_EXTERNAL_PSK)) != 0;
 }
 
+#if defined(HITLS_TLS_PROTO_DTLS12) && defined(HITLS_BSL_UIO_UDP) && defined(HITLS_TLS_HOST_SERVER)
+static inline bool HS_UseDtlcpForHelloVerifyRequest(const TLS_Ctx *ctx)
+{
+    uint32_t enabled = ctx->config.tlsConfig.version;
+    return (enabled & DTLCP11_VERSION_BIT) != 0 &&
+        (!IS_SUPPORT_DTLS(enabled) || ctx->negotiatedInfo.clientVersion == HITLS_VERSION_TLCP_DTLCP11);
+}
+#endif
+
 /**
 * @brief Obtain the random number of the hello retry request.
 *

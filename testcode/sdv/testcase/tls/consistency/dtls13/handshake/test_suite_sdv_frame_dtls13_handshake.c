@@ -1332,7 +1332,7 @@ EXIT:
 *    2. Application data can be read after the handshake.
 @ */
 /* BEGIN_CASE */
-void SDV_TLS_DTLS13_HANDSHAKE_CONSISTENCY_FUNC_TC011(void)
+void SDV_TLS_DTLS13_HANDSHAKE_CONSISTENCY_FUNC_TC011(int mixedConfig)
 {
     HITLS_Config *config = NULL;
     FRAME_LinkObj *client = NULL;
@@ -1346,7 +1346,7 @@ void SDV_TLS_DTLS13_HANDSHAKE_CONSISTENCY_FUNC_TC011(void)
 
     FRAME_Init();
 
-    config = HITLS_CFG_NewDTLS13Config();
+    config = mixedConfig ? HITLS_CFG_NewDTLSConfig() : HITLS_CFG_NewDTLS13Config();
     ASSERT_TRUE(config != NULL);
     ASSERT_EQ(HITLS_CFG_SetDtlsCookieExchangeSupport(config, true), HITLS_SUCCESS);
     ASSERT_EQ(HITLS_CFG_SetTicketNums(config, 0), HITLS_SUCCESS);
@@ -1358,9 +1358,15 @@ void SDV_TLS_DTLS13_HANDSHAKE_CONSISTENCY_FUNC_TC011(void)
     ASSERT_TRUE(server != NULL);
 
     ASSERT_EQ(Dtls13PrepareCookieHrr(client, server, hrrBuf, &hrrLen), HITLS_SUCCESS);
-    ASSERT_TRUE(hrrLen != 0);
+    ASSERT_TRUE(hrrLen > REC_DTLS_RECORD_HEADER_LEN + DTLS_HS_MSG_HEADER_SIZE);
+    ASSERT_EQ(hrrBuf[0], REC_TYPE_HANDSHAKE);
+    ASSERT_EQ(BSL_ByteToUint16(&hrrBuf[1]), HITLS_VERSION_DTLS12);
+    ASSERT_EQ(hrrBuf[REC_DTLS_RECORD_HEADER_LEN], SERVER_HELLO);
+    ASSERT_TRUE(server->ssl->hsCtx->haveHrr);
     ASSERT_EQ(Dtls13ClientProcessHrr(client, server), HITLS_SUCCESS);
     ASSERT_EQ(FRAME_CreateConnection(client, server, true, HS_STATE_BUTT), HITLS_SUCCESS);
+    ASSERT_EQ(client->ssl->negotiatedInfo.version, HITLS_VERSION_DTLS13);
+    ASSERT_EQ(server->ssl->negotiatedInfo.version, HITLS_VERSION_DTLS13);
 
     ASSERT_EQ(HITLS_Write(client->ssl, appData, sizeof(appData), &writeLen), HITLS_SUCCESS);
     ASSERT_EQ(writeLen, sizeof(appData));

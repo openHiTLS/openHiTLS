@@ -21,6 +21,7 @@
 #include "hitls_error.h"
 #include "tls.h"
 #include "hs_ctx.h"
+#include "hs_common.h"
 #include "pack_common.h"
 
 // Pack the HelloVerifyRequest message.
@@ -37,11 +38,7 @@ int32_t PackHelloVerifyRequest(const TLS_Ctx *ctx, PackPacket *pkt)
         return HITLS_PACK_COOKIE_ERR;
     }
 
-    /* assemble the version, the version is fixed to dtls1.0 */
-    uint16_t version = HITLS_VERSION_DTLS10;
-    if (IS_SUPPORT_TLCP(ctx->config.tlsConfig.originVersionMask)) {
-        version = HITLS_VERSION_TLCP_DTLCP11;
-    }
+    uint16_t version = HS_UseDtlcpForHelloVerifyRequest(ctx) ? HITLS_VERSION_TLCP_DTLCP11 : HITLS_VERSION_DTLS10;
 
     int32_t ret = PackReserveBytes(pkt, sizeof(uint16_t) + sizeof(uint8_t) + negotiatedInfo->cookieSize, NULL);
     if (ret != HITLS_SUCCESS) {

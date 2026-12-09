@@ -4179,3 +4179,132 @@ EXIT:
 }
 /* END_CASE */
 
+enum {
+    HVR_DEFAULT_CONFIG,
+    HVR_SET_DTLS12,
+    HVR_FORBID_DTLCP = DTLCP11_VERSION_BIT,
+    HVR_FORBID_DTLS13 = DTLS13_VERSION_BIT,
+    HVR_FORBID_DTLS = DTLS_VERSION_MASK,
+};
+
+#ifdef HITLS_TLS_PROTO_DTLS13
+#define HVR_MIXED_RECORD_VERSION HITLS_VERSION_DTLS12
+#define HVR_DISABLED_DTLCP_RECORD_VERSION 0 /* Rejected before cookie exchange. */
+#else
+#define HVR_MIXED_RECORD_VERSION HITLS_VERSION_DTLS10
+#define HVR_DISABLED_DTLCP_RECORD_VERSION HITLS_VERSION_DTLS10
+#endif
+
+static HITLS_Config *NewHvrConfig(int version)
+{
+    switch (version) {
+        case 0:
+            return HITLS_CFG_NewDTLSConfig();
+        case HITLS_VERSION_DTLS12:
+            return HITLS_CFG_NewDTLS12Config();
+#ifdef HITLS_TLS_PROTO_DTLCP11
+        case HITLS_VERSION_TLCP_DTLCP11:
+            return HITLS_CFG_NewDTLCPConfig();
+#endif
+        default:
+            return NULL;
+    }
+}
+
+/** @
+ * @test SDV_TLS_DTLS_HVR_VERSION_TC001
+ * @precon UDP with cookie exchange enabled.
+ * @brief Check the ClientHello, the server's first response and the handshake result.
+ * @expect The HVR uses the expected wire versions and incompatible peers receive a protocol_version alert.
+ @ */
+/* BEGIN_CASE */
+void SDV_TLS_DTLS_HVR_VERSION_TC001(int clientVersion, int serverVersion, int restriction,
+    int recordVersion, int hvrVersion, int expectedResult)
+{
+#ifndef HITLS_TLS_PROTO_DTLS13
+    if (restriction == HVR_SET_DTLS12) {
+        SKIP_TEST(); /* The mixed config already has a DTLS 1.2 maximum. */
+    }
+#endif
+#ifndef HITLS_TLS_PROTO_DTLCP11
+    if (clientVersion == HITLS_VERSION_TLCP_DTLCP11 || serverVersion == HITLS_VERSION_TLCP_DTLCP11 ||
+        restriction == HVR_FORBID_DTLS) {
+        SKIP_TEST();
+    }
+#endif
+#ifndef HITLS_TLS_CONFIG_VERSION
+    if (restriction != HVR_DEFAULT_CONFIG) {
+        SKIP_TEST();
+    }
+#endif
+    FRAME_Init();
+    FRAME_LinkObj *client = NULL;
+    FRAME_LinkObj *server = NULL;
+    HITLS_Config *clientConfig = NewHvrConfig(clientVersion);
+    HITLS_Config *serverConfig = NewHvrConfig(serverVersion);
+    ASSERT_TRUE(clientConfig != NULL && serverConfig != NULL);
+    ASSERT_EQ(HITLS_CFG_SetDtlsCookieExchangeSupport(serverConfig, true), HITLS_SUCCESS);
+#ifdef HITLS_TLS_CONFIG_VERSION
+    if (restriction == HVR_SET_DTLS12) {
+        ASSERT_EQ(HITLS_CFG_SetVersion(serverConfig, HITLS_VERSION_DTLS12, HITLS_VERSION_DTLS12), HITLS_SUCCESS);
+    } else if (restriction != HVR_DEFAULT_CONFIG) {
+        ASSERT_EQ(HITLS_CFG_SetVersionForbid(serverConfig, (uint32_t)restriction), HITLS_SUCCESS);
+    }
+#endif
+#ifdef HITLS_TLS_PROTO_DTLCP11
+    if (clientVersion == HITLS_VERSION_TLCP_DTLCP11) {
+        client = FRAME_CreateTLCPLink(clientConfig, BSL_UIO_UDP, true);
+        server = FRAME_CreateTLCPLink(serverConfig, BSL_UIO_UDP, false);
+    } else
+#endif
+    {
+        client = FRAME_CreateLink(clientConfig, BSL_UIO_UDP);
+        server = FRAME_CreateLink(serverConfig, BSL_UIO_UDP);
+    }
+    ASSERT_TRUE(client != NULL && server != NULL);
+    ASSERT_EQ(HITLS_SetMtu(client->ssl, 16384), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_SetMtu(server->ssl, 16384), HITLS_SUCCESS);
+    ASSERT_EQ(FRAME_CreateConnection(client, server, false, TRY_RECV_CLIENT_HELLO), HITLS_SUCCESS);
+
+    FrameUioUserData *io = BSL_UIO_GetUserData(server->io);
+    uint32_t bodyOffset = REC_DTLS_RECORD_HEADER_LEN + DTLS_HS_MSG_HEADER_SIZE;
+    uint16_t offeredVersion = clientVersion == 0 ? HITLS_VERSION_DTLS12 : (uint16_t)clientVersion;
+    ASSERT_TRUE(io->recMsg.len >= bodyOffset + sizeof(uint16_t));
+    ASSERT_EQ(io->recMsg.msg[REC_DTLS_RECORD_HEADER_LEN], CLIENT_HELLO);
+    ASSERT_EQ(BSL_ByteToUint16(&io->recMsg.msg[bodyOffset]), offeredVersion);
+
+    int32_t ret = HITLS_Accept(server->ssl);
+    ASSERT_EQ(server->ssl->negotiatedInfo.clientVersion, offeredVersion);
+    if (recordVersion != 0) {
+        ASSERT_TRUE(ret == HITLS_REC_NORMAL_RECV_BUF_EMPTY || ret == HITLS_REC_NORMAL_IO_BUSY);
+        ASSERT_TRUE(io->sndMsg.len >= bodyOffset + sizeof(uint16_t));
+        ASSERT_EQ(io->sndMsg.msg[0], REC_TYPE_HANDSHAKE);
+        ASSERT_EQ(io->sndMsg.msg[REC_DTLS_RECORD_HEADER_LEN], HELLO_VERIFY_REQUEST);
+        ASSERT_EQ(server->ssl->negotiatedInfo.version, 0);
+        ASSERT_EQ(BSL_ByteToUint16(&io->sndMsg.msg[1]), recordVersion);
+        ASSERT_EQ(BSL_ByteToUint16(&io->sndMsg.msg[bodyOffset]), hvrVersion);
+        ASSERT_EQ(FRAME_TrasferMsgBetweenLink(server, client), HITLS_SUCCESS);
+        ret = FRAME_CreateConnection(client, server, true, HS_STATE_BUTT);
+    } else {
+        ASSERT_TRUE(io->sndMsg.len >= REC_DTLS_RECORD_HEADER_LEN + 2);
+        ASSERT_EQ(io->sndMsg.msg[0], REC_TYPE_ALERT);
+    }
+    ASSERT_EQ(ret, expectedResult);
+    if (expectedResult == HITLS_SUCCESS) {
+        ASSERT_EQ(client->ssl->negotiatedInfo.version, offeredVersion);
+        ASSERT_EQ(server->ssl->negotiatedInfo.version, offeredVersion);
+    } else {
+        ALERT_Info alert = {0};
+        ALERT_GetInfo(server->ssl, &alert);
+        ASSERT_EQ(alert.flag, ALERT_FLAG_SEND);
+        ASSERT_EQ(alert.level, ALERT_LEVEL_FATAL);
+        ASSERT_EQ(alert.description, ALERT_PROTOCOL_VERSION);
+    }
+
+EXIT:
+    FRAME_FreeLink(client);
+    FRAME_FreeLink(server);
+    HITLS_CFG_FreeConfig(clientConfig);
+    HITLS_CFG_FreeConfig(serverConfig);
+}
+/* END_CASE */

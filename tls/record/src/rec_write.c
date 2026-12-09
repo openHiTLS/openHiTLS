@@ -155,8 +155,15 @@ void DtlsPlainMsgGenerate(REC_TextInput *plainMsg, const TLS_Ctx *ctx,
     plainMsg->isEncryptThenMac = ctx->recCtx->writeStates.currentState->isEncryptThenMac;
 #endif
     if (ctx->negotiatedInfo.version == 0) {
+        bool useDtlcp = IS_SUPPORT_TLCP(ctx->config.tlsConfig.originVersionMask);
+#if defined(HITLS_TLS_PROTO_DTLS12) && defined(HITLS_BSL_UIO_UDP) && defined(HITLS_TLS_HOST_SERVER)
+        if (recordType == REC_TYPE_HANDSHAKE && ctx->hsCtx != NULL &&
+            ctx->hsCtx->state == TRY_SEND_HELLO_VERIFY_REQUEST) {
+            useDtlcp = HS_UseDtlcpForHelloVerifyRequest(ctx);
+        }
+#endif
         plainMsg->version = HITLS_VERSION_DTLS10;
-        if (IS_SUPPORT_TLCP(ctx->config.tlsConfig.originVersionMask)) {
+        if (useDtlcp) {
             plainMsg->version = HITLS_VERSION_TLCP_DTLCP11;
         } else if (ctx->config.tlsConfig.maxVersion == HITLS_VERSION_DTLS13) {
             plainMsg->version = HITLS_VERSION_DTLS12;
