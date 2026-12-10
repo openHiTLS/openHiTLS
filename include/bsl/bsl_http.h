@@ -65,10 +65,13 @@ typedef enum {
                                                     Default 4096; range [256, 4096]. */
     HITLS_HTTP_CTRL_GET_MAX_LINE_LEN, /**< val = uint32_t*, get max response line length. */
     HITLS_HTTP_CTRL_SET_EXP_CONTENT_TYPE, /**< val = const char* (valLen = 0), expected Content-Type
-                                                              (NULL = skip the check entirely; max 128 bytes, no
-                                                              leading/trailing OWS). Case-insensitive; parameters
-                                                              are ignored unless the expected value has them; OWS
-                                                              around ';' is ignored. */
+                                                              (NULL clears it and skips the expected-type check;
+                                                              max 128 bytes, no leading/trailing OWS).
+                                                              Case-insensitive. If the expected value has no
+                                                              parameters, only the media type is compared and
+                                                              response parameters are ignored; otherwise the
+                                                              whole value is compared as a string, with no OWS
+                                                              normalization around ';'. */
     HITLS_HTTP_CTRL_SET_TIMEOUT, /**< val = uint32_t*, transfer time budget in seconds, counted from
                                       this ctrl call until the transfer completes; 0 disables it. */
     HITLS_HTTP_CTRL_GET_RESP_STATUS, /**< val = uint32_t*, get the HTTP response status code

@@ -2449,7 +2449,8 @@ EXIT:
  * @test  SDV_PKI_OCSP_REQ_SIGN_CERTS_LIMIT_TC001
  * @brief Reject a certs list over the limit when signing a request.
  * @expect The signer certificate plus MAX_CERTS - 1 extras is accepted; one more
- *         returns CERT_COUNT_EXCEEDED, mirroring the parse limit.
+ *         returns CERT_COUNT_EXCEEDED, mirroring the parse limit. The rejected
+ *         request is left unchanged and can still be encoded as unsigned.
  */
 /* BEGIN_CASE */
 void SDV_PKI_OCSP_REQ_SIGN_CERTS_LIMIT_TC001(void)
@@ -2462,6 +2463,7 @@ void SDV_PKI_OCSP_REQ_SIGN_CERTS_LIMIT_TC001(void)
     HITLS_X509_Cert *extra[HITLS_OCSP_MAX_CERTS] = {0};
     HITLS_X509_List *certs = NULL;
     CRYPT_EAL_PkeyCtx *key = NULL;
+    BSL_Buffer der = {0};
 
     TestMemInit();
     ASSERT_EQ(TestRandInit(), 0);
@@ -2488,8 +2490,13 @@ void SDV_PKI_OCSP_REQ_SIGN_CERTS_LIMIT_TC001(void)
     ASSERT_EQ(HITLS_OCSP_ReqSign(CRYPT_MD_SHA256, key, NULL, signer, certs, reqOverLimit, 0),
               HITLS_OCSP_ERR_CERT_COUNT_EXCEEDED);
     ASSERT_EQ(BSL_ERR_GetError(), HITLS_OCSP_ERR_CERT_COUNT_EXCEEDED);
+    /* The failed sign must leave the request unchanged, so it can still be
+     * encoded as an unsigned request. */
+    ASSERT_EQ(HITLS_OCSP_ReqGenBuff(BSL_FORMAT_ASN1, reqOverLimit, &der), HITLS_PKI_SUCCESS);
+    ASSERT_TRUE(der.data != NULL);
 
 EXIT:
+    BSL_SAL_Free(der.data);
     HITLS_OCSP_ReqFree(reqAtLimit);
     HITLS_OCSP_ReqFree(reqOverLimit);
     HITLS_X509_CertFree(ee);

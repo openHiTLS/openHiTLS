@@ -2612,16 +2612,16 @@ EXIT:
 
 /**
  * @test  SDV_BSL_HTTP_EXCHANGE_TC022A
- * @title  OWS before the ';' of a Content-Type parameter is accepted
+ * @title  OWS before the ';' is accepted when the expected type has no parameters
  * @precon  nan
  * @brief
  *    1. Set the expected Content-Type and drive Exchange against responses whose
  *       Content-Type is "application/ocsp-response ; charset=utf-8" and
  *       "application/ocsp-response<TAB>; p1=x".
  * @expect
- *    1. Exchange returns BSL_SUCCESS and the 5-byte body is delivered: RFC 9110
- *       Section 5.6.6 allows OWS before the ';', so it is not part of the
- *       compared media type.
+ *    1. Exchange returns BSL_SUCCESS and the 5-byte body is delivered: the
+ *       expected type has no parameters, so RFC 9110 Section 5.6.6 allows the
+ *       OWS before the ';' to be ignored together with the parameters.
  */
 /* BEGIN_CASE */
 void SDV_BSL_HTTP_EXCHANGE_TC022A(void)

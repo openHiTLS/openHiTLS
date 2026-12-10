@@ -1005,7 +1005,7 @@ static int32_t OcspReqSignCb(int32_t mdId, CRYPT_EAL_PkeyCtx *prvKey, HITLS_X509
     return ret;
 }
 
-static int32_t OcspGenRequestorName(HITLS_OCSP_Req_Internal *internal, const HITLS_X509_Cert *requestorCert)
+static int32_t OcspGenRequestorName(const HITLS_X509_Cert *requestorCert, BSL_Buffer *name)
 {
     /* Extract requestorName from the cert's Subject DN as GeneralName directoryName [4] */
     int32_t ret = 0;
@@ -1033,10 +1033,11 @@ static int32_t OcspGenRequestorName(HITLS_OCSP_Req_Internal *internal, const HIT
         BSL_ERR_PUSH_ERROR(HITLS_OCSP_ERR_NAME_LEN_EXCEEDED);
         return HITLS_OCSP_ERR_NAME_LEN_EXCEEDED;
     }
-    /* Re-signing a parsed request overwrites requestorName: release the old buffer first. */
-    BSL_SAL_FREE(internal->requestorName.data);
-    internal->requestorName.data = gnDer;
-    internal->requestorName.dataLen = gnDerLen;
+    /* Re-signing a parsed request replaces requestorName; the caller commits the
+     * new buffer only after this function succeeds so a failure leaves the
+     * request unchanged. */
+    name->data = gnDer;
+    name->dataLen = gnDerLen;
     return HITLS_PKI_SUCCESS;
 }
 
@@ -1070,10 +1071,21 @@ int32_t HITLS_OCSP_ReqSign(int32_t mdId, const CRYPT_EAL_PkeyCtx *prvKey, const 
         return HITLS_OCSP_ERR_EMPTY_REQUEST;
     }
 
-    ret = OcspGenRequestorName(internal, requestorCert);
+    /* The certs field embeds requestorCert automatically, so reject an oversized
+     * list before the request is modified below. */
+    if (!(flags & HITLS_OCSP_SIGN_NOCERTS) && certs != NULL &&
+        BSL_LIST_COUNT(certs) + 1 > HITLS_OCSP_MAX_CERTS) {
+        BSL_ERR_PUSH_ERROR(HITLS_OCSP_ERR_CERT_COUNT_EXCEEDED);
+        return HITLS_OCSP_ERR_CERT_COUNT_EXCEEDED;
+    }
+
+    BSL_Buffer oldName = internal->requestorName;
+    BSL_Buffer newName = {0};
+    ret = OcspGenRequestorName(requestorCert, &newName);
     if (ret != HITLS_PKI_SUCCESS) {
         return ret;
     }
+    internal->requestorName = newName;
 
     /* Reference-count the embedded certs; requestorCert is embedded automatically
      * (unless NOCERTS) so the request is self-contained for verification. */
@@ -1095,12 +1107,19 @@ int32_t HITLS_OCSP_ReqSign(int32_t mdId, const CRYPT_EAL_PkeyCtx *prvKey, const 
         goto EXIT;
     }
     internal->isSigned = true;
+    /* The generated requestorName replaces any previous one. */
+    BSL_SAL_FREE(oldName.data);
     return HITLS_PKI_SUCCESS;
 
 EXIT:
     BSL_SAL_FREE(internal->signature.buff);
+    internal->signature.len = 0;
     BSL_SAL_FREE(internal->tbsRawData.data);
+    internal->tbsRawData.dataLen = 0;
     BSL_SAL_FREE(internal->requestorName.data);
+    /* Signing failed: restore the name the request had before this call so the
+     * request stays consistent and can still be encoded as an unsigned request. */
+    internal->requestorName = oldName;
     BSL_LIST_FREE(internal->certs, (BSL_LIST_PFUNC_FREE)HITLS_X509_CertFree);
     return ret;
 }
