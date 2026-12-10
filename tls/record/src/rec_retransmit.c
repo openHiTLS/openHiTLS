@@ -31,7 +31,9 @@
 #if defined(HITLS_TLS_PROTO_DATAGRAM) && defined(HITLS_BSL_UIO_UDP)
 #ifdef HITLS_TLS_PROTO_DTLS13
 
+#ifndef DTLS13_FAST_RETRANSMIT_MIN_INTERVAL
 #define DTLS13_FAST_RETRANSMIT_MIN_INTERVAL 250000 /* 250ms, rate limit for ACK-triggered fast retransmit (us) */
+#endif
 
 static int32_t Dtls13FastRetransmit(TLS_Ctx *ctx)
 {
@@ -266,7 +268,7 @@ int32_t AckStateProcessAck(Dtls13AckState *state, const RecordNumber *recordNum)
     return HITLS_SUCCESS;
 }
 
-int32_t REC_RetransmitListProcessAck(TLS_Ctx *ctx, const uint8_t *data, uint32_t dataLen)
+int32_t REC_RetransmitListProcessAck(TLS_Ctx *ctx, const uint8_t *data, uint32_t dataLen, uint16_t ackEpoch)
 {
     if (dataLen < sizeof(uint16_t)) {
         BSL_ERR_PUSH_ERROR(HITLS_PARSE_INVALID_MSG_LEN);
@@ -285,6 +287,10 @@ int32_t REC_RetransmitListProcessAck(TLS_Ctx *ctx, const uint8_t *data, uint32_t
         uint32_t ackOffset = sizeof(uint16_t) + i * REC_DTLS13_ACK_ITEM_LEN;
         RecordNumber recordNum = {0};
         recordNum.epoch = BSL_ByteToUint64(&data[ackOffset]);
+        /* Application traffic epochs can advance independently in each direction. */
+        if (ackEpoch < 3 && recordNum.epoch > ackEpoch) {
+            continue;
+        }
         recordNum.sequenceNumber = BSL_ByteToUint64(&data[ackOffset + sizeof(uint64_t)]);
         ListHead *head = NULL;
         ListHead *tmp = NULL;

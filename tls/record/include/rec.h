@@ -349,7 +349,7 @@ int32_t REC_RetransmitListPushWithAckCb(TLS_Ctx *ctx, REC_Type type, const uint8
     REC_Dtls13RetransmitAckCb ackCb);
 bool REC_Dtls13RetransmitListHasKeyUpdate(const REC_Ctx *recCtx);
 #endif
-int32_t REC_RetransmitListProcessAck(TLS_Ctx *ctx, const uint8_t *data, uint32_t dataLen);
+int32_t REC_RetransmitListProcessAck(TLS_Ctx *ctx, const uint8_t *data, uint32_t dataLen, uint16_t ackEpoch);
 
 int32_t REC_Dtls13AckListAppend(TLS_Ctx *ctx, const RecordNumber *recordNum);
 void REC_Dtls13AckListClear(TLS_Ctx *ctx, REC_Dtls13AckListType type);

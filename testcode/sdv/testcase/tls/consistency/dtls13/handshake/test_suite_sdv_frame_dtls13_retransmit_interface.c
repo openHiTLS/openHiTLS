@@ -591,7 +591,7 @@ void UT_TLS_DTLS13_RETRANS_NODE_FUNC_TC001(void)
     BSL_Uint16ToByte((uint16_t)(sizeof(uint64_t) * 2), ackBuf);
     BSL_Uint64ToByte(1, &ackBuf[sizeof(uint16_t)]);
     BSL_Uint64ToByte(10, &ackBuf[sizeof(uint16_t) + sizeof(uint64_t)]);
-    ASSERT_EQ(REC_RetransmitListProcessAck(&ctx, ackBuf, sizeof(ackBuf)), HITLS_SUCCESS);
+    ASSERT_EQ(REC_RetransmitListProcessAck(&ctx, ackBuf, sizeof(ackBuf), 2), HITLS_SUCCESS);
     ASSERT_TRUE(REC_RetransmitIsEmpty(&recCtx) == true);
     ASSERT_EQ(ctx.timeoutValue, 0);
     ASSERT_EQ(ctx.timeoutNum, 0);
@@ -632,7 +632,7 @@ void UT_TLS_DTLS13_RETRANS_ACK_TIMER_FUNC_TC001(void)
     BSL_Uint16ToByte(REC_DTLS13_ACK_ITEM_LEN, ackBuf);
     BSL_Uint64ToByte(1, &ackBuf[sizeof(uint16_t)]);
     BSL_Uint64ToByte(10, &ackBuf[sizeof(uint16_t) + sizeof(uint64_t)]);
-    ASSERT_EQ(REC_RetransmitListProcessAck(&ctx, ackBuf, sizeof(ackBuf)), HITLS_SUCCESS);
+    ASSERT_EQ(REC_RetransmitListProcessAck(&ctx, ackBuf, sizeof(ackBuf), 2), HITLS_SUCCESS);
     ASSERT_TRUE(REC_RetransmitIsEmpty(&recCtx) == true);
     ASSERT_EQ(ctx.timeoutValue, 1000);
     ASSERT_EQ(ctx.timeoutNum, 3);
@@ -739,7 +739,7 @@ void UT_TLS_DTLS13_RETRANS_ACK_CB_FUNC_TC001(void)
     BSL_Uint16ToByte((uint16_t)(sizeof(uint64_t) * 2), ackBuf);
     BSL_Uint64ToByte(1, &ackBuf[sizeof(uint16_t)]);
     BSL_Uint64ToByte(10, &ackBuf[sizeof(uint16_t) + sizeof(uint64_t)]);
-    ASSERT_EQ(REC_RetransmitListProcessAck(&ctx, ackBuf, sizeof(ackBuf)), HITLS_SUCCESS);
+    ASSERT_EQ(REC_RetransmitListProcessAck(&ctx, ackBuf, sizeof(ackBuf), 2), HITLS_SUCCESS);
     ASSERT_EQ(g_stubAckCbCnt, 1);
     ASSERT_TRUE(REC_RetransmitIsEmpty(&recCtx) == true);
     ASSERT_EQ(ctx.timeoutValue, 0);
@@ -793,7 +793,7 @@ void UT_TLS_DTLS13_RETRANS_ACK_CB_FUNC_TC002(void)
     BSL_Uint16ToByte((uint16_t)(sizeof(uint64_t) * 2), ackBuf);
     BSL_Uint64ToByte(1, &ackBuf[sizeof(uint16_t)]);
     BSL_Uint64ToByte(10, &ackBuf[sizeof(uint16_t) + sizeof(uint64_t)]);
-    ASSERT_EQ(REC_RetransmitListProcessAck(&ctx, ackBuf, sizeof(ackBuf)), HITLS_INTERNAL_EXCEPTION);
+    ASSERT_EQ(REC_RetransmitListProcessAck(&ctx, ackBuf, sizeof(ackBuf), 2), HITLS_INTERNAL_EXCEPTION);
     ASSERT_EQ(g_stubAckCbCnt, 1);
     ASSERT_TRUE(REC_RetransmitIsEmpty(&recCtx) == true);
     ASSERT_EQ(ctx.timeoutValue, 0);
@@ -883,7 +883,7 @@ void UT_TLS_DTLS13_RETRANS_KEYUPDATE_EXCLUSIVE_FUNC_TC001(void)
     BSL_Uint16ToByte(REC_DTLS13_ACK_ITEM_LEN, ackBuf);
     BSL_Uint64ToByte(3, &ackBuf[sizeof(uint16_t)]);
     BSL_Uint64ToByte(1, &ackBuf[sizeof(uint16_t) + sizeof(uint64_t)]);
-    ASSERT_EQ(REC_RetransmitListProcessAck(&ctx, ackBuf, sizeof(ackBuf)), HITLS_SUCCESS);
+    ASSERT_EQ(REC_RetransmitListProcessAck(&ctx, ackBuf, sizeof(ackBuf), 3), HITLS_SUCCESS);
     ASSERT_EQ(g_stubAckCbCnt, 1);
     ASSERT_EQ(recCtx.writeEpoch, 4);
     ASSERT_TRUE(g_stubWriteCnt > writeCntBeforeFuture);
@@ -1077,9 +1077,9 @@ void UT_TLS_DTLS13_ACK_PARSE_INVALID_FUNC_TC001(void)
     BSL_Uint16ToByte(1, unalignedBuf);
 
     g_stubAlertCnt = 0;
-    ASSERT_EQ(REC_RetransmitListProcessAck(&ctx, shortBuf, sizeof(shortBuf)), HITLS_PARSE_INVALID_MSG_LEN);
-    ASSERT_EQ(REC_RetransmitListProcessAck(&ctx, mismatchBuf, sizeof(mismatchBuf)), HITLS_PARSE_INVALID_MSG_LEN);
-    ASSERT_EQ(REC_RetransmitListProcessAck(&ctx, unalignedBuf, sizeof(unalignedBuf)), HITLS_PARSE_INVALID_MSG_LEN);
+    ASSERT_EQ(REC_RetransmitListProcessAck(&ctx, shortBuf, sizeof(shortBuf), 2), HITLS_PARSE_INVALID_MSG_LEN);
+    ASSERT_EQ(REC_RetransmitListProcessAck(&ctx, mismatchBuf, sizeof(mismatchBuf), 2), HITLS_PARSE_INVALID_MSG_LEN);
+    ASSERT_EQ(REC_RetransmitListProcessAck(&ctx, unalignedBuf, sizeof(unalignedBuf), 2), HITLS_PARSE_INVALID_MSG_LEN);
     ASSERT_EQ(g_stubAlertCnt, 3);
     ASSERT_EQ(g_stubAlertLevel, ALERT_LEVEL_FATAL);
     ASSERT_EQ(g_stubAlertDescription, ALERT_DECODE_ERROR);
@@ -1222,7 +1222,7 @@ void UT_TLS_DTLS13_RETRANS_SELECTIVE_FUNC_TC001(void)
     off += REC_DTLS13_ACK_ITEM_LEN;
     BSL_Uint64ToByte(1, &ackBuf[off]);
     BSL_Uint64ToByte(4, &ackBuf[off + sizeof(uint64_t)]);
-    ASSERT_EQ(REC_RetransmitListProcessAck(&ctx, ackBuf, sizeof(ackBuf)), HITLS_SUCCESS);
+    ASSERT_EQ(REC_RetransmitListProcessAck(&ctx, ackBuf, sizeof(ackBuf), 2), HITLS_SUCCESS);
 
     ASSERT_TRUE(REC_RetransmitIsEmpty(&recCtx) == false);
     uint32_t nodeCount = 0;

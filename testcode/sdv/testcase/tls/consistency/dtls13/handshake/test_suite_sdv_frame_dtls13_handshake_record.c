@@ -2749,17 +2749,12 @@ EXIT:
 * @title DTLS1.3 server receives epoch 0 app data record while in epoch 2 test.
 * @precon nan
 * @brief
-*    1. Create DTLS1.3 client and server links over UDP.
-*    2. Establish a DTLS1.3 connection.
-*    3. Set server readEpoch to 2 and reset anti-replay window.
-*    4. Inject a crafted epoch 0 app-data record via classic header.
-*    5. Verify the epoch-0 acceptance path succeeds and data is returned.
+*    1. Drive a DTLS1.3 handshake over UDP until the server waits for Finished at read epoch 2.
+*    2. Deliver an epoch 0 application data record with a classic DTLS header and read on the server.
+*    3. Resume the handshake with the client's epoch 2 Finished.
 * @expect
-*    1. Link creation succeeds.
-*    2. Handshake succeeds.
-*    3. Epoch check accepts epoch 0 record (DtlsRecordHeaderProcess condition).
-*    4. RecordDecrypt uses PlainDecrypt for epoch 0 and returns the body.
-*    5. HITLS_Read returns HITLS_SUCCESS with the injected body.
+*    1. The read returns HITLS_REC_NORMAL_RECV_BUF_EMPTY and delivers no application data.
+*    2. The server still waits for Finished and completes the handshake with the legitimate client.
 @ */
 /* BEGIN_CASE */
 void SDV_TLS_DTLS13_EPOCH2_RECV_EPOCH0_TC029(void)
@@ -2769,85 +2764,35 @@ void SDV_TLS_DTLS13_EPOCH2_RECV_EPOCH0_TC029(void)
     FRAME_LinkObj *server = NULL;
     uint8_t readBuf[APP_READ_BUF_SIZE] = {0};
     uint32_t readLen = 0;
-    int32_t ret;
-#ifdef HITLS_TLS_FEATURE_ANTI_REPLAY
-    RecCtx *recCtx = NULL;
-    RecConnState *readState = NULL;
-#endif
+    const uint8_t appData[] = {0x01};
+    uint8_t record[REC_DTLS_RECORD_HEADER_LEN + sizeof(appData)] = {0};
 
     FRAME_Init();
-
     config = HITLS_CFG_NewDTLS13Config();
     ASSERT_TRUE(config != NULL);
-
     client = FRAME_CreateLink(config, BSL_UIO_UDP);
-    ASSERT_TRUE(client != NULL);
     server = FRAME_CreateLink(config, BSL_UIO_UDP);
-    ASSERT_TRUE(server != NULL);
+    ASSERT_TRUE(client != NULL && server != NULL);
 
-#ifdef HITLS_TLS_FEATURE_ANTI_REPLAY
-    ASSERT_EQ(FRAME_CreateConnection(client, server, true, HS_STATE_BUTT), HITLS_SUCCESS);
+    ASSERT_EQ(FRAME_CreateConnection(client, server, true, TRY_SEND_FINISH), HITLS_SUCCESS);
+    ASSERT_TRUE(server->ssl->hsCtx != NULL);
+    ASSERT_EQ(server->ssl->hsCtx->state, TRY_RECV_FINISH);
+    ASSERT_EQ(server->ssl->recCtx->readEpoch, 2);
 
-    /* Modify server's internal state to simulate readEpoch=2 (post-handshake) */
-    recCtx = (RecCtx *)server->ssl->recCtx;
-    recCtx->readEpoch = 2;
-    readState = recCtx->readStates.currentState;
-    RecConnSetEpoch(readState, 2);
-    RecAntiReplayReset(&readState->window);
-
-    /*
-     * Reset saved handshake sequence so that HS_Init (called from PreprocessUnexpectHsMsg)
-     * sets expectRecvSeq=0, allowing our injected ClientHello (msg_seq=0) to pass
-     * the sequence-ordering check inside DtlsReadAndParseHandshakeMsg.
-     */
-    server->ssl->dtls13NextSendSeq = 0;
-    server->ssl->dtls13ExpectRecvSeq = 0;
-
-    /*
-     * Build a classic DTLS header record with epoch=0 (simulating a late-arriving
-     * pre-handshake ClientHello, RFC 9147 §4.6.2).
-     *
-     * Use content type 22 (HANDSHAKE) with a DTLS handshake header + minimal body.
-     *
-     * Layout: type(1) + version(2) + epoch(2) + seq(6) + length(2) = 13 bytes
-     *         + DTLS handshake header (12 bytes) + body (1 byte) = 26 bytes
-     */
-    uint8_t hsBody = 0x01;
-    uint8_t hsHeader[DTLS_HS_MSG_HEADER_SIZE] = {
-        CLIENT_HELLO,       /* handshake type (1) */
-        0, 0, 1,            /* length = 1 (3 bytes big-endian) */
-        0, 0,               /* message_seq = 0 */
-        0, 0, 0,            /* fragment_offset = 0 */
-        0, 0, 1             /* fragment_length = 1 (same as length, unfragmented) */
-    };
-    uint8_t record[13 + sizeof(hsHeader) + sizeof(hsBody)] = {0};
-    record[0] = REC_TYPE_HANDSHAKE;
+    record[0] = REC_TYPE_APP;
     BSL_Uint16ToByte(HITLS_VERSION_DTLS12, &record[1]);
-    BSL_Uint16ToByte(0, &record[3]);
-    /* seq (bytes 5-10) = 0 */
-    BSL_Uint16ToByte(sizeof(hsHeader) + sizeof(hsBody), &record[11]);
-    memcpy(&record[13], hsHeader, sizeof(hsHeader));
-    memcpy(&record[13 + sizeof(hsHeader)], &hsBody, sizeof(hsBody));
-
+    BSL_Uint16ToByte(0, &record[REC_DTLS_RECORD_EPOCH_OFFSET]);
+    record[REC_DTLS_RECORD_LENGTH_OFFSET - 1] = 1;  /* record sequence = 1 */
+    BSL_Uint16ToByte(sizeof(appData), &record[REC_DTLS_RECORD_LENGTH_OFFSET]);
+    memcpy(&record[REC_DTLS_RECORD_HEADER_LEN], appData, sizeof(appData));
     ASSERT_EQ(FRAME_TransportRecMsg(server->io, record, sizeof(record)), HITLS_SUCCESS);
 
-    /*
-     * Exercised paths:
-     *   DtlsCheckRecordHeader → RecCastUintToRecType(22, epoch=0) → REC_TYPE_HANDSHAKE
-     *   DtlsRecordHeaderProcess: readEpoch(2) == 2 && epoch(0) == 0 && !isClient → accepted
-     *   RecordDecrypt: epoch==0 → PlainDecrypt (memcpy)
-     *   AntiReplay: epoch==0 guard → skipped (no switch to outdated state)
-     *   DtlsRecordRead: recordType(APP) != cryptMsg.type(HANDSHAKE) → cached via RecordUnexpectedMsg
-     *   PreprocessUnexpectHsMsg → HS_Init → HS_ChangeState(TRY_RECV_MSG)
-     *   RecvUnexpectMsgInTransportingStateProcess → Dtls13TryRecvHandShakeMsg
-     *   → DtlsReadAndParseHandshakeMsg → CheckHsMsgType(CLIENT_HELLO, TRY_RECV_MSG)
-     *   → CheckDtls13RecvAnyMsgType → default → HITLS_MSG_HANDLE_UNEXPECTED_MESSAGE
-     */
-    ret = HITLS_Read(server->ssl, readBuf, APP_READ_BUF_SIZE, &readLen);
-    ASSERT_EQ(ret, HITLS_MSG_HANDLE_UNEXPECTED_MESSAGE);
-#else
-    SKIP_TEST();
-#endif
+    ASSERT_EQ(HITLS_Read(server->ssl, readBuf, sizeof(readBuf), &readLen), HITLS_REC_NORMAL_RECV_BUF_EMPTY);
+    ASSERT_EQ(readLen, 0);
+    ASSERT_TRUE(server->ssl->hsCtx != NULL);
+    ASSERT_EQ(server->ssl->hsCtx->state, TRY_RECV_FINISH);
+    ASSERT_EQ(FRAME_CreateConnection(client, server, true, HS_STATE_BUTT), HITLS_SUCCESS);
+
 EXIT:
     HITLS_CFG_FreeConfig(config);
     FRAME_FreeLink(client);
@@ -3928,6 +3873,86 @@ void SDV_TLS_DTLS13_KEY_UPDATE_DEFERRED_APP_OVERRIDE_TC052(void)
         HITLS_SUCCESS);
     ASSERT_EQ(Dtls13SendAppAndCheck(client, server, "client app after override", (uint16_t)(initEpoch + 2u)),
         HITLS_SUCCESS);
+
+EXIT:
+    HITLS_CFG_FreeConfig(config);
+    FRAME_FreeLink(client);
+    FRAME_FreeLink(server);
+}
+/* END_CASE */
+
+/** @
+* @test SDV_TLS_DTLS13_EPOCH2_DISCARD_EPOCH0_HANDSHAKE_TC053
+* @spec -
+* @title DTLS1.3 server discards an epoch 0 handshake record while waiting for Finished at epoch 2.
+* @precon nan
+* @brief
+*    1. Drive a DTLS1.3 handshake over UDP until the server waits for Finished.
+*    2. Deliver an epoch 0 handshake record carrying a ClientHello, then read on the server.
+*    3. Resume the handshake with the client's epoch 2 Finished.
+* @expect
+*    1. The server read epoch is 2.
+*    2. The read returns HITLS_REC_NORMAL_RECV_BUF_EMPTY, the ACK count stays the same,
+*       and the server still waits for Finished.
+*    3. The handshake succeeds.
+@ */
+/* BEGIN_CASE */
+void SDV_TLS_DTLS13_EPOCH2_DISCARD_EPOCH0_HANDSHAKE_TC053(void)
+{
+    HITLS_Config *config = NULL;
+    FRAME_LinkObj *client = NULL;
+    FRAME_LinkObj *server = NULL;
+    uint8_t readBuf[APP_READ_BUF_SIZE] = {0};
+    uint32_t readLen = 0;
+    int32_t ret;
+
+    FRAME_Init();
+
+    config = HITLS_CFG_NewDTLS13Config();
+    ASSERT_TRUE(config != NULL);
+
+    client = FRAME_CreateLink(config, BSL_UIO_UDP);
+    ASSERT_TRUE(client != NULL);
+    server = FRAME_CreateLink(config, BSL_UIO_UDP);
+    ASSERT_TRUE(server != NULL);
+
+    ASSERT_EQ(FRAME_CreateConnection(client, server, true, TRY_SEND_FINISH), HITLS_SUCCESS);
+    ASSERT_TRUE(server->ssl->hsCtx != NULL);
+    ASSERT_EQ(server->ssl->hsCtx->state, TRY_RECV_FINISH);
+    ASSERT_EQ(server->ssl->recCtx->readEpoch, 2);
+
+    /* Build a classic DTLS epoch-0 HANDSHAKE record carrying a ClientHello.
+     * The handshake message_seq is set to the server's expected value so the
+     * record is not silently discarded as an out-of-order duplicate before the
+     * type check. The record-layer sequence (1) is outside the replay window
+     * (which only contains 0 from the original ClientHello). */
+    uint16_t msgSeq = server->ssl->hsCtx->expectRecvSeq;
+    uint8_t hsBody = 0x01;
+    uint8_t hsHeader[DTLS_HS_MSG_HEADER_SIZE] = {
+        CLIENT_HELLO,
+        0, 0, 1,                                        /* length = 1 */
+        (uint8_t)(msgSeq >> 8), (uint8_t)(msgSeq & 0xff), /* message_seq */
+        0, 0, 0,                                         /* fragment_offset = 0 */
+        0, 0, 1                                          /* fragment_length = 1 */
+    };
+    uint8_t record[REC_DTLS_RECORD_HEADER_LEN + sizeof(hsHeader) + sizeof(hsBody)] = {0};
+    record[0] = REC_TYPE_HANDSHAKE;
+    BSL_Uint16ToByte(HITLS_VERSION_DTLS12, &record[1]);
+    BSL_Uint16ToByte(0, &record[REC_DTLS_RECORD_EPOCH_OFFSET]);
+    record[REC_DTLS_RECORD_LENGTH_OFFSET - 1] = 1;  /* record sequence = 1 */
+    BSL_Uint16ToByte(sizeof(hsHeader) + sizeof(hsBody), &record[REC_DTLS_RECORD_LENGTH_OFFSET]);
+    memcpy(&record[REC_DTLS_RECORD_HEADER_LEN], hsHeader, sizeof(hsHeader));
+    memcpy(&record[REC_DTLS_RECORD_HEADER_LEN + sizeof(hsHeader)], &hsBody, sizeof(hsBody));
+
+    ASSERT_EQ(FRAME_TransportRecMsg(server->io, record, sizeof(record)), HITLS_SUCCESS);
+
+    uint32_t ackCount = server->ssl->recCtx->ackList.count;
+    ret = HITLS_Read(server->ssl, readBuf, APP_READ_BUF_SIZE, &readLen);
+    ASSERT_EQ(ret, HITLS_REC_NORMAL_RECV_BUF_EMPTY);
+    ASSERT_EQ(server->ssl->recCtx->ackList.count, ackCount);
+    ASSERT_TRUE(server->ssl->hsCtx != NULL);
+    ASSERT_EQ(server->ssl->hsCtx->state, TRY_RECV_FINISH);
+    ASSERT_EQ(FRAME_CreateConnection(client, server, true, HS_STATE_BUTT), HITLS_SUCCESS);
 
 EXIT:
     HITLS_CFG_FreeConfig(config);

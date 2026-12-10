@@ -387,15 +387,17 @@ int32_t Dtls13ReconstructSequenceNumber(TLS_Ctx *ctx, uint64_t epoch, uint16_t i
 
 static int32_t Dtls13GetCurrentOrOutdatedReadState(TLS_Ctx *ctx, uint16_t epoch, RecConnState **state)
 {
-    *state = GetReadConnState(ctx);
-    uint16_t currentEpoch = RecConnGetEpoch(*state);
-    if (currentEpoch > 0 && currentEpoch - 1 == epoch) {
-        RecConnState *outdated = GetReadOutdatedState(ctx);
-        if (outdated == NULL) {
-            return HITLS_REC_DECODE_ERROR;
-        }
-        *state = outdated;
+    RecConnState *current = GetReadConnState(ctx);
+    if (RecConnGetEpoch(current) == epoch) {
+        *state = current;
+        return HITLS_SUCCESS;
     }
+
+    RecConnState *outdated = GetReadOutdatedState(ctx);
+    if (outdated == NULL || RecConnGetEpoch(outdated) != epoch) {
+        return HITLS_REC_DECODE_ERROR;
+    }
+    *state = outdated;
     return HITLS_SUCCESS;
 }
 
@@ -664,9 +666,6 @@ static int32_t RecordUnexpectedMsg(TLS_Ctx *ctx, RecBuf *decryptBuf, REC_Type re
             ret = ctx->method.unexpectedMsgProcessCb(ctx, recordType,
                 decryptBuf->buf, decryptBuf->end, false);
             FreeHeldRecordBuf(decryptBuf);
-            if (recordType == REC_TYPE_ACK && ret == HITLS_SUCCESS) {
-                return HITLS_REC_NORMAL_RECV_UNEXPECT_MSG;
-            }
             return ret;
     }
     if (ret != HITLS_SUCCESS) {
@@ -1268,22 +1267,17 @@ static int32_t AntiReplay(TLS_Ctx *ctx, RecHdr *hdr)
 
     RecConnState *state = GetReadConnState(ctx);
     uint16_t epoch = REC_EPOCH_GET(hdr->epochSeq);
-    uint64_t secquence = REC_SEQ_GET(hdr->epochSeq);
+    uint64_t sequence = REC_SEQ_GET(hdr->epochSeq);
 #ifdef HITLS_TLS_PROTO_DTLS13
     if (ctx->negotiatedInfo.version == HITLS_VERSION_DTLS13) {
-        uint16_t currentEpoch = RecConnGetEpoch(state);
-        if (currentEpoch > 0 && currentEpoch - 1 == epoch) {
-            RecConnState *outdated = GetReadOutdatedState(ctx);
-            if (outdated != NULL) {
-                state = outdated;
-            } else {
-                return HITLS_REC_DECODE_ERROR;
-            }
+        int32_t ret = Dtls13GetCurrentOrOutdatedReadState(ctx, epoch, &state);
+        if (ret != HITLS_SUCCESS) {
+            return ret;
         }
-        secquence = BSL_ByteToUint64(hdr->dtls13Seq);
+        sequence = BSL_ByteToUint64(hdr->dtls13Seq);
     }
 #endif
-    if (RecAntiReplayCheck(&state->window, secquence) == true) {
+    if (RecAntiReplayCheck(&state->window, sequence) == true) {
         return HITLS_REC_NORMAL_RECV_BUF_EMPTY;
     }
 
@@ -1447,6 +1441,11 @@ static int32_t DtlsRecordReadPostDecrypt(TLS_Ctx *ctx, REC_Type recordType, RecH
     (void)ctx;
     (void)hdr;
 #ifdef HITLS_TLS_PROTO_DTLS13
+    if (IS_DTLS13_CTX(ctx) && ctx->recCtx->readEpoch == 2 &&
+        REC_EPOCH_GET(hdr->epochSeq) == 0 && cryptMsg->type == REC_TYPE_HANDSHAKE) {
+        FreeHeldRecordBuf(decryptBuf);
+        return HITLS_REC_NORMAL_RECV_BUF_EMPTY;
+    }
     Dtls13SyncHeaderAfterDecrypt(ctx, hdr, cryptMsg);
 #endif
 #if defined(HITLS_TLS_PROTO_DTLS13) && defined(HITLS_BSL_UIO_UDP) && defined(HITLS_TLS_FEATURE_ANTI_REPLAY)
@@ -1493,6 +1492,14 @@ static int32_t DtlsRecordReadPostDecrypt(TLS_Ctx *ctx, REC_Type recordType, RecH
     if (recordType == cryptMsg->type) {
         return HITLS_SUCCESS;
     }
+#if defined(HITLS_TLS_PROTO_DTLS13) && defined(HITLS_BSL_UIO_UDP)
+    if (cryptMsg->type == REC_TYPE_ACK && IS_DTLS13_CTX(ctx)) {
+        ctx->recCtx->unexpectedMsgType = REC_TYPE_ACK;
+        ret = REC_RetransmitListProcessAck(ctx, decryptBuf->buf, decryptBuf->end, REC_EPOCH_GET(hdr->epochSeq));
+        FreeHeldRecordBuf(decryptBuf);
+        return ret == HITLS_SUCCESS ? HITLS_REC_NORMAL_RECV_UNEXPECT_MSG : ret;
+    }
+#endif
     BSL_LOG_BINLOG_FIXLEN(BINLOG_ID16513, BSL_LOG_LEVEL_ERR, BSL_LOG_BINLOG_TYPE_RUN,
         "REC_Type: expect %d, receive  %d", recordType, cryptMsg->type, 0, 0);
     return RecordUnexpectedMsg(ctx, decryptBuf, cryptMsg->type);

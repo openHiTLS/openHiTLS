@@ -5398,3 +5398,302 @@ EXIT:
     FRAME_FreeLink(server);
 }
 /* END_CASE */
+
+static const uint8_t g_dtls13FirstFlightAck[] = {
+    0, 2 * REC_DTLS13_ACK_ITEM_LEN,
+    0, 0, 0, 0, 0, 0, 0, 0,  0, 0, 0, 0, 0, 0, 0, 0, /* (0, 0) ServerHello */
+    0, 0, 0, 0, 0, 0, 0, 2,  0, 0, 0, 0, 0, 0, 0, 0, /* (2, 0) EncryptedExtensions */
+};
+
+static const uint8_t g_dtls13SecondFlightAck[] = {
+    0, 3 * REC_DTLS13_ACK_ITEM_LEN,
+    0, 0, 0, 0, 0, 0, 0, 2,  0, 0, 0, 0, 0, 0, 0, 1, /* (2, 1) Certificate */
+    0, 0, 0, 0, 0, 0, 0, 2,  0, 0, 0, 0, 0, 0, 0, 2, /* (2, 2) CertificateVerify */
+    0, 0, 0, 0, 0, 0, 0, 2,  0, 0, 0, 0, 0, 0, 0, 3, /* (2, 3) Finished */
+};
+
+static int32_t Dtls13WriteEpochZeroAck(TLS_Ctx *client, const uint8_t *ack, uint32_t ackLen)
+{
+    RecConnStates *states = &client->recCtx->writeStates;
+    RecConnState *current = states->currentState;
+    states->currentState = states->outdatedState;
+    int32_t ret = REC_Write(client, REC_TYPE_ACK, ack, ackLen);
+    states->currentState = current;
+    return ret;
+}
+
+static bool Dtls13CheckRetransmittedFlight(FRAME_LinkObj *server, FRAME_LinkObj *client, uint32_t expectedCount)
+{
+    uint8_t msg[MAX_RECORD_LENTH];
+    uint32_t len = 0;
+    uint32_t count = 0;
+
+    ASSERT_EQ(FRAME_TrasferMsgBetweenLink(server, client), HITLS_SUCCESS);
+    int32_t ret = REC_Read(client->ssl, REC_TYPE_HANDSHAKE, msg, &len, sizeof(msg));
+    while (ret == HITLS_SUCCESS) {
+        count++;
+        ret = REC_Read(client->ssl, REC_TYPE_HANDSHAKE, msg, &len, sizeof(msg));
+    }
+    ASSERT_EQ(ret, HITLS_REC_NORMAL_RECV_BUF_EMPTY);
+    ASSERT_EQ(count, expectedCount);
+    return true;
+EXIT:
+    return false;
+}
+
+static bool Dtls13PrepareServerAckFlight(FRAME_LinkObj *client, FRAME_LinkObj *server)
+{
+    uint8_t flight[MAX_RECORD_LENTH];
+    uint32_t flightLen = 0;
+
+    ASSERT_EQ(HITLS_SetFlightTransmitSwitch(server->ssl, true), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_SetMtu(server->ssl, 4096), HITLS_SUCCESS);
+    ASSERT_EQ(FRAME_CreateConnection(client, server, false, TRY_RECV_CLIENT_HELLO), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_Accept(server->ssl), HITLS_REC_NORMAL_RECV_BUF_EMPTY);
+    ASSERT_EQ(server->ssl->hsCtx->state, TRY_RECV_FINISH);
+    /* The retransmit queue holds ServerHello, EncryptedExtensions, Certificate, CertificateVerify, and Finished. */
+    ASSERT_EQ(Dtls13RetransmitNodeCnt(server->ssl->recCtx), 5);
+    ASSERT_EQ(FRAME_TransportSendMsg(server->io, flight, sizeof(flight), &flightLen), HITLS_SUCCESS);
+
+    /* Deliver only ServerHello to install the client's handshake keys. */
+    ASSERT_TRUE(flightLen >= REC_DTLS_RECORD_HEADER_LEN);
+    ASSERT_EQ(flight[0], REC_TYPE_HANDSHAKE);
+    uint32_t helloLen = REC_DTLS_RECORD_HEADER_LEN + BSL_ByteToUint16(&flight[REC_DTLS_RECORD_HEADER_LEN - 2]);
+    ASSERT_TRUE(helloLen < flightLen);
+    ASSERT_EQ(FRAME_TransportRecMsg(client->io, flight, helloLen), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_Connect(client->ssl), HITLS_REC_NORMAL_RECV_BUF_EMPTY);
+    ASSERT_EQ(client->ssl->hsCtx->state, TRY_RECV_ENCRYPTED_EXTENSIONS);
+    ASSERT_EQ(client->ssl->recCtx->writeEpoch, 2);
+    return true;
+EXIT:
+    return false;
+}
+
+/**
+ * @test SDV_TLS_DTLS13_HANDSHAKE_ACK_EPOCH_LIMIT_TC001
+ * @title A DTLS1.3 server ignores epoch-2 acknowledgments carried in epoch-0 ACKs.
+ * @brief
+ *   1. The client sends an epoch-0 ClientHello. The server sends ServerHello (0, 0),
+ *      EncryptedExtensions (2, 0), Certificate (2, 1), CertificateVerify (2, 2), and Finished (2, 3).
+ *   2. The client processes ServerHello and sends an epoch-0 ACK with entries (0, 0) and (2, 0).
+ *   3. After 250 ms, the client sends another epoch-0 ACK with entries (2, 1), (2, 2), and (2, 3).
+ * @expect
+ *   1. The first ACK removes only ServerHello. The server retransmits EncryptedExtensions,
+ *      Certificate, CertificateVerify, and Finished.
+ *   2. The second ACK removes no entries. The server retransmits the same four records.
+ */
+/* BEGIN_CASE */
+void SDV_TLS_DTLS13_HANDSHAKE_ACK_EPOCH_LIMIT_TC001(void)
+{
+    HITLS_Config *config = NULL;
+    FRAME_LinkObj *client = NULL;
+    FRAME_LinkObj *server = NULL;
+    RecordNumber sent = {0};
+    const struct timespec interval = {.tv_nsec = 250000000};
+
+    FRAME_Init();
+    config = HITLS_CFG_NewDTLS13Config();
+    ASSERT_TRUE(config != NULL);
+    ASSERT_EQ(Dtls13UseSingleKeyShareGroup(config), HITLS_SUCCESS);
+    client = FRAME_CreateLink(config, BSL_UIO_UDP);
+    server = FRAME_CreateLink(config, BSL_UIO_UDP);
+    ASSERT_TRUE(client != NULL && server != NULL);
+    if (!Dtls13PrepareServerAckFlight(client, server)) {
+        goto EXIT;
+    }
+    ASSERT_TRUE(client->ssl->recCtx->writeStates.outdatedState != NULL);
+
+    /* The epoch-0 ACK acknowledges ServerHello but cannot acknowledge EncryptedExtensions. */
+    ASSERT_EQ(Dtls13WriteEpochZeroAck(client->ssl, g_dtls13FirstFlightAck, sizeof(g_dtls13FirstFlightAck)),
+        HITLS_SUCCESS);
+    ASSERT_EQ(REC_GetLastWriteRecordNum(client->ssl, &sent), HITLS_SUCCESS);
+    ASSERT_EQ(sent.epoch, 0);
+    ASSERT_EQ(FRAME_TrasferMsgBetweenLink(client, server), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_Accept(server->ssl), HITLS_REC_NORMAL_RECV_BUF_EMPTY);
+    ASSERT_EQ(server->ssl->timeoutNum, 0);
+    /* EncryptedExtensions, Certificate, CertificateVerify, and Finished remain queued. */
+    ASSERT_EQ(Dtls13RetransmitNodeCnt(server->ssl->recCtx), 4);
+    if (!Dtls13CheckRetransmittedFlight(server, client, 4)) {
+        goto EXIT;
+    }
+
+    ASSERT_EQ(nanosleep(&interval, NULL), 0);
+
+    /* All three epoch-2 entries in the second epoch-0 ACK are ignored. */
+    ASSERT_EQ(Dtls13WriteEpochZeroAck(client->ssl, g_dtls13SecondFlightAck, sizeof(g_dtls13SecondFlightAck)),
+        HITLS_SUCCESS);
+    ASSERT_EQ(REC_GetLastWriteRecordNum(client->ssl, &sent), HITLS_SUCCESS);
+    ASSERT_EQ(sent.epoch, 0);
+    ASSERT_EQ(FRAME_TrasferMsgBetweenLink(client, server), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_Accept(server->ssl), HITLS_REC_NORMAL_RECV_BUF_EMPTY);
+    ASSERT_EQ(server->ssl->timeoutNum, 0);
+    /* The same four epoch-2 messages remain queued. */
+    ASSERT_EQ(Dtls13RetransmitNodeCnt(server->ssl->recCtx), 4);
+    if (!Dtls13CheckRetransmittedFlight(server, client, 4)) {
+        goto EXIT;
+    }
+
+EXIT:
+    FRAME_FreeLink(client);
+    FRAME_FreeLink(server);
+    HITLS_CFG_FreeConfig(config);
+}
+/* END_CASE */
+
+/**
+ * @test SDV_TLS_DTLS13_HANDSHAKE_ACK_EPOCH_LIMIT_TC002
+ * @title A DTLS1.3 server accepts epoch-0 and epoch-2 acknowledgments carried in epoch-2 ACKs.
+ * @brief
+ *   1. The client sends an epoch-0 ClientHello. The server sends ServerHello (0, 0),
+ *      EncryptedExtensions (2, 0), Certificate (2, 1), CertificateVerify (2, 2), and Finished (2, 3).
+ *   2. The client processes ServerHello and sends an epoch-2 ACK with entries (0, 0) and (2, 0).
+ *   3. After 250 ms, the client sends another epoch-2 ACK with entries (2, 1), (2, 2), and (2, 3).
+ * @expect
+ *   1. The first ACK removes ServerHello and EncryptedExtensions. The server retransmits
+ *      Certificate, CertificateVerify, and Finished.
+ *   2. The second ACK removes the remaining three entries. The queue is empty and no records are retransmitted.
+ */
+/* BEGIN_CASE */
+void SDV_TLS_DTLS13_HANDSHAKE_ACK_EPOCH_LIMIT_TC002(void)
+{
+    HITLS_Config *config = NULL;
+    FRAME_LinkObj *client = NULL;
+    FRAME_LinkObj *server = NULL;
+    RecordNumber sent = {0};
+    const struct timespec interval = {.tv_nsec = 250000000};
+
+    FRAME_Init();
+    config = HITLS_CFG_NewDTLS13Config();
+    ASSERT_TRUE(config != NULL);
+    ASSERT_EQ(Dtls13UseSingleKeyShareGroup(config), HITLS_SUCCESS);
+    client = FRAME_CreateLink(config, BSL_UIO_UDP);
+    server = FRAME_CreateLink(config, BSL_UIO_UDP);
+    ASSERT_TRUE(client != NULL && server != NULL);
+    if (!Dtls13PrepareServerAckFlight(client, server)) {
+        goto EXIT;
+    }
+
+    /* The epoch-2 ACK acknowledges both ServerHello and EncryptedExtensions. */
+    ASSERT_EQ(REC_Write(client->ssl, REC_TYPE_ACK, g_dtls13FirstFlightAck, sizeof(g_dtls13FirstFlightAck)),
+        HITLS_SUCCESS);
+    ASSERT_EQ(REC_GetLastWriteRecordNum(client->ssl, &sent), HITLS_SUCCESS);
+    ASSERT_EQ(sent.epoch, 2);
+    ASSERT_EQ(FRAME_TrasferMsgBetweenLink(client, server), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_Accept(server->ssl), HITLS_REC_NORMAL_RECV_BUF_EMPTY);
+    ASSERT_EQ(server->ssl->timeoutNum, 0);
+    /* Certificate, CertificateVerify, and Finished remain queued. */
+    ASSERT_EQ(Dtls13RetransmitNodeCnt(server->ssl->recCtx), 3);
+    if (!Dtls13CheckRetransmittedFlight(server, client, 3)) {
+        goto EXIT;
+    }
+
+    ASSERT_EQ(nanosleep(&interval, NULL), 0);
+
+    /* The second epoch-2 ACK acknowledges Certificate, CertificateVerify, and Finished. */
+    ASSERT_EQ(REC_Write(client->ssl, REC_TYPE_ACK, g_dtls13SecondFlightAck, sizeof(g_dtls13SecondFlightAck)),
+        HITLS_SUCCESS);
+    ASSERT_EQ(REC_GetLastWriteRecordNum(client->ssl, &sent), HITLS_SUCCESS);
+    ASSERT_EQ(sent.epoch, 2);
+    ASSERT_EQ(FRAME_TrasferMsgBetweenLink(client, server), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_Accept(server->ssl), HITLS_REC_NORMAL_RECV_BUF_EMPTY);
+    ASSERT_EQ(server->ssl->timeoutNum, 0);
+    /* All five messages in the flight have been acknowledged. */
+    ASSERT_EQ(Dtls13RetransmitNodeCnt(server->ssl->recCtx), 0);
+    if (!Dtls13CheckRetransmittedFlight(server, client, 0)) {
+        goto EXIT;
+    }
+
+EXIT:
+    FRAME_FreeLink(client);
+    FRAME_FreeLink(server);
+    HITLS_CFG_FreeConfig(config);
+}
+/* END_CASE */
+
+/**
+ * @test SDV_TLS_DTLS13_HANDSHAKE_ACK_EPOCH_LIMIT_TC003
+ * @title A DTLS1.3 server applies the epoch limit independently to each handshake ACK.
+ * @brief
+ *   1. The client sends an epoch-0 ClientHello. The server sends ServerHello (0, 0),
+ *      EncryptedExtensions (2, 0), Certificate (2, 1), CertificateVerify (2, 2), and Finished (2, 3).
+ *   2. The client processes ServerHello and sends an epoch-2 ACK with entries (0, 0) and (2, 0).
+ *   3. After 250 ms, the client sends an epoch-0 ACK with entries (2, 1), (2, 2), and (2, 3).
+ *   4. After another 250 ms, the client repeats those entries in an epoch-2 ACK.
+ * @expect
+ *   1. The first ACK removes ServerHello and EncryptedExtensions. The server retransmits
+ *      Certificate, CertificateVerify, and Finished.
+ *   2. The epoch-0 ACK removes no entries. The server retransmits the same three records.
+ *   3. The final epoch-2 ACK empties the retransmit queue and the server sends no further records.
+ */
+/* BEGIN_CASE */
+void SDV_TLS_DTLS13_HANDSHAKE_ACK_EPOCH_LIMIT_TC003(void)
+{
+    HITLS_Config *config = NULL;
+    FRAME_LinkObj *client = NULL;
+    FRAME_LinkObj *server = NULL;
+    RecordNumber sent = {0};
+    const struct timespec interval = {.tv_nsec = 250000000};
+
+    FRAME_Init();
+    config = HITLS_CFG_NewDTLS13Config();
+    ASSERT_TRUE(config != NULL);
+    ASSERT_EQ(Dtls13UseSingleKeyShareGroup(config), HITLS_SUCCESS);
+    client = FRAME_CreateLink(config, BSL_UIO_UDP);
+    server = FRAME_CreateLink(config, BSL_UIO_UDP);
+    ASSERT_TRUE(client != NULL && server != NULL);
+    if (!Dtls13PrepareServerAckFlight(client, server)) {
+        goto EXIT;
+    }
+
+    /* The epoch-2 ACK acknowledges both ServerHello and EncryptedExtensions. */
+    ASSERT_EQ(REC_Write(client->ssl, REC_TYPE_ACK, g_dtls13FirstFlightAck, sizeof(g_dtls13FirstFlightAck)),
+        HITLS_SUCCESS);
+    ASSERT_EQ(REC_GetLastWriteRecordNum(client->ssl, &sent), HITLS_SUCCESS);
+    ASSERT_EQ(sent.epoch, 2);
+    ASSERT_EQ(FRAME_TrasferMsgBetweenLink(client, server), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_Accept(server->ssl), HITLS_REC_NORMAL_RECV_BUF_EMPTY);
+    ASSERT_EQ(server->ssl->timeoutNum, 0);
+    /* Certificate, CertificateVerify, and Finished remain queued. */
+    ASSERT_EQ(Dtls13RetransmitNodeCnt(server->ssl->recCtx), 3);
+    if (!Dtls13CheckRetransmittedFlight(server, client, 3)) {
+        goto EXIT;
+    }
+
+    ASSERT_EQ(nanosleep(&interval, NULL), 0);
+
+    /* The epoch-0 ACK leaves Certificate, CertificateVerify, and Finished queued. */
+    ASSERT_TRUE(client->ssl->recCtx->writeStates.outdatedState != NULL);
+    ASSERT_EQ(Dtls13WriteEpochZeroAck(client->ssl, g_dtls13SecondFlightAck, sizeof(g_dtls13SecondFlightAck)),
+        HITLS_SUCCESS);
+    ASSERT_EQ(REC_GetLastWriteRecordNum(client->ssl, &sent), HITLS_SUCCESS);
+    ASSERT_EQ(sent.epoch, 0);
+    ASSERT_EQ(FRAME_TrasferMsgBetweenLink(client, server), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_Accept(server->ssl), HITLS_REC_NORMAL_RECV_BUF_EMPTY);
+    ASSERT_EQ(server->ssl->timeoutNum, 0);
+    ASSERT_EQ(Dtls13RetransmitNodeCnt(server->ssl->recCtx), 3);
+    if (!Dtls13CheckRetransmittedFlight(server, client, 0)) {
+        goto EXIT;
+    }
+
+    ASSERT_EQ(nanosleep(&interval, NULL), 0);
+
+    /* The final epoch-2 ACK acknowledges Certificate, CertificateVerify, and Finished. */
+    ASSERT_EQ(REC_Write(client->ssl, REC_TYPE_ACK, g_dtls13SecondFlightAck, sizeof(g_dtls13SecondFlightAck)),
+        HITLS_SUCCESS);
+    ASSERT_EQ(REC_GetLastWriteRecordNum(client->ssl, &sent), HITLS_SUCCESS);
+    ASSERT_EQ(sent.epoch, 2);
+    ASSERT_EQ(FRAME_TrasferMsgBetweenLink(client, server), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_Accept(server->ssl), HITLS_REC_NORMAL_RECV_BUF_EMPTY);
+    ASSERT_EQ(server->ssl->timeoutNum, 0);
+    /* All five messages in the flight have been acknowledged. */
+    ASSERT_EQ(Dtls13RetransmitNodeCnt(server->ssl->recCtx), 0);
+    if (!Dtls13CheckRetransmittedFlight(server, client, 0)) {
+        goto EXIT;
+    }
+
+EXIT:
+    FRAME_FreeLink(client);
+    FRAME_FreeLink(server);
+    HITLS_CFG_FreeConfig(config);
+}
+/* END_CASE */
