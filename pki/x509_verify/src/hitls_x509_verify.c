@@ -1710,22 +1710,9 @@ static int32_t X509_GetAndCheckIdp(HITLS_X509_Crl *crl, HITLS_X509_ExtIdp *idp)
     return ret;
 }
 
-static int32_t X509_CheckCertInCrlIdpScope(HITLS_X509_Cert *cert, HITLS_X509_Crl *crl,
+static int32_t X509_MatchCdpReasons(HITLS_X509_Cert *cert, HITLS_X509_Crl *crl,
     HITLS_X509_ExtIdp *idp, X509_CdpMatchCtx *ctx)
 {
-    HITLS_X509_CertExt *certExt = (HITLS_X509_CertExt *)cert->tbs.ext.extData;
-    bool isCa = ((certExt->extFlags & HITLS_X509_EXT_FLAG_BCONS) != 0) && certExt->isCa;
-    if ((idp->onlyContainsUserCerts && isCa) || (idp->onlyContainsCACerts && !isCa) ||
-        idp->onlyContainsAttributeCerts) {
-        return HITLS_X509_ERR_VFY_DIFFERENT_CRL_SCOPE;
-    }
-    if (!ctx->initialized) {
-        ctx->parseResult = X509_ExtCtrl(&cert->tbs.ext, HITLS_X509_EXT_GET_CDP, &ctx->cdp, sizeof(ctx->cdp));
-        ctx->initialized = true;
-    }
-    if (ctx->parseResult != HITLS_PKI_SUCCESS && ctx->parseResult != HITLS_X509_ERR_EXT_NOT_FOUND) {
-        return ctx->parseResult;
-    }
     /*
         Reason mask computation:
         1. idp == NULL, cdp == NULL: reason mask = idp->reasons(ALL REASON)
@@ -1754,10 +1741,12 @@ static int32_t X509_CheckCertInCrlIdpScope(HITLS_X509_Cert *cert, HITLS_X509_Crl
             continue;
         }
         if (ctx->fullNames == NULL && idpHasFullName && X509_IsExpandableCdp(dp)) {
+            BSL_ERR_SET_MARK();
             ctx->fullNameBuildError = X509_BuildCdpFullNames(ctx, cert->tbs.issuerName);
             if (ctx->fullNameBuildError != HITLS_PKI_SUCCESS) {
                 return ctx->fullNameBuildError;
             }
+            BSL_ERR_CLEAR_LAST_MARK();
         }
         // if idp == NULL or idp->distPoint == NULL, idp will match with each dp;
         BslList *cachedFullName = ctx->fullNames == NULL ? NULL : ctx->fullNames[dpIndex];
@@ -1775,6 +1764,25 @@ static int32_t X509_CheckCertInCrlIdpScope(HITLS_X509_Cert *cert, HITLS_X509_Crl
     }
     idp->onlySomeReasons &= interimReasonMask;
     return HITLS_PKI_SUCCESS;
+}
+
+static int32_t X509_CheckCertInCrlIdpScope(HITLS_X509_Cert *cert, HITLS_X509_Crl *crl,
+    HITLS_X509_ExtIdp *idp, X509_CdpMatchCtx *ctx)
+{
+    HITLS_X509_CertExt *certExt = (HITLS_X509_CertExt *)cert->tbs.ext.extData;
+    bool isCa = ((certExt->extFlags & HITLS_X509_EXT_FLAG_BCONS) != 0) && certExt->isCa;
+    if ((idp->onlyContainsUserCerts && isCa) || (idp->onlyContainsCACerts && !isCa) ||
+        idp->onlyContainsAttributeCerts) {
+        return HITLS_X509_ERR_VFY_DIFFERENT_CRL_SCOPE;
+    }
+    if (!ctx->initialized) {
+        ctx->parseResult = X509_ExtCtrl(&cert->tbs.ext, HITLS_X509_EXT_GET_CDP, &ctx->cdp, sizeof(ctx->cdp));
+        ctx->initialized = true;
+    }
+    if (ctx->parseResult != HITLS_PKI_SUCCESS && ctx->parseResult != HITLS_X509_ERR_EXT_NOT_FOUND) {
+        return ctx->parseResult;
+    }
+    return X509_MatchCdpReasons(cert, crl, idp, ctx);
 }
 
 static bool X509_IsDeltaCrlIssuerMatch(HITLS_X509_Crl *deltaCrl, HITLS_X509_Crl *baseCrl)
@@ -2170,6 +2178,27 @@ static int32_t X509_HandleVerifyError(HITLS_X509_StoreCtx *storeCtx, HITLS_X509_
 #endif
 }
 
+static int32_t X509_CheckDeltaCrl(HITLS_X509_StoreCtx *storeCtx, HITLS_X509_Cert *cert,
+    int32_t depth, HITLS_X509_CrlSelection *selection)
+{
+    if (selection->deltaCrl == NULL) {
+        return HITLS_PKI_SUCCESS;
+    }
+    // A delta CRL can't be used to revoke a certificate if it has unhandled critical extensions
+    int32_t ret = X509_CheckCrlCriticalExt(storeCtx, selection->deltaCrl);
+    if (ret != HITLS_PKI_SUCCESS) {
+        ret = X509_HandleVerifyError(storeCtx, cert, depth, HITLS_X509_ERR_PROCESS_CRITICALEXT);
+        if (ret != HITLS_PKI_SUCCESS) {
+            return ret;
+        }
+    }
+    ret = X509_VerifyCrlSig(storeCtx, selection->issuerCert, selection->deltaCrl);
+    if (ret != HITLS_PKI_SUCCESS) {
+        ret = X509_HandleVerifyError(storeCtx, cert, depth, HITLS_X509_ERR_VFY_CRLSIGN_FAIL);
+    }
+    return ret;
+}
+
 int32_t HITLS_X509_CheckCertCrl(HITLS_X509_StoreCtx *storeCtx, HITLS_X509_Cert *cert, HITLS_X509_Cert *parent,
     int32_t depth, int64_t *time)
 {
@@ -2195,7 +2224,9 @@ int32_t HITLS_X509_CheckCertCrl(HITLS_X509_StoreCtx *storeCtx, HITLS_X509_Cert *
                 X509_ClearCrlSelection(&selection);
                 X509_ClearCdpMatchCtx(&cdpCtx);
                 if (ret == HITLS_PKI_SUCCESS) {
-                    BSL_ERR_ClearError();
+                    BSL_ERR_POP_TO_MARK();
+                } else {
+                    BSL_ERR_CLEAR_LAST_MARK();
                 }
                 return ret;
             }
@@ -2233,22 +2264,9 @@ int32_t HITLS_X509_CheckCertCrl(HITLS_X509_StoreCtx *storeCtx, HITLS_X509_Cert *
                 goto EXIT;
             }
         }
-        if (selection.deltaCrl != NULL) {
-            // A delta CRL can't be used to revoke a certificate if it has unhandled critical extensions
-            ret = X509_CheckCrlCriticalExt(storeCtx, selection.deltaCrl);
-            if (ret != HITLS_PKI_SUCCESS) {
-                ret = X509_HandleVerifyError(storeCtx, cert, depth, HITLS_X509_ERR_PROCESS_CRITICALEXT);
-                if (ret != HITLS_PKI_SUCCESS) {
-                    goto EXIT;
-                }
-            }
-            ret = X509_VerifyCrlSig(storeCtx, selection.issuerCert, selection.deltaCrl);
-            if (ret != HITLS_PKI_SUCCESS) {
-                ret = X509_HandleVerifyError(storeCtx, cert, depth, HITLS_X509_ERR_VFY_CRLSIGN_FAIL);
-                if (ret != HITLS_PKI_SUCCESS) {
-                    goto EXIT;
-                }
-            }
+        ret = X509_CheckDeltaCrl(storeCtx, cert, depth, &selection);
+        if (ret != HITLS_PKI_SUCCESS) {
+            goto EXIT;
         }
         ret = X509_CheckCertRevoke(cert, &selection);
         if (ret != HITLS_PKI_SUCCESS) {

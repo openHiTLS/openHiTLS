@@ -56,6 +56,8 @@ void BSL_ERR_PushError(int32_t err, const char *file, uint32_t lineNo);
 
 #define BSL_ERR_POP_TO_MARK() (void)BSL_ERR_PopToMark()
 
+#define BSL_ERR_CLEAR_LAST_MARK() (void)BSL_ERR_ClearLastMark()
+
 #else
 
 #define BSL_ERR_PUSH_ERROR(e)
@@ -63,6 +65,8 @@ void BSL_ERR_PushError(int32_t err, const char *file, uint32_t lineNo);
 #define BSL_ERR_SET_MARK()
 
 #define BSL_ERR_POP_TO_MARK()
+
+#define BSL_ERR_CLEAR_LAST_MARK()
 
 #endif /* HITLS_BSL_ERR */
 

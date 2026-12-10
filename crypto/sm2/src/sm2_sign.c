@@ -57,13 +57,6 @@ static void Sm2ClearPrvInv(CRYPT_SM2_Ctx *ctx)
     ctx->prvInv = NULL;
 }
 
-static void Sm2ClearErrMark(void)
-{
-#ifdef HITLS_BSL_ERR
-    (void)BSL_ERR_ClearLastMark();
-#endif
-}
-
 static int32_t Sm2CalcPrvInv(const ECC_Pkey *pkey, BN_BigNum *out)
 {
     int32_t ret = CRYPT_SUCCESS;
@@ -121,7 +114,7 @@ static void Sm2SyncPrvInvCache(CRYPT_SM2_Ctx *ctx)
 
     Sm2ClearPrvInv(ctx);
     ctx->prvInv = newInv;
-    Sm2ClearErrMark();
+    BSL_ERR_CLEAR_LAST_MARK();
 }
 #endif
 
@@ -206,7 +199,7 @@ CRYPT_SM2_Ctx *CRYPT_SM2_DupCtx(CRYPT_SM2_Ctx *ctx)
         if (newCtx->prvInv == NULL) {
             BSL_ERR_POP_TO_MARK();
         } else {
-            Sm2ClearErrMark();
+            BSL_ERR_CLEAR_LAST_MARK();
         }
     }
 #endif

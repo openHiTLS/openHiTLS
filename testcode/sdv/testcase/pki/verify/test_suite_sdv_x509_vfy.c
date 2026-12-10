@@ -526,7 +526,9 @@ static int32_t CdpIdpReasons(HITLS_X509_ExtEntry *entry, HITLS_X509_ExtIdp *idp)
 /* BEGIN_CASE */
 void SDV_X509_STORE_VFY_CDP_NAMES_TC001(int names, int skippedNames, int callbackMode, int failCopy, int expected)
 {
-#ifdef HITLS_PKI_X509_VFY_CRL_LITE
+/* The STUB interposition cannot intercept a callback registered in the same
+ * source file as its definition on macOS, so the call counters stay zero. */
+#if defined(HITLS_PKI_X509_VFY_CRL_LITE) || defined(__APPLE__)
     (void)names;
     (void)skippedNames;
     (void)callbackMode;
@@ -668,7 +670,7 @@ EXIT:
 /* BEGIN_CASE */
 void SDV_X509_STORE_VFY_CDP_PARSE_ERROR_TC001(void)
 {
-#ifdef HITLS_PKI_X509_VFY_CRL_LITE
+#if defined(HITLS_PKI_X509_VFY_CRL_LITE) || defined(__APPLE__)
     SKIP_TEST();
 #else
     TestMemInit();
