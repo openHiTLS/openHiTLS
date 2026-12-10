@@ -202,6 +202,12 @@ run_all() {
 
     cd ${HITLS_ROOT_DIR}/testcode/output
     SUITES=$(ls ./ | grep .datax | sed -e "s/.datax//")
+    if [[ "$(uname)" == "Darwin" ]]; then
+        # Each XMSS sign case takes minutes on macOS: every test binary runs
+        # under GuardMalloc and the build has no assembly (see build/sdv_macos).
+        SUITES=$(printf '%s\n' "${SUITES}" | grep -v '^test_suite_sdv_eal_xmss' || true)
+        echo "[INFO] Skip XMSS test suites on macOS"
+    fi
     # LeakSanitizer is unavailable on macOS (see run_test).
     if [[ "$(uname)" == "Darwin" ]]; then
         export ASAN_OPTIONS=detect_stack_use_after_return=1:strict_string_checks=1:detect_leaks=0:halt_on_error=0:detect_odr_violation=0:log_path=asan.log
