@@ -18,7 +18,7 @@
  *
  * This framework provides a real-by-default stubbing mechanism:
  *   - Unix/Linux/macOS: Calls real implementations via dlsym(RTLD_NEXT)
- *   - Windows: Placeholder for future GetProcAddress-based implementation
+ *   - Windows: Resolve the instrumented SDV DLL entry points with GetProcAddress
  *   - Allows runtime stubbing for test control
  *
  * Usage:
@@ -26,7 +26,7 @@
  *
  *   STUB_DEFINE_RET2(int, Add, int, int);
  *
- *   // By default: Calls real Add from library (Unix) or returns default (Windows placeholder)
+ *   // By default: Calls real Add from library
  *   int result = Add(10, 20);
  *
  *   // Can stub for testing:
@@ -48,6 +48,7 @@
 
 #include <string.h>
 #include <stddef.h>
+#include <stdint.h>
 
 /* ============================================================================
  * Platform Detection and Includes
@@ -65,13 +66,10 @@
 #elif defined(_WIN32) || defined(_WIN64) || defined(__CYGWIN__)
     /* Windows platforms */
     #define STUB_PLATFORM_WINDOWS
-    #include <windows.h>
+    typedef void (*SdvRealProc)(void);
+    SdvRealProc SdvLookupReal(const char *name);
 
-    /* Windows implementation is placeholder - real symbol lookup not yet implemented */
-    #ifndef STUB_WINDOWS_WARN_ONCE
-        #define STUB_WINDOWS_WARN_ONCE
-        #pragma message("Warning: Windows real function call support is not yet implemented.")
-    #endif
+    void SdvSetHook(const char *name, SdvRealProc hook);
 
 #else
     #error "Unsupported platform. This framework requires Unix-like OS or Windows."
@@ -88,16 +86,37 @@
  * Control Macros (Platform-Independent)
  * ============================================================================ */
 
+#ifdef STUB_PLATFORM_WINDOWS
+#define STUB_DLL_HOOK(FUNCNAME) SdvSetHook(#FUNCNAME, (SdvRealProc)FUNCNAME##_stub.stub_impl)
+#else
+#define STUB_DLL_HOOK(FUNCNAME) ((void)0)
+#endif
+
+/* Sync replacements and restores because DLL calls bypass the EXE wrapper. */
 #define STUB_REPLACE(FUNCNAME, STUB_FUNC)                                      \
-    do { FUNCNAME##_stub.stub_impl = STUB_FUNC; } while(0)
+    (FUNCNAME##_stub.stub_impl = (STUB_FUNC), STUB_DLL_HOOK(FUNCNAME))
+#define STUB_RESTORE(FUNCNAME) STUB_REPLACE(FUNCNAME, NULL)
 
-#define STUB_RESTORE(FUNCNAME)                                                 \
-    do { FUNCNAME##_stub.stub_impl = NULL; } while(0)
+#define STUB_DEFINE_RESTORE(FUNCNAME)                                          \
+    static inline void FUNCNAME##_restore_saved(real_##FUNCNAME##_func_t *saved) { \
+        STUB_REPLACE(FUNCNAME, saved == NULL ? NULL : *saved);                 \
+    }                                                                          \
+    void FUNCNAME##_restore(void) {                                            \
+        FUNCNAME##_restore_saved(NULL);                                        \
+    }
 
+#if defined(STUB_PLATFORM_WINDOWS) && defined(__GNUC__)
+/* Assertions can jump to EXIT, bypassing a for-loop's increment expression. */
 #define WITH_STUB_SCOPED(FUNCNAME, STUB_FUNC)                                  \
-    for(int _stub_once = (FUNCNAME##_stub.stub_impl = STUB_FUNC, 1);           \
-        _stub_once;                                                            \
-        _stub_once = 0, FUNCNAME##_stub.stub_impl = NULL)
+    for (real_##FUNCNAME##_func_t _stub_saved                                  \
+             __attribute__((cleanup(FUNCNAME##_restore_saved))) = FUNCNAME##_stub.stub_impl, \
+         *_stub_once = (STUB_REPLACE(FUNCNAME, STUB_FUNC), &_stub_saved);      \
+         _stub_once != NULL; _stub_once = NULL)
+#else
+#define WITH_STUB_SCOPED(FUNCNAME, STUB_FUNC)                                  \
+    for (int _stub_once = (STUB_REPLACE(FUNCNAME, STUB_FUNC), 1);              \
+         _stub_once; _stub_once = 0, STUB_RESTORE(FUNCNAME))
+#endif
 
 /* ============================================================================
  * Platform-Specific: Real Implementation Lookup
@@ -118,17 +137,10 @@
 
 #elif defined(STUB_PLATFORM_WINDOWS)
 
-/* Windows: Placeholder - GetProcAddress-based lookup not yet implemented */
-#define STUB_GET_REAL_IMPL(FUNCNAME, FUNC_TYPE)                                 \
-    static FUNC_TYPE get_real_##FUNCNAME(void) {                                \
-        /* TODO: Implement GetProcAddress-based lookup */                       \
-        /* Strategy: Use GetModuleHandle + GetProcAddress to find real impl */  \
-        /* For now, always return NULL to fall back to default behavior */      \
-        return NULL;                                                            \
-    }
-
-/* Windows doesn't cache real_impl since lookup is not implemented */
-#define STUB_REAL_IMPL_FIELD(FUNC_TYPE) /* No real_impl field on Windows */
+/* Resolve against the DLL rather than the executable which defines the wrapper. */
+#define STUB_GET_REAL_IMPL(FUNCNAME, FUNC_TYPE) \
+    static FUNC_TYPE get_real_##FUNCNAME(void) { return (FUNC_TYPE)SdvLookupReal(#FUNCNAME); }
+#define STUB_REAL_IMPL_FIELD(FUNC_TYPE)
 
 #endif
 
@@ -148,9 +160,7 @@
         .stub_impl = NULL,                                                     \
     };                                                                         \
     STUB_GET_REAL_IMPL(FUNCNAME, real_##FUNCNAME##_func_t)                     \
-    void FUNCNAME##_restore(void) {                                            \
-        FUNCNAME##_stub.stub_impl = NULL;                                      \
-    }                                                                          \
+    STUB_DEFINE_RESTORE(FUNCNAME)                                              \
     void FUNCNAME(void) {                                                      \
         if (FUNCNAME##_stub.stub_impl) {                                       \
             FUNCNAME##_stub.stub_impl();                                       \
@@ -174,9 +184,7 @@
         .stub_impl = NULL,                                                     \
     };                                                                         \
     STUB_GET_REAL_IMPL(FUNCNAME, real_##FUNCNAME##_func_t)                     \
-    void FUNCNAME##_restore(void) {                                            \
-        FUNCNAME##_stub.stub_impl = NULL;                                      \
-    }                                                                          \
+    STUB_DEFINE_RESTORE(FUNCNAME)                                              \
     void FUNCNAME(T0 arg0) {                                                   \
         if (FUNCNAME##_stub.stub_impl) {                                       \
             FUNCNAME##_stub.stub_impl(arg0);                                   \
@@ -200,9 +208,7 @@
         .stub_impl = NULL,                                                     \
     };                                                                         \
     STUB_GET_REAL_IMPL(FUNCNAME, real_##FUNCNAME##_func_t)                     \
-    void FUNCNAME##_restore(void) {                                            \
-        FUNCNAME##_stub.stub_impl = NULL;                                      \
-    }                                                                          \
+    STUB_DEFINE_RESTORE(FUNCNAME)                                              \
     void FUNCNAME(T0 arg0, T1 arg1) {                                          \
         if (FUNCNAME##_stub.stub_impl) {                                       \
             FUNCNAME##_stub.stub_impl(arg0, arg1);                             \
@@ -226,9 +232,7 @@
         .stub_impl = NULL,                                                     \
     };                                                                         \
     STUB_GET_REAL_IMPL(FUNCNAME, real_##FUNCNAME##_func_t)                     \
-    void FUNCNAME##_restore(void) {                                            \
-        FUNCNAME##_stub.stub_impl = NULL;                                      \
-    }                                                                          \
+    STUB_DEFINE_RESTORE(FUNCNAME)                                              \
     void FUNCNAME(T0 arg0, T1 arg1, T2 arg2) {                                 \
         if (FUNCNAME##_stub.stub_impl) {                                       \
             FUNCNAME##_stub.stub_impl(arg0, arg1, arg2);                       \
@@ -252,9 +256,7 @@
         .stub_impl = NULL,                                                     \
     };                                                                         \
     STUB_GET_REAL_IMPL(FUNCNAME, real_##FUNCNAME##_func_t)                     \
-    void FUNCNAME##_restore(void) {                                            \
-        FUNCNAME##_stub.stub_impl = NULL;                                      \
-    }                                                                          \
+    STUB_DEFINE_RESTORE(FUNCNAME)                                              \
     void FUNCNAME(T0 arg0, T1 arg1, T2 arg2, T3 arg3) {                        \
         if (FUNCNAME##_stub.stub_impl) {                                       \
             FUNCNAME##_stub.stub_impl(arg0, arg1, arg2, arg3);                 \
@@ -278,9 +280,7 @@
         .stub_impl = NULL,                                                     \
     };                                                                         \
     STUB_GET_REAL_IMPL(FUNCNAME, real_##FUNCNAME##_func_t)                     \
-    void FUNCNAME##_restore(void) {                                            \
-        FUNCNAME##_stub.stub_impl = NULL;                                      \
-    }                                                                          \
+    STUB_DEFINE_RESTORE(FUNCNAME)                                              \
     void FUNCNAME(T0 arg0, T1 arg1, T2 arg2, T3 arg3, T4 arg4) {               \
         if (FUNCNAME##_stub.stub_impl) {                                       \
             FUNCNAME##_stub.stub_impl(arg0, arg1, arg2, arg3, arg4);           \
@@ -304,9 +304,7 @@
         .stub_impl = NULL,                                                     \
     };                                                                         \
     STUB_GET_REAL_IMPL(FUNCNAME, real_##FUNCNAME##_func_t)                     \
-    void FUNCNAME##_restore(void) {                                            \
-        FUNCNAME##_stub.stub_impl = NULL;                                      \
-    }                                                                          \
+    STUB_DEFINE_RESTORE(FUNCNAME)                                              \
     void FUNCNAME(T0 arg0, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5) {      \
         if (FUNCNAME##_stub.stub_impl) {                                       \
             FUNCNAME##_stub.stub_impl(arg0, arg1, arg2, arg3, arg4, arg5);     \
@@ -330,9 +328,7 @@
         .stub_impl = NULL,                                                     \
     };                                                                         \
     STUB_GET_REAL_IMPL(FUNCNAME, real_##FUNCNAME##_func_t)                     \
-    void FUNCNAME##_restore(void) {                                            \
-        FUNCNAME##_stub.stub_impl = NULL;                                      \
-    }                                                                          \
+    STUB_DEFINE_RESTORE(FUNCNAME)                                              \
     void FUNCNAME(T0 arg0, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5, T6 arg6) { \
         if (FUNCNAME##_stub.stub_impl) {                                       \
             FUNCNAME##_stub.stub_impl(arg0, arg1, arg2, arg3, arg4, arg5, arg6); \
@@ -356,9 +352,7 @@
         .stub_impl = NULL,                                                                  \
     };                                                                                      \
     STUB_GET_REAL_IMPL(FUNCNAME, real_##FUNCNAME##_func_t)                                  \
-    void FUNCNAME##_restore(void) {                                                         \
-        FUNCNAME##_stub.stub_impl = NULL;                                                   \
-    }                                                                                       \
+    STUB_DEFINE_RESTORE(FUNCNAME)                                                           \
     void FUNCNAME(T0 arg0, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5, T6 arg6, T7 arg7) { \
         if (FUNCNAME##_stub.stub_impl) {                                                    \
             FUNCNAME##_stub.stub_impl(arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7);      \
@@ -382,9 +376,7 @@
         .stub_impl = NULL,                                                                           \
     };                                                                                               \
     STUB_GET_REAL_IMPL(FUNCNAME, real_##FUNCNAME##_func_t)                                           \
-    void FUNCNAME##_restore(void) {                                                                  \
-        FUNCNAME##_stub.stub_impl = NULL;                                                            \
-    }                                                                                                \
+    STUB_DEFINE_RESTORE(FUNCNAME)                                                                    \
     void FUNCNAME(T0 arg0, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5, T6 arg6, T7 arg7, T8 arg8) { \
         if (FUNCNAME##_stub.stub_impl) {                                                             \
             FUNCNAME##_stub.stub_impl(arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8);         \
@@ -408,9 +400,7 @@
         .stub_impl = NULL,                                                                                    \
     };                                                                                                        \
     STUB_GET_REAL_IMPL(FUNCNAME, real_##FUNCNAME##_func_t)                                                    \
-    void FUNCNAME##_restore(void) {                                                                           \
-        FUNCNAME##_stub.stub_impl = NULL;                                                                     \
-    }                                                                                                         \
+    STUB_DEFINE_RESTORE(FUNCNAME)                                                                             \
     void FUNCNAME(T0 arg0, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5, T6 arg6, T7 arg7, T8 arg8, T9 arg9) { \
         if (FUNCNAME##_stub.stub_impl) {                                                                      \
             FUNCNAME##_stub.stub_impl(arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9);            \
@@ -438,9 +428,7 @@
         .stub_impl = NULL,                                                     \
     };                                                                         \
     STUB_GET_REAL_IMPL(FUNCNAME, real_##FUNCNAME##_func_t)                     \
-    void FUNCNAME##_restore(void) {                                            \
-        FUNCNAME##_stub.stub_impl = NULL;                                      \
-    }                                                                          \
+    STUB_DEFINE_RESTORE(FUNCNAME)                                              \
     RTYPE FUNCNAME(void) {                                                     \
         if (FUNCNAME##_stub.stub_impl) {                                       \
             return FUNCNAME##_stub.stub_impl();                                \
@@ -465,9 +453,7 @@
         .stub_impl = NULL,                                                     \
     };                                                                         \
     STUB_GET_REAL_IMPL(FUNCNAME, real_##FUNCNAME##_func_t)                     \
-    void FUNCNAME##_restore(void) {                                            \
-        FUNCNAME##_stub.stub_impl = NULL;                                      \
-    }                                                                          \
+    STUB_DEFINE_RESTORE(FUNCNAME)                                              \
     RTYPE FUNCNAME(T0 arg0) {                                                  \
         if (FUNCNAME##_stub.stub_impl) {                                       \
             return FUNCNAME##_stub.stub_impl(arg0);                            \
@@ -492,9 +478,7 @@
         .stub_impl = NULL,                                                     \
     };                                                                         \
     STUB_GET_REAL_IMPL(FUNCNAME, real_##FUNCNAME##_func_t)                     \
-    void FUNCNAME##_restore(void) {                                            \
-        FUNCNAME##_stub.stub_impl = NULL;                                      \
-    }                                                                          \
+    STUB_DEFINE_RESTORE(FUNCNAME)                                              \
     RTYPE FUNCNAME(T0 arg0, T1 arg1) {                                         \
         if (FUNCNAME##_stub.stub_impl) {                                       \
             return FUNCNAME##_stub.stub_impl(arg0, arg1);                      \
@@ -519,9 +503,7 @@
         .stub_impl = NULL,                                                     \
     };                                                                         \
     STUB_GET_REAL_IMPL(FUNCNAME, real_##FUNCNAME##_func_t)                     \
-    void FUNCNAME##_restore(void) {                                            \
-        FUNCNAME##_stub.stub_impl = NULL;                                      \
-    }                                                                          \
+    STUB_DEFINE_RESTORE(FUNCNAME)                                              \
     RTYPE FUNCNAME(T0 arg0, T1 arg1, T2 arg2) {                                \
         if (FUNCNAME##_stub.stub_impl) {                                       \
             return FUNCNAME##_stub.stub_impl(arg0, arg1, arg2);                \
@@ -546,9 +528,7 @@
         .stub_impl = NULL,                                                     \
     };                                                                         \
     STUB_GET_REAL_IMPL(FUNCNAME, real_##FUNCNAME##_func_t)                     \
-    void FUNCNAME##_restore(void) {                                            \
-        FUNCNAME##_stub.stub_impl = NULL;                                      \
-    }                                                                          \
+    STUB_DEFINE_RESTORE(FUNCNAME)                                              \
     RTYPE FUNCNAME(T0 arg0, T1 arg1, T2 arg2, T3 arg3) {                       \
         if (FUNCNAME##_stub.stub_impl) {                                       \
             return FUNCNAME##_stub.stub_impl(arg0, arg1, arg2, arg3);          \
@@ -573,9 +553,7 @@
         .stub_impl = NULL,                                                     \
     };                                                                         \
     STUB_GET_REAL_IMPL(FUNCNAME, real_##FUNCNAME##_func_t)                     \
-    void FUNCNAME##_restore(void) {                                            \
-        FUNCNAME##_stub.stub_impl = NULL;                                      \
-    }                                                                          \
+    STUB_DEFINE_RESTORE(FUNCNAME)                                              \
     RTYPE FUNCNAME(T0 arg0, T1 arg1, T2 arg2, T3 arg3, T4 arg4) {              \
         if (FUNCNAME##_stub.stub_impl) {                                       \
             return FUNCNAME##_stub.stub_impl(arg0, arg1, arg2, arg3, arg4);    \
@@ -600,9 +578,7 @@
         .stub_impl = NULL,                                                        \
     };                                                                            \
     STUB_GET_REAL_IMPL(FUNCNAME, real_##FUNCNAME##_func_t)                        \
-    void FUNCNAME##_restore(void) {                                               \
-        FUNCNAME##_stub.stub_impl = NULL;                                         \
-    }                                                                             \
+    STUB_DEFINE_RESTORE(FUNCNAME)                                                 \
     RTYPE FUNCNAME(T0 arg0, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5) {        \
         if (FUNCNAME##_stub.stub_impl) {                                          \
             return FUNCNAME##_stub.stub_impl(arg0, arg1, arg2, arg3, arg4, arg5); \
@@ -627,9 +603,7 @@
         .stub_impl = NULL,                                                              \
     };                                                                                  \
     STUB_GET_REAL_IMPL(FUNCNAME, real_##FUNCNAME##_func_t)                              \
-    void FUNCNAME##_restore(void) {                                                     \
-        FUNCNAME##_stub.stub_impl = NULL;                                               \
-    }                                                                                   \
+    STUB_DEFINE_RESTORE(FUNCNAME)                                                       \
     RTYPE FUNCNAME(T0 arg0, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5, T6 arg6) {     \
         if (FUNCNAME##_stub.stub_impl) {                                                \
             return FUNCNAME##_stub.stub_impl(arg0, arg1, arg2, arg3, arg4, arg5, arg6); \
@@ -654,9 +628,7 @@
         .stub_impl = NULL,                                                                    \
     };                                                                                        \
     STUB_GET_REAL_IMPL(FUNCNAME, real_##FUNCNAME##_func_t)                                    \
-    void FUNCNAME##_restore(void) {                                                           \
-        FUNCNAME##_stub.stub_impl = NULL;                                                     \
-    }                                                                                         \
+    STUB_DEFINE_RESTORE(FUNCNAME)                                                             \
     RTYPE FUNCNAME(T0 arg0, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5, T6 arg6, T7 arg7) {  \
         if (FUNCNAME##_stub.stub_impl) {                                                      \
             return FUNCNAME##_stub.stub_impl(arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7); \
@@ -681,9 +653,7 @@
         .stub_impl = NULL,                                                                            \
     };                                                                                                \
     STUB_GET_REAL_IMPL(FUNCNAME, real_##FUNCNAME##_func_t)                                            \
-    void FUNCNAME##_restore(void) {                                                                   \
-        FUNCNAME##_stub.stub_impl = NULL;                                                             \
-    }                                                                                                 \
+    STUB_DEFINE_RESTORE(FUNCNAME)                                                                     \
     RTYPE FUNCNAME(T0 arg0, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5, T6 arg6, T7 arg7, T8 arg8) { \
         if (FUNCNAME##_stub.stub_impl) {                                                              \
             return FUNCNAME##_stub.stub_impl(arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8);   \
@@ -708,9 +678,7 @@
         .stub_impl = NULL,                                                                                     \
     };                                                                                                         \
     STUB_GET_REAL_IMPL(FUNCNAME, real_##FUNCNAME##_func_t)                                                     \
-    void FUNCNAME##_restore(void) {                                                                            \
-        FUNCNAME##_stub.stub_impl = NULL;                                                                      \
-    }                                                                                                          \
+    STUB_DEFINE_RESTORE(FUNCNAME)                                                                              \
     RTYPE FUNCNAME(T0 arg0, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5, T6 arg6, T7 arg7, T8 arg8, T9 arg9) { \
         if (FUNCNAME##_stub.stub_impl) {                                                                       \
             return FUNCNAME##_stub.stub_impl(arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9);      \

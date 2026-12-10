@@ -42,7 +42,13 @@ function(hitls_create_shared_library _target_objects shared_lib_name output_name
     add_library(${shared_lib_name} SHARED ${_target_objects})
     target_link_options(${shared_lib_name} PRIVATE ${HITLS_SHARED_LINKER_FLAGS})
     set_target_properties(${shared_lib_name} PROPERTIES OUTPUT_NAME ${output_name})
-    install(TARGETS ${shared_lib_name} DESTINATION ${CMAKE_INSTALL_LIBDIR})
+    # A DLL is a RUNTIME artifact and belongs next to the executables; its import library
+    # and the shared objects of the other platforms go to the library directory.
+    install(TARGETS ${shared_lib_name}
+        RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+        LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+        ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    )
 
     if(_G_HITLS_APPROVED_PROVIDER)
         install(CODE
@@ -67,6 +73,16 @@ function(hitls_create_static_library _target_objects static_lib_name output_name
     endif()
 
     add_library(${static_lib_name} STATIC ${_target_objects})
+    if(MINGW)
+        target_compile_definitions(${static_lib_name} INTERFACE HITLS_STATIC)
+        # Static library users must link the required system libraries.
+        if(ARGN)
+            target_link_libraries(${static_lib_name} INTERFACE ${ARGN})
+        endif()
+        if(NOT _hitls_crt_has_ssp)
+            target_link_options(${static_lib_name} INTERFACE -fstack-protector-strong)
+        endif()
+    endif()
     set_target_properties(${static_lib_name} PROPERTIES OUTPUT_NAME ${output_name})
     install(TARGETS ${static_lib_name} DESTINATION ${CMAKE_INSTALL_LIBDIR})
 

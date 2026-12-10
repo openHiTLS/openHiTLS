@@ -17,7 +17,14 @@
 #ifdef HITLS_BSL_UI
 
 #include <stdio.h>
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#else
 #include <termios.h>
+#endif
 #include <string.h>
 #include "bsl_sal.h"
 #include "sal_file.h"
@@ -26,7 +33,23 @@
 #include "bsl_err_internal.h"
 #include "bsl_ui.h"
 
-#define DEV_TTY "/dev/tty"
+#ifdef _WIN32
+/* Keep password prompts on the console even when stdin is redirected. */
+#define DEV_TTY_IN  "CONIN$"
+#define DEV_TTY_OUT "CONOUT$"
+/* The console mode of an input handle can only be changed through a handle with write access. */
+#define DEV_TTY_IN_MODE "r+"
+/* The terminal attributes on Windows are the console mode bits. */
+typedef DWORD UI_TermAttr;
+/* SetConsoleMode has no counterpart of the termios TCSA* action; the value is ignored. */
+#define UI_TERM_SET_ACTION 0
+#else
+#define DEV_TTY_IN  "/dev/tty"
+#define DEV_TTY_OUT "/dev/tty"
+#define DEV_TTY_IN_MODE "r"
+typedef struct termios UI_TermAttr;
+#define UI_TERM_SET_ACTION TCSANOW
+#endif
 
 int32_t UI_Open(BSL_UI *ui)
 {
@@ -36,13 +59,13 @@ int32_t UI_Open(BSL_UI *ui)
     }
     (void)BSL_SAL_ThreadWriteLock(ui->lock);
 
-    int32_t ret = BSL_SAL_FileOpen(&(ui->in), DEV_TTY, "r");
+    int32_t ret = BSL_SAL_FileOpen(&(ui->in), DEV_TTY_IN, DEV_TTY_IN_MODE);
     if (ret != BSL_SUCCESS) {
         (void)BSL_SAL_ThreadUnlock(ui->lock);
         return ret;
     }
 
-    ret = BSL_SAL_FileOpen(&(ui->out), DEV_TTY, "w");
+    ret = BSL_SAL_FileOpen(&(ui->out), DEV_TTY_OUT, "w");
     if (ret != BSL_SUCCESS) {
         BSL_SAL_FileClose(ui->in);
         (void)BSL_SAL_ThreadUnlock(ui->lock);
@@ -113,23 +136,27 @@ static int32_t UI_ReadInternal(BSL_UI *ui, char *result, int32_t resultLen)
     return BSL_SUCCESS;
 }
 
-static int32_t UI_ReadSetFlag(BSL_UI *ui, uint32_t flags, struct termios *origTerm)
+static int32_t UI_ReadSetFlag(BSL_UI *ui, uint32_t flags, UI_TermAttr *origTerm)
 {
-    struct termios newTerm;
+    UI_TermAttr newTerm;
     if (!BSL_UI_SUPPORT_ABILITY(flags, BSL_UI_DATA_FLAG_ECHO)) {
-        memcpy(&newTerm, origTerm, sizeof(struct termios));
+        memcpy(&newTerm, origTerm, sizeof(UI_TermAttr));
+#ifdef _WIN32
+        newTerm &= ~(DWORD)ENABLE_ECHO_INPUT;
+#else
         newTerm.c_lflag &= ~ECHO;
-        return SAL_FSetAttr(ui->in, TCSANOW, (void *)&newTerm);
+#endif
+        return SAL_FSetAttr(ui->in, UI_TERM_SET_ACTION, (void *)&newTerm);
     }
     return BSL_SUCCESS;
 }
 
-static int32_t UI_ReadRecoverFlag(BSL_UI *ui, uint32_t flags, struct termios *origTerm)
+static int32_t UI_ReadRecoverFlag(BSL_UI *ui, uint32_t flags, UI_TermAttr *origTerm)
 {
     BSL_UI_DataPack endData = {0};
     char endStr[] = "\n";
     if (!BSL_UI_SUPPORT_ABILITY(flags, BSL_UI_DATA_FLAG_ECHO)) {
-        int32_t ret = SAL_FSetAttr(ui->in, TCSANOW, (void *)origTerm);
+        int32_t ret = SAL_FSetAttr(ui->in, UI_TERM_SET_ACTION, (void *)origTerm);
         if (ret != BSL_SUCCESS) {
             return ret;
         }
@@ -158,7 +185,7 @@ static int32_t UI_CheckDataReadParam(BSL_UI *ui, BSL_UI_DataPack *data)
 
 int32_t UI_Read(BSL_UI *ui, BSL_UI_DataPack *data)
 {
-    struct termios origTerm;
+    UI_TermAttr origTerm;
     char result[BSL_UI_READ_BUFF_MAX_LEN + 1]; // real buff + '\n' + '\0'
     int32_t ret = UI_CheckDataReadParam(ui, data);
     if (ret != BSL_SUCCESS) {

@@ -23,7 +23,7 @@
 #include "tls_res.h"
 
 #define SUCCESS 0
-#define ERROR (-1)
+#define HLT_ERROR (-1)
 
 ResList g_ctxList;
 ResList g_sslList;
@@ -35,13 +35,13 @@ int InitTlsResList(void)
     g_ctxList.resListLock = OsLockNew();
     if (g_ctxList.resListLock == NULL) {
         LOG_ERROR("OsLockNew Error");
-        return ERROR;
+        return HLT_ERROR;
     }
     // Indicates the head element in the linked list, which does not store any resource.
     g_ctxList.res = (Res *)malloc(sizeof(Res));
     if (g_ctxList.res == NULL) {
         OsLockDestroy(g_ctxList.resListLock);
-        return ERROR;
+        return HLT_ERROR;
     }
     memset(g_ctxList.res, 0, sizeof(Res));
     g_ctxList.num = 0;
@@ -54,7 +54,7 @@ int InitTlsResList(void)
         free(g_ctxList.res);
         OsLockDestroy(g_ctxList.resListLock);
         g_ctxList.resListLock = NULL;
-        return ERROR;
+        return HLT_ERROR;
     }
     // Indicates the head element in the linked list, which does not store any resource.
     g_sslList.res = (Res *)malloc(sizeof(Res));
@@ -62,7 +62,7 @@ int InitTlsResList(void)
         free(g_ctxList.res);
         OsLockDestroy(g_ctxList.resListLock);
         OsLockDestroy(g_sslList.resListLock);
-        return ERROR;
+        return HLT_ERROR;
     }
     memset(g_sslList.res, 0, sizeof(Res));
     g_sslList.num = 0;
@@ -75,7 +75,7 @@ int InsertResToList(ResList *resList, Res tempRes)
     Res *curRes = NULL;
     Res *res = (Res*)malloc(sizeof(Res));
     if (res == NULL) {
-        return ERROR;
+        return HLT_ERROR;
     }
     memset(res, 0, sizeof(Res));
 
@@ -120,8 +120,8 @@ static int GetTlsIdFromResList(ResList *resList, const void *tls)
 {
     Res *tlsRes = GetResFromTlsResList(resList, tls);
     if (tlsRes == NULL) {
-        LOG_ERROR("GetResFromTlsResList ERROR");
-        return ERROR;
+        LOG_ERROR("GetResFromTlsResList HLT_ERROR");
+        return HLT_ERROR;
     }
     // Indicates the serial number of a resource.
     return tlsRes->id;
@@ -135,9 +135,9 @@ int InsertSslToList(void *ctx, void *ssl)
     ResList *sslList = GetSslList();
 
     ctxId = GetTlsIdFromResList(ctxList, ctx);
-    if (ctxId == ERROR) {
+    if (ctxId == HLT_ERROR) {
         LOG_ERROR("GetTlsIdFromResList Error");
-        return ERROR;
+        return HLT_ERROR;
     }
 
     sslRes.tlsRes = ssl;
@@ -204,8 +204,8 @@ int GetCtxIdFromSsl(const void *tls)
     ResList *sslList = GetSslList();
     Res *tmpRes = GetResFromTlsResList(sslList, tls);
     if (tmpRes == NULL) {
-        LOG_ERROR("GetResFromTlsResList ERROR");
-        return ERROR;
+        LOG_ERROR("GetResFromTlsResList HLT_ERROR");
+        return HLT_ERROR;
     }
     // CTX ID corresponding to SSL
     return tmpRes->ctxId;
@@ -328,5 +328,5 @@ int FreeResFromSsl(const void *ctx)
         curRes = curRes->next;
     }
     OsUnLock(sslList->resListLock);
-    return ERROR;
+    return HLT_ERROR;
 }

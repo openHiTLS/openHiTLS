@@ -106,9 +106,10 @@ foreach(SOURCE_FILE ${SOURCE_FILES_PATH1_LIBSO})
 endforeach()
 
 set(OPENHITLS_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/../../..)
+set(OPENHITLS_BUILD_DIR "${OPENHITLS_ROOT}/build" CACHE PATH "Matching openHiTLS library build")
 
 add_library(provider_new_alg_test SHARED provider_new_alg_test.c provider_test_utils.c)
-target_link_directories(provider_new_alg_test PUBLIC ${OPENHITLS_ROOT}/build)
+target_link_directories(provider_new_alg_test PUBLIC ${OPENHITLS_BUILD_DIR})
 target_include_directories(provider_new_alg_test PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
                                                ${OPENHITLS_ROOT}/include/crypto
                                                ${OPENHITLS_ROOT}/include/bsl
@@ -188,6 +189,10 @@ else()
     target_link_libraries(provider_sha256 PRIVATE)
 endif()
 target_compile_options(provider_sha256 PRIVATE -g -O0 -DHITLS_CRYPTO_SHA256 -DHITLS_CRYPTO_SHA2 -DHITLS_CRYPTO_MD -DHITLS_CRYPTO_PROVIDER -DHITLS_BSL_PARAMS)
+if(WIN32)
+    # This standalone fixture compiles sal_mem.c itself.
+    target_compile_definitions(provider_sha256 PRIVATE HITLS_BUILDING_BSL)
+endif()
 set_target_properties(provider_sha256 PROPERTIES
     PREFIX ""
     LIBRARY_OUTPUT_DIRECTORY "${PROVIDER_OUTPUT_PATH2}"
@@ -218,7 +223,9 @@ message(STATUS "ENABLE_GCOV = ${ENABLE_GCOV}")
 
 foreach(PROVIDER_TARGET ${PROVIDER_TARGETS})
     if(TARGET ${PROVIDER_TARGET})
-        if(APPLE)
+        if(WIN32)
+            target_sources(${PROVIDER_TARGET} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/provider_exports.def")
+        elseif(APPLE)
             # macOS: Use exported symbols list
             target_link_options(${PROVIDER_TARGET} PRIVATE
                 -Wl,-exported_symbols_list,${CMAKE_CURRENT_SOURCE_DIR}/provider_exports.txt)
@@ -233,3 +240,15 @@ foreach(PROVIDER_TARGET ${PROVIDER_TARGETS})
         endif()
     endif()
 endforeach()
+
+if(WIN32)
+    # Windows uses the RUNTIME artifact directory for DLLs.
+    get_property(fixtures DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+    foreach(fixture IN LISTS fixtures)
+        get_target_property(dir ${fixture} LIBRARY_OUTPUT_DIRECTORY)
+        set_target_properties(${fixture} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${dir}" ARCHIVE_OUTPUT_DIRECTORY "${dir}")
+        target_link_directories(${fixture} PRIVATE "${OPENHITLS_BUILD_DIR}")
+        # Append without changing existing targets' link-interface signatures.
+        set_property(TARGET ${fixture} APPEND PROPERTY LINK_LIBRARIES hitls_crypto hitls_bsl)
+    endforeach()
+endif()

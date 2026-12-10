@@ -283,7 +283,8 @@ int32_t HbsHyperTree_Verify(const uint8_t *msg, uint32_t msgLen, const uint8_t *
     void *verifyAdrs = adrsBuffer;
     for (uint32_t layer = 0; layer < d; layer++) {
         if (layer != 0) {
-            leafIdxTmp = (uint32_t)(treeIdxTmp & ((1UL << hp) - 1));
+            /* Match the 64-bit tree index even when unsigned long is 32 bits. */
+            leafIdxTmp = (uint32_t)(treeIdxTmp & (((uint64_t)1 << hp) - 1));
             treeIdxTmp = treeIdxTmp >> hp;
             ctx->adrsOps->setLayerAddr(verifyAdrs, layer);
         }

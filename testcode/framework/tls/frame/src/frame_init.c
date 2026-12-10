@@ -30,9 +30,37 @@
 #include "hitls_cert_init.h"
 #include "bsl_log.h"
 
+/* The FRAME allocator is registered with SAL, including when SAL lives in a DLL. */
+static _Thread_local struct {
+    uint32_t size;
+    bool armed;
+    bool hit;
+} g_allocFailure;
+
+void FRAME_FailNextAlloc(uint32_t size)
+{
+    g_allocFailure.size = size;
+    g_allocFailure.hit = false;
+    g_allocFailure.armed = true;
+}
+
+bool FRAME_EndAllocFailure(void)
+{
+    /* The error code alone cannot identify which allocation failed. */
+    bool hit = g_allocFailure.hit;
+    g_allocFailure.armed = false;
+    g_allocFailure.hit = false;
+    return hit;
+}
+
 static void *StdMalloc(uint32_t len)
 {
-    return malloc((uint32_t)len);
+    if (g_allocFailure.armed && (g_allocFailure.size == 0 || g_allocFailure.size == len)) {
+        g_allocFailure.armed = false;
+        g_allocFailure.hit = true;
+        return NULL;
+    }
+    return malloc(len);
 }
 
 static void StdFree(void *addr)

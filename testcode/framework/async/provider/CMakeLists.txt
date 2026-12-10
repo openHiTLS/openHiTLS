@@ -14,7 +14,11 @@
 cmake_minimum_required(VERSION 3.16 FATAL_ERROR)
 project(openHiTLS_ASYNC_SIM_PROVIDER)
 
-set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -g -fPIC -Werror")
+set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -g -Werror")
+if(NOT WIN32)
+    # Position-independent code is an ELF concept; the flag is meaningless for a PE image.
+    set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -fPIC")
+endif()
 if(APPLE)
     set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -Wno-unused-command-line-argument -Wno-pointer-sign -Wno-tautological-pointer-compare")
 endif()
@@ -121,16 +125,34 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_compile_definitions(async_sim_provider PRIVATE HITLS_BSL_SAL_LINUX _GNU_SOURCE)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
     target_compile_definitions(async_sim_provider PRIVATE HITLS_BSL_SAL_DARWIN)
+elseif(WIN32)
+    # Same Windows SAL backend as the library DLLs the provider is linked against.
+    target_compile_definitions(async_sim_provider PRIVATE HITLS_BSL_SAL_WINDOWS)
+    target_link_libraries(async_sim_provider ws2_32)
 endif()
 target_link_directories(async_sim_provider PUBLIC ${OPENHITLS_BUILD_DIR})
 target_link_libraries(async_sim_provider hitls_crypto hitls_bsl)
-set_target_properties(async_sim_provider PROPERTIES
-    LIBRARY_OUTPUT_DIRECTORY "${SIM_PROV_OUTPUT_DIR}"
-)
+if(WIN32)
+    # A DLL is a runtime artifact on Windows; LIBRARY_OUTPUT_DIRECTORY only relocates the
+    # import library, which would leave the DLL next to the build files instead of the
+    # directory the test framework loads the provider from.
+    set_target_properties(async_sim_provider PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${SIM_PROV_OUTPUT_DIR}"
+        OUTPUT_NAME "async_sim_provider"
+    )
+    # The GNU linker exports every symbol of a DLL by default; the module definition file
+    # restricts it to the single entry point, as the version script does on Linux.
+    target_link_options(async_sim_provider PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/sim_prov.def")
+else()
+    set_target_properties(async_sim_provider PROPERTIES
+        LIBRARY_OUTPUT_DIRECTORY "${SIM_PROV_OUTPUT_DIR}"
+    )
+endif()
 if(APPLE)
     target_link_options(async_sim_provider PRIVATE
         -Wl,-exported_symbols_list,${CMAKE_CURRENT_SOURCE_DIR}/sim_prov_exports.txt)
-else()
+elseif(NOT WIN32)
     target_link_options(async_sim_provider PRIVATE
         -Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/sim_prov.map)
 endif()

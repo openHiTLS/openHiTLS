@@ -69,3 +69,21 @@ SDV_BSL_ASYNC_SAL_TLS_TC062:
 
 SDV_BSL_ASYNC_SAL_TLS_TC063
 SDV_BSL_ASYNC_SAL_TLS_TC063:
+
+Low-level SAL coroutine task first binding cleans once at native host thread exit
+SDV_BSL_ASYNC_SAL_TLS_TC064:
+
+Standalone coroutine init and complete custom ThreadLocal backend make zero internal FLS calls
+SDV_BSL_ASYNC_SAL_TLS_TC065:
+
+Four custom ThreadLocal callbacks cold-start with exhausted FLS and both inits succeed
+SDV_BSL_ASYNC_SAL_TLS_TC066:
+
+Default backend FLS exhaustion makes async init fail with NO_MEMORY and retry succeeds after freeing one slot
+SDV_BSL_ASYNC_SAL_TLS_TC067:
+
+Three-callback fallback exposes internal FlsAlloc failure and retry preserves then replaces binding
+SDV_BSL_ASYNC_SAL_TLS_TC068:
+
+Three-callback fallback exposes first internal FlsSetValue failure and retry reuses slot
+SDV_BSL_ASYNC_SAL_TLS_TC069:

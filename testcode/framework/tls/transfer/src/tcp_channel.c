@@ -16,8 +16,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdbool.h>
-#include <sys/socket.h>
-#include <arpa/inet.h>
+#include "hlt_socket.h"
 #include <unistd.h>
 #include <fcntl.h>
 #include <sys/types.h>
@@ -51,13 +50,13 @@ int TcpConnect(const char *targetIP, const int targetPort)
     struct sockaddr_in serverAddr;
 
     // Create a socket
-    if ((fd = socket(AF_INET, SOCK_STREAM, 0)) == -1) {
+    if ((fd = HltSocketId(socket(AF_INET, SOCK_STREAM, 0))) == -1) {
         LOG_ERROR("socket() fail\n");
         return -1;
     }
     int option = 1;
-    if (setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &option, sizeof(option)) < 0) {
-        close(fd);
+    if (setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, (const char *)&option, sizeof(option)) < 0) {
+        HltSocketClose(fd);
         LOG_ERROR("setsockopt() fail\n");
         return -1;
     }
@@ -65,8 +64,8 @@ int TcpConnect(const char *targetIP, const int targetPort)
     struct linger so_linger;
     so_linger.l_onoff = true;
     so_linger.l_linger = 0;
-    if (setsockopt(fd, SOL_SOCKET, SO_LINGER, &so_linger, sizeof(so_linger)) < 0) {
-        close(fd);
+    if (setsockopt(fd, SOL_SOCKET, SO_LINGER, (const char *)&so_linger, sizeof(so_linger)) < 0) {
+        HltSocketClose(fd);
         LOG_ERROR("setsockopt() linger fail\n");
         return -1;
     }
@@ -90,7 +89,7 @@ int TcpConnect(const char *targetIP, const int targetPort)
         LOG_ERROR("Connect error try again\n");
     } while (index++ < maxConnTime);
     if (index >= maxConnTime) {
-        close(fd);
+        HltSocketClose(fd);
         LOG_ERROR("Connect error\n");
         return -1;
     }
@@ -104,14 +103,14 @@ int TcpBind(const int localPort)
     struct sockaddr_in serverAddr;
 
     // Create a socket
-    if ((lisentFd = socket(AF_INET, SOCK_STREAM, 0)) == -1) {
+    if ((lisentFd = HltSocketId(socket(AF_INET, SOCK_STREAM, 0))) == -1) {
         LOG_ERROR("create socket fail\n");
         return -1;
     }
 
     int option = 1;
-    if (setsockopt(lisentFd, SOL_SOCKET, SO_REUSEADDR, &option, sizeof(option)) < 0) {
-        close(lisentFd);
+    if (setsockopt(lisentFd, SOL_SOCKET, SO_REUSEADDR, (const char *)&option, sizeof(option)) < 0) {
+        HltSocketClose(lisentFd);
         LOG_ERROR("setsockopt fail\n");
         return -1;
     }
@@ -119,8 +118,8 @@ int TcpBind(const int localPort)
     struct linger so_linger;
     so_linger.l_onoff = true;
     so_linger.l_linger = 0;
-    if (setsockopt(lisentFd, SOL_SOCKET, SO_LINGER, &so_linger, sizeof(so_linger)) < 0) {
-        close(lisentFd);
+    if (setsockopt(lisentFd, SOL_SOCKET, SO_LINGER, (const char *)&so_linger, sizeof(so_linger)) < 0) {
+        HltSocketClose(lisentFd);
         LOG_ERROR("setsockopt() linger fail\n");
         return -1;
     }
@@ -129,7 +128,7 @@ int TcpBind(const int localPort)
     memset(&serverAddr, 0, sizeof(serverAddr));
     serverAddr.sin_family = AF_INET;
     serverAddr.sin_port = htons(localPort);
-    serverAddr.sin_addr.s_addr = htonl(INADDR_ANY);
+    serverAddr.sin_addr.s_addr = htonl(HLT_BIND_ADDRESS);
     uint32_t tryNum = 0;
     LOG_DEBUG("bind socket ing...\n");
     do {
@@ -138,13 +137,13 @@ int TcpBind(const int localPort)
         tryNum++;
     } while ((ret != 0) && (tryNum < 8000)); // 8000: indicates that the binding attempt is 8 seconds
     if (ret != 0) {
-        close(lisentFd);
+        HltSocketClose(lisentFd);
         LOG_DEBUG("bind socket fail\n");
         return -1;
     }
 
     if (listen(lisentFd, 5) != 0) { // core should queue for the corresponding socket5
-        close(lisentFd);
+        HltSocketClose(lisentFd);
         LOG_DEBUG("listen socket fail\n");
         return -1;
     }
@@ -158,12 +157,12 @@ int TcpAccept(char *ip, int listenFd, bool isBlock, bool needClose)
     int32_t ret;
 
     struct sockaddr_in clientAddr;
-    unsigned int len = sizeof(struct sockaddr_in);
+    socklen_t len = sizeof(struct sockaddr_in);
     int fd = -1;
     uint32_t tryNum = 0;
     LOG_DEBUG("tcp Accept ing...\n");
     do {
-        fd = accept(listenFd, (struct sockaddr *)&clientAddr, &len);
+        fd = HltSocketId(accept(listenFd, (struct sockaddr *)&clientAddr, &len));
         tryNum++;
         usleep(1000); // 1000 microseconds, that is, 1 ms
       // 10000: indicates that the system attempts to listen on the system for 10 seconds
@@ -176,19 +175,19 @@ int TcpAccept(char *ip, int listenFd, bool isBlock, bool needClose)
     // Whether to block the interface
     ret = SetBlockMode(fd, isBlock);
     if (ret != 0) {
-        close(listenFd);
-        close(fd);
+        HltSocketClose(listenFd);
+        HltSocketClose(fd);
         LOG_DEBUG("SetBlockMode ERROR");
     }
     // Disable listenFd
     if (needClose) {
-        close(listenFd);
+        HltSocketClose(listenFd);
     }
 
     struct linger so_linger;
     so_linger.l_onoff = 1;
     so_linger.l_linger = 1;
-    setsockopt(fd,SOL_SOCKET,SO_LINGER, &so_linger,sizeof(so_linger));
+    setsockopt(fd,SOL_SOCKET,SO_LINGER, (const char *)&so_linger,sizeof(so_linger));
 
     LOG_DEBUG("accept a fd:%d\n", fd);
     return fd;
@@ -198,7 +197,7 @@ int TcpAccept(char *ip, int listenFd, bool isBlock, bool needClose)
 void TcpClose(int sd)
 {
     CleanFrameStreamStateByFd(sd);
-    close(sd);
+    HltSocketClose(sd);
 }
 
 int32_t TcpFrameWrite(BSL_UIO *uio, const void *buf, uint32_t len, uint32_t *writeLen)

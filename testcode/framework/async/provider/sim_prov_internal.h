@@ -40,9 +40,20 @@ extern "C" {
 
 /* ---------------- notify fd abstraction (D2) ---------------- */
 
+#ifdef _WIN32
+/* A Windows socket handle is pointer-sized, and Winsock can wait only on sockets, so the
+ * object is a loopback socket pair there (see sim_prov_notifyfd.c). */
+#include <winsock2.h>
+typedef SOCKET SimNotifyFdHandle;
+#define SIM_NOTIFY_FD_INVALID INVALID_SOCKET
+#else
+typedef int SimNotifyFdHandle;
+#define SIM_NOTIFY_FD_INVALID (-1)
+#endif
+
 typedef struct {
-    int fd; /* eventfd on Linux, pipe read end elsewhere; -1 when closed */
-    int write; /* write end on pipe platforms, unused elsewhere */
+    SimNotifyFdHandle fd; /* eventfd on Linux, read end of the pipe or socket pair elsewhere */
+    SimNotifyFdHandle write; /* write end of the pipe or socket pair, unused elsewhere */
 } SimNotifyFd;
 
 int32_t SimNotifyFdCreate(SimNotifyFd *nfd);

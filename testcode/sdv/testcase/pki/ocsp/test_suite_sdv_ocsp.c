@@ -22,10 +22,8 @@
 #include "bsl_uio.h"
 #include "bsl_params.h"
 #include "bsl_init.h"
-#include "stub_utils.h"
 #include "crypto_test_util.h"
 #include "test.h"
-STUB_DEFINE_RET1(void *, BSL_SAL_Malloc, uint32_t);
 #include "crypt_errno.h"
 #include "crypt_algid.h"
 #include "crypt_eal_init.h"
@@ -87,12 +85,6 @@ static void FreeListData(void *data)
 {
     (void)data;
     return;
-}
-
-/* Frees the certificates themselves, for lists that own their entries. */
-static void FreeCertListData(void *data)
-{
-    HITLS_X509_CertFree((HITLS_X509_Cert *)data);
 }
 
 static int32_t OcspTestGenKey(CRYPT_EAL_PkeyCtx **key)
@@ -626,29 +618,6 @@ static int32_t OcspTestCompareRespNoProducedAt(const uint8_t *a, uint32_t aLen, 
     return 0;
 }
 
-/* Extract the full TBSRequest TLV from an OCSPRequest DER.
- * OCSPRequest ::= SEQUENCE { TBSRequest, optionalSignature [0] OPTIONAL } */
-static int32_t OcspTestExtractReqTbs(const uint8_t *der, uint32_t derLen, const uint8_t **tbsOut,
-                                     uint32_t *tbsLenOut)
-{
-    uint32_t vp = 0;
-    uint32_t vl = 0;
-    uint32_t vp2 = 0;
-    uint32_t vl2 = 0;
-    /* OCSPRequest SEQUENCE: value starts at TBSRequest TLV */
-    if (OcspTestSkipTlv(der, derLen, 0, &vp, &vl) != 0) {
-        return -1;
-    }
-    /* TBSRequest SEQUENCE */
-    if (OcspTestSkipTlv(der, derLen, vp, &vp2, &vl2) != 0) {
-        return -1;
-    }
-    *tbsOut = der + vp;
-    *tbsLenOut = (vp2 - vp) + vl2;
-    return 0;
-}
-
-/* Build an OCSP request with 1 or 2 CertIDs and an optional nonce. */
 /* Exercise the OCSP print APIs on an in-memory UIO (no terminal output).
  * Returns HITLS_PKI_SUCCESS on success, the print error code otherwise. */
 static void Print2Terminal(BSL_UIO *uio)
@@ -4140,8 +4109,13 @@ void SDV_OCSP_MALLOC_COUNT_TC054(void)
 #if defined(HITLS_PKI_INFO_OCSP) && defined(HITLS_PKI_OCSP)
     ASSERT_EQ(OcspTestGlobalSetup(), 0);
 
-    /* Pre-run to count the number of malloc calls across the full flow. */
-    STUB_REPLACE(BSL_SAL_Malloc, STUB_BSL_SAL_Malloc);
+    /*
+     * Register the counting allocator through the public callback interface
+     * rather than by replacing a same-named symbol in the test executable: the
+     * OCSP code lives in the DLLs, and a definition in the executable never
+     * intercepts the allocations the DLLs perform themselves.
+     */
+    ASSERT_EQ(BSL_SAL_CallBack_Ctrl(BSL_SAL_MEM_MALLOC, STUB_BSL_SAL_Malloc), BSL_SUCCESS);
     STUB_EnableMallocFail(false);
     STUB_ResetMallocCount();
     ASSERT_EQ(OcspTestMallocFlow(), 0);
@@ -4174,8 +4148,10 @@ void SDV_OCSP_MALLOC_COUNT_TC054(void)
     STUB_SetMallocFailIndex(mallocCount - 1);
     (void)OcspTestMallocFlow();
 
-    STUB_RESTORE(BSL_SAL_Malloc);
-EXIT:;
+EXIT:
+    /* Always return to the built-in allocator, including on an assertion exit. */
+    STUB_EnableMallocFail(false);
+    ASSERT_EQ(BSL_SAL_CallBack_Ctrl(BSL_SAL_MEM_MALLOC, NULL), BSL_SUCCESS);
 #else
     SKIP_TEST();
 #endif

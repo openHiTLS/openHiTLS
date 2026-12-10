@@ -23,7 +23,11 @@
 #include <stdint.h>
 #include <signal.h>
 #include <setjmp.h>
+#ifdef _WIN32
+#include <sys/types.h>
+#else
 #include <sys/wait.h>
+#endif
 #include <time.h>
 
 #include "helper.h"
@@ -42,7 +46,9 @@ extern "C" {
  * - Darwin (macOS/iOS): .dylib
  * - Linux/Unix/BSD: .so
  */
-#ifdef __APPLE__
+#if defined(_WIN32)
+#define BSL_SAL_DL_EXT "dll"
+#elif defined(__APPLE__)
 #define BSL_SAL_DL_EXT "dylib"
 #else
 #define BSL_SAL_DL_EXT "so"
@@ -155,6 +161,9 @@ typedef struct {
         return;             \
     } while (0)
 
+#ifdef _WIN32
+void TestSetAlarm(unsigned seconds);
+#endif
 extern int *GetJmpAddress(void);
 #ifndef TEST_NO_SUBPROC
 #define SUB_PROC 1

@@ -124,7 +124,7 @@ int ScanFunctionFile(FILE *fpIn, FILE *fpOut, const char *dir);
 
 int StripDir(const char *in, char *suiteName, const uint32_t suiteNameLen, char *dir, const uint32_t dirNameLen);
 
-FILE *OpenFile(const char *name, const char *option, const char *format);
+FILE *SdvOpenFile(const char *name, const char *option, const char *format);
 
 int GenResult(void);
 

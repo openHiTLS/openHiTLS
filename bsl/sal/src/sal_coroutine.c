@@ -33,6 +33,8 @@
  *     then replaces the built-in backend;
  *   - HITLS_BSL_ASYNC_UCONTEXT: POSIX ucontext (Linux/macOS),
  *     posix/posix_coroutine.c;
+ *   - HITLS_BSL_ASYNC_FIBER: Win32 fibers (Windows),
+ *     windows/win_coroutine.c;
  *   - otherwise: unsupported; reject context requests without allocation.
  * A partially registered set is never used: the built-in backend keeps
  * serving, so a context never meets a foreign backend's operation. This
@@ -77,8 +79,8 @@ bool BSL_SAL_CoroutineIsSupported(void)
     if (CoroutineCbSetActive()) {
         return g_coroutineCallback.pfIsSupported();
     }
-#if defined(HITLS_BSL_ASYNC_UCONTEXT) && (defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN))
-    return SAL_UC_CoroutineIsSupported();
+#ifdef SAL_HAS_COROUTINE_BACKEND
+    return SAL_CoroutineIsSupported();
 #else
     return false;
 #endif
@@ -94,8 +96,8 @@ int32_t BSL_SAL_CoroutineInitCurrent(BSL_ASYNC_Coroutine **co)
     if (CoroutineCbSetActive()) {
         ret = g_coroutineCallback.pfInitCurrent(co);
     } else {
-#if defined(HITLS_BSL_ASYNC_UCONTEXT) && (defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN))
-        ret = SAL_UC_CoroutineInitCurrent(co);
+#ifdef SAL_HAS_COROUTINE_BACKEND
+        ret = SAL_CoroutineInitCurrent(co);
 #else
         ret = BSL_ASYNC_ERR_STATE_CONFLICT;
 #endif
@@ -116,8 +118,8 @@ int32_t BSL_SAL_CoroutineCreate(BSL_ASYNC_Coroutine **co, uint32_t stackSize, BS
     if (CoroutineCbSetActive()) {
         ret = g_coroutineCallback.pfCreate(co, stackSize, entry, arg);
     } else {
-#if defined(HITLS_BSL_ASYNC_UCONTEXT) && (defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN))
-        ret = SAL_UC_CoroutineCreate(co, stackSize, entry, arg);
+#ifdef SAL_HAS_COROUTINE_BACKEND
+        ret = SAL_CoroutineCreate(co, stackSize, entry, arg);
 #else
         (void)stackSize;
         (void)arg;
@@ -140,8 +142,8 @@ int32_t BSL_SAL_CoroutineSwitch(BSL_ASYNC_Coroutine *from, BSL_ASYNC_Coroutine *
     if (CoroutineCbSetActive()) {
         ret = g_coroutineCallback.pfSwitch(from, to);
     } else {
-#if defined(HITLS_BSL_ASYNC_UCONTEXT) && (defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN))
-        ret = SAL_UC_CoroutineSwitch(from, to);
+#ifdef SAL_HAS_COROUTINE_BACKEND
+        ret = SAL_CoroutineSwitch(from, to);
 #else
         ret = BSL_ASYNC_ERR_STATE_CONFLICT;
 #endif
@@ -162,11 +164,8 @@ void BSL_SAL_CoroutineDestroy(BSL_ASYNC_Coroutine *co)
         g_coroutineCallback.pfDestroy(co);
         return;
     }
-#if defined(HITLS_BSL_ASYNC_UCONTEXT) && (defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN))
-    SAL_UC_CoroutineDestroy(co);
-#else
-    /* No backend is built: no coroutine object can exist, so there is
-     * nothing to release. */
+#ifdef SAL_HAS_COROUTINE_BACKEND
+    SAL_CoroutineDestroy(co);
 #endif
 }
 

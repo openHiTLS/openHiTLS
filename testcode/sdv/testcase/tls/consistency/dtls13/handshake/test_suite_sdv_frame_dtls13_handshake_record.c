@@ -48,15 +48,6 @@
 
 #define APP_READ_BUF_SIZE (18 * 1024)
 
-static void SetDtls13FrameType(FRAME_Type *frameType, REC_Type recordType, HS_MsgType handshakeType)
-{
-    frameType->versionType = HITLS_VERSION_DTLS13;
-    frameType->recordType = recordType;
-    frameType->handshakeType = handshakeType;
-    frameType->keyExType = HITLS_KEY_EXCH_ECDHE;
-    frameType->transportType = BSL_UIO_UDP;
-}
-
 static uint32_t BuildDtls13UnifiedHeader(uint8_t *msg, uint32_t msgSize, uint8_t epoch, uint16_t seqNum,
     uint16_t payloadLen, uint8_t contentType)
 {

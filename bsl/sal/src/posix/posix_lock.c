@@ -95,8 +95,8 @@ void SAL_RwLockFree(BSL_SAL_ThreadLockHandle rwLock)
  *
  * Directly wraps pthread_once for posix system
  */
-#if defined(__linux__) || defined(__APPLE__) || defined(__unix__)
-int32_t SAL_PthreadRunOnce(BSL_SAL_OnceControl *onceControl, BSL_SAL_ThreadInitRoutine initFunc)
+#ifndef BSL_SAL_ONCE_FALLBACK
+int32_t SAL_RunOnce(BSL_SAL_OnceControl *onceControl, BSL_SAL_ThreadInitRoutine initFunc)
 {
     if (onceControl == NULL || initFunc == NULL) {
         return BSL_SAL_ERR_BAD_PARAM;

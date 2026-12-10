@@ -22,16 +22,22 @@
 #include <pthread.h>
 #include <unistd.h>
 #include <string.h>
+#ifndef _WIN32
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <netinet/in.h>
 #include <netinet/ip.h>
+#endif
 #include <sys/stat.h>
 #include <fcntl.h>
 #include <errno.h>
+#ifndef _WIN32
 #include <sys/select.h>
+#endif
 #include <sys/time.h>
+#ifndef _WIN32
 #include <sys/ioctl.h>
+#endif
 #include "bsl_sal.h"
 #include "alert.h"
 #include "hitls_error.h"

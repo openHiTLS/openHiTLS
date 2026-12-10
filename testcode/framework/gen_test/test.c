@@ -14,26 +14,63 @@
  */
 
 #include <string.h>
+#include <errno.h>
+#include <limits.h>
+#include <inttypes.h>
 #include "helper.h"
 #include "test.h"
+
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+static HANDLE g_caseTimer;
+
+static VOID CALLBACK TestTimeout(PVOID context, BOOLEAN expired)
+{
+    (void)context;
+    (void)expired;
+    fputs("SDV case timed out\n", stderr);
+    _exit(1);
+}
+
+void TestSetAlarm(unsigned seconds)
+{
+    if (g_caseTimer != NULL) {
+        /* Wait for the old timer so it cannot abort the next test. */
+        if (!DeleteTimerQueueTimer(NULL, g_caseTimer, INVALID_HANDLE_VALUE)) {
+            abort();
+        }
+        g_caseTimer = NULL;
+    }
+    if (seconds != 0 && !CreateTimerQueueTimer(&g_caseTimer, NULL, TestTimeout, NULL,
+        seconds * 1000u, 0, WT_EXECUTEONLYONCE)) {
+        abort();
+    }
+}
+#endif
 
 TestInfo g_testResult;
 
 int ConvertInt(const char *intStr, int *outNum)
 {
-    int *num = outNum;
-    uint32_t i = 0;
-    if (intStr[0] == '-') {
-        i = 1;
+    /* The .data format also uses unsigned 32-bit literals for bit patterns. */
+    size_t i = (intStr[0] == '-') ? 1u : 0u;
+    if (intStr[i] == '\0') {
+        return 1;
     }
-
-    for (; i < strlen(intStr); i++) {
-        if (intStr[i] > '9' || intStr[i] < '0') {
+    for (; intStr[i] != '\0'; i++) {
+        if (intStr[i] < '0' || intStr[i] > '9') {
             return 1;
         }
     }
-    // Decimal
-    *num = strtol(intStr, NULL, 10);
+    errno = 0;
+    int64_t value = strtoll(intStr, NULL, 10);
+    if (errno == ERANGE || value < INT32_MIN || value > UINT32_MAX) {
+        return 1;
+    }
+    uint32_t bits = (uint32_t)value;
+    _Static_assert(sizeof(bits) == sizeof(*outNum), "SDV integer arguments require 32 bits");
+    memcpy(outNum, &bits, sizeof(bits));
 
     return 0;
 }
@@ -128,7 +165,7 @@ void PrintResult(bool showDetail, char *vectorName, uint64_t useTime)
 {
     if (showDetail) {
         if (g_testResult.result == TEST_RESULT_SUCCEED) {
-            Print("pass. use ms: %ld\n", useTime);
+            Print("pass. use ms: %" PRIu64 "\n", useTime);
         } else if (g_testResult.result == TEST_RESULT_SKIPPED) {
             Print("skip\n");
         } else {

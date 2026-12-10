@@ -1,0 +1,24 @@
+# This file is part of the openHiTLS project. Licensed under the Mulan PSL v2.
+# Suite names requiring tls_hlt, including calls from shared test fixtures.
+^test_suite_sdv_hlt_
+^test_suite_sdv_uio$
+^test_suite_sdv_dtls_alpn$
+^test_suite_sdv_dtls_callback$
+^test_suite_sdv_frame_alpn_interface$
+^test_suite_sdv_frame_ca_list$
+^test_suite_sdv_frame_cert_interface(_2)?$
+^test_suite_sdv_frame_cm_interface$
+^test_suite_sdv_frame_config_interface$
+^test_suite_sdv_frame_encrypt_then_mac$
+^test_suite_sdv_frame_servername_(function|interface)$
+^test_suite_sdv_frame_tlcp_consistency_3$
+^test_suite_sdv_frame_tls12_consistency_rfc5246(_cert|_malformed_msg)?$
+^test_suite_sdv_frame_tls12_consistency_rfc8422$
+^test_suite_sdv_frame_tls13_consistency_rfc8446_
+^test_suite_sdv_frame_tls13_psk_identity_limit$
+^test_suite_sdv_frame_tls13_rfc9973$
+^test_suite_sdv_frame_tls_cm_1$
+^test_suite_sdv_frame_tls_config_1$
+^test_suite_sdv_frame_tls_fallback_scsv_rfc7507$
+^test_suite_sdv_recordsize_limit$
+^test_suite_sdv_tls_record_size_limit$

@@ -45,7 +45,7 @@ typedef struct {
  */
 int32_t SAL_TimeCallBack_Ctrl(BSL_SAL_CB_FUNC_TYPE type, void *funcCb);
 
-#if defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN)
+#if defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN) || defined(HITLS_BSL_SAL_WINDOWS)
 int64_t SAL_TIME_GetSysTime(void);
 uint32_t TIME_DateToStrConvert(const BSL_TIME *dateTime, char *timeStr, size_t len);
 int32_t SAL_TIME_SysTimeGet(BSL_TIME *sysTime);

@@ -19,8 +19,12 @@
 #include <stdio.h>
 #include <stdint.h>
 #include <sys/types.h>
+#ifdef _WIN32
+#include <winsock2.h>
+#else
 #include <sys/socket.h>
 #include <sys/un.h>
+#endif
 #include <unistd.h>
 #include <stdbool.h>
 #include <fcntl.h>
@@ -48,8 +52,10 @@ typedef struct {
 typedef struct {
     char srcDomainPath[DOMAIN_PATH_LEN];
     char peerDomainPath[DOMAIN_PATH_LEN];
+#ifndef _WIN32
     struct sockaddr_un srcAddr;
     struct sockaddr_un peerAddr;
+#endif
     int32_t sockFd;
     char sendBuffer[MAX_SEND_BUFFER_NUM][CONTROL_CHANNEL_MAX_MSG_LEN];
     char rcvBuffer[MAX_RCV_BUFFER_NUM][CONTROL_CHANNEL_MAX_MSG_LEN];

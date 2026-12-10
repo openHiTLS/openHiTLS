@@ -44,12 +44,15 @@ extern "C" {
  */
 #define BSL_SAL_COROUTINE_DEFAULT_STACK_SIZE ((uint32_t)(32 * 1024))
 
-#if defined(HITLS_BSL_ASYNC_UCONTEXT) && (defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN))
-bool SAL_UC_CoroutineIsSupported(void);
-int32_t SAL_UC_CoroutineInitCurrent(BSL_ASYNC_Coroutine **co);
-int32_t SAL_UC_CoroutineCreate(BSL_ASYNC_Coroutine **co, uint32_t stackSize, BSL_SAL_CoroutineEntry entry, void *arg);
-int32_t SAL_UC_CoroutineSwitch(BSL_ASYNC_Coroutine *from, BSL_ASYNC_Coroutine *to);
-void SAL_UC_CoroutineDestroy(BSL_ASYNC_Coroutine *co);
+/* Use one coroutine interface for both ucontext and fibers. */
+#if (defined(HITLS_BSL_ASYNC_UCONTEXT) && (defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN))) || \
+    (defined(HITLS_BSL_ASYNC_FIBER) && defined(HITLS_BSL_SAL_WINDOWS))
+#define SAL_HAS_COROUTINE_BACKEND
+bool SAL_CoroutineIsSupported(void);
+int32_t SAL_CoroutineInitCurrent(BSL_ASYNC_Coroutine **co);
+int32_t SAL_CoroutineCreate(BSL_ASYNC_Coroutine **co, uint32_t stackSize, BSL_SAL_CoroutineEntry entry, void *arg);
+int32_t SAL_CoroutineSwitch(BSL_ASYNC_Coroutine *from, BSL_ASYNC_Coroutine *to);
+void SAL_CoroutineDestroy(BSL_ASYNC_Coroutine *co);
 #endif
 
 /*

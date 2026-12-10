@@ -231,7 +231,8 @@ int32_t MODES_XTS_Encrypt(MODES_CipherXTSCtx *ctx, const uint8_t *in, uint8_t *o
         pp[i] = inputByte;
     }
 
-    for (i = tmpLen; i < blockSize; i++) {
+    /* The cipher supplies blockSize, but pp has a fixed capacity. */
+    for (i = tmpLen; i < blockSize && i < MODES_XTS_BLOCKSIZE; i++) {
         pp[i] = lastBlock[i];
     }
     ret = BlockCrypt(ctx, pp, ctx->tweak, pp, true);

@@ -21,7 +21,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <sys/types.h>
-#include <sys/socket.h>
+#include "hlt_socket.h"
 #include <sys/time.h>
 
 #include "hitls_error.h"
@@ -38,7 +38,7 @@
 #include "socket_common.h"
 
 #define SUCCESS 0
-#define ERROR (-1)
+#define HLT_ERROR (-1)
 
 #define MAX_LEN (20 * 1024)
 #define TLS_RECORD_HEADER_LEN 5u
@@ -62,6 +62,10 @@ static FrameStreamState g_frameStreamState[FRAME_STREAM_STATE_NUM];
 /* set block mode. */
 int32_t SetBlockMode(int32_t sd, bool isBlock)
 {
+#ifdef _WIN32
+    u_long mode = isBlock ? 0 : 1;
+    return ioctlsocket((SOCKET)sd, FIONBIO, &mode) == 0 ? SUCCESS : HLT_ERROR;
+#else
     if (isBlock) {
         LOG_DEBUG("Socket Set Block Mode");
         int flag;
@@ -69,7 +73,7 @@ int32_t SetBlockMode(int32_t sd, bool isBlock)
         flag &= ~O_NONBLOCK;
         if (fcntl(sd, F_SETFL, flag) < 0) {
             LOG_ERROR("fcntl fail");
-            return ERROR;
+            return HLT_ERROR;
         }
     } else {
         LOG_DEBUG("Socket Set Unblock Mode");
@@ -78,10 +82,11 @@ int32_t SetBlockMode(int32_t sd, bool isBlock)
         flag |= O_NONBLOCK;
         if (fcntl(sd, F_SETFL, flag) < 0) {
             LOG_ERROR("fcntl fail");
-            return ERROR;
+            return HLT_ERROR;
         }
     }
     return SUCCESS;
+#endif
 }
 
 /**

@@ -20,11 +20,15 @@
 #include <stdlib.h>
 #include <time.h>
 #include <sys/time.h>
-#include <sys/wait.h>
 #include <unistd.h>
 
-static sigjmp_buf env;
 static int isSubProc = 0;
+#ifdef _WIN32
+static int g_targetVector = -1;
+#endif
+#ifndef _WIN32
+#include <sys/wait.h>
+static sigjmp_buf env;
 static uint16_t g_subProcNum = 0;
 static uint16_t g_subProcLimit = 0;
 
@@ -106,6 +110,7 @@ void handleSignal(int sig)
     (void)sig;
     siglongjmp(env, 1);
 }
+#endif
 
 static void PrintCaseName(FILE *logFile, bool showDetail, const char *name)
 {
@@ -203,6 +208,11 @@ static int ProcessCases(FILE *logFile, bool showDetail, int targetFuncId)
     struct timespec start, end;
       
     for (volatile int i = 0; i < g_executeCount; i++) {
+#ifdef _WIN32
+        if (g_targetVector >= 0 && i != g_targetVector) {
+            continue;
+        }
+#endif
         int funcId = strtoul(g_executeCases[i]->arg[0], NULL, 10); // 10
         if (funcId < 0 || funcId > ((int)(sizeof(test_funcs)/sizeof(TestWrapper)))) {
             Print("funcId false!\n");
@@ -213,6 +223,10 @@ static int ProcessCases(FILE *logFile, bool showDetail, int targetFuncId)
         }
         (void)fprintf(logFile, "%s ", funcName[funcId]);
         PrintCaseName(logFile, showDetail, g_executeCases[i]->testVectorName);
+#if defined(_WIN32) && defined(PRINT_TO_TERMINAL)
+        /* Preserve the failing vector name if the native process terminates in a test. */
+        (void)fflush(stdout);
+#endif
         TestParam io;
         if (ParseArgs(g_executeCases[i], &io) != 0) {
             return -1;
@@ -227,7 +241,7 @@ static int ProcessCases(FILE *logFile, bool showDetail, int targetFuncId)
                 g_testResult.result = TEST_RESULT_SUCCEED;
             }
             tryNum++;
-#ifdef  ASAN
+#if defined(ASAN) || defined(_WIN32)
             fp(io.param);
 #else
         // Executing Function
@@ -271,6 +285,13 @@ static int ExecuteTest(const char *fileName, bool showDetail, int targetFuncId)
     if (LoadDataFile(fileName) != 0) {
         return -1;
     }
+#ifdef _WIN32
+    /* Reject invalid indices so a zero-test run cannot pass. */
+    if (g_targetVector >= g_executeCount) {
+        Print("Vector index %d out of range for %d test vectors\n", g_targetVector, g_executeCount);
+        return 1;
+    }
+#endif
     FILE *logFile = NULL;
     char logFileName[MAX_FILE_NAME] = {0};
     if (targetFuncId == -1) {
@@ -289,18 +310,17 @@ static int ExecuteTest(const char *fileName, bool showDetail, int targetFuncId)
         return -1;
     }
     logFile = fopen(logFileName, "w");
-    if (logFile != NULL) {
-        struct tm *timeinfo;
-        timeinfo = localtime(&rawtime);
-        if (fprintf(logFile, "Begin time: %s", asctime(timeinfo)) <= 0) {
-            fclose(logFile);
-            return -1;
-        }
+    if (logFile == NULL) {
+        Print("Cannot open test log: %s\n", logFileName);
+        return -1;
+    }
+    struct tm *timeinfo = localtime(&rawtime);
+    if (timeinfo == NULL || fprintf(logFile, "Begin time: %s", asctime(timeinfo)) <= 0) {
+        fclose(logFile);
+        return -1;
     }
     int rt = ProcessCases(logFile, showDetail, targetFuncId);
-    if (logFile != NULL) {
-        fclose(logFile);
-    }
+    fclose(logFile);
     return rt;
 }
 
@@ -355,8 +375,10 @@ EXIT:
 
 int main(int argc, char **argv)
 {
+#ifndef _WIN32
     signal(SIGTTOU, SIG_IGN);
     signal(SIGTTIN, SIG_IGN);
+#endif
     int ret = 0;
 #ifndef PRINT_TO_TERMINAL
     char testOutputName[MAX_FILE_NAME] = {0};
@@ -374,6 +396,17 @@ int main(int argc, char **argv)
     if (snprintf(testName, MAX_FILE_PATH_LEN, "%s.datax", suiteName) < 0) {
         goto EXIT;
     }
+#ifdef _WIN32
+    if (argc == 3 && strcmp(argv[1], "--vector") == 0) {
+        char *end = NULL;
+        long index = strtol(argv[2], &end, 10);
+        if (end == argv[2] || *end != '\0' || index < 0 || index >= INT32_MAX) {
+            return 1;
+        }
+        g_targetVector = (int)index;
+        argc = 1;
+    }
+#endif
     if (argc == 1) {
         ret = ExecuteTest(testName, 1, -1);
     } else {
@@ -383,6 +416,7 @@ int main(int argc, char **argv)
         Print("execute test failed\n");
     }
     for (int i = 0; i < g_executeCount; i++) {
+        free(g_executeCases[i]->buf);
         free(g_executeCases[i]);
     }
 EXIT:

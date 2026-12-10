@@ -38,7 +38,8 @@
 #include "cert_method.h"
 
 #define SUCCESS 0
-#define ERROR (-1)
+/* Avoid the Windows ERROR macro, which equals SUCCESS. */
+#define CERT_CB_ERROR (-1)
 #define SINGLE_CERT_LEN (512)
 #define CERT_FILE_LEN (4 * 1024)
 #define PEM_BEGIN_PREFIX "-----BEGIN"
@@ -55,15 +56,19 @@ static bool IsPemFile(const char *file)
     return readLen == sizeof(buf) && memcmp(buf, PEM_BEGIN_PREFIX, sizeof(buf)) == 0;
 }
 
+#ifdef HITLS_TLS_FEATURE_PROVIDER
 static const char *GetProviderParseFormat(const char *file)
 {
     return IsPemFile(file) ? "PEM" : "ASN1";
 }
 
+#else
 static HITLS_ParseFormat GetParseFormat(const char *file)
 {
     return IsPemFile(file) ? TLS_PARSE_FORMAT_PEM : TLS_PARSE_FORMAT_ASN1;
 }
+
+#endif
 
 int32_t RegCertCallback(CertCallbackType type)
 {
@@ -74,7 +79,7 @@ int32_t RegCertCallback(CertCallbackType type)
 #endif
             break;
         default:
-            return ERROR;
+            return CERT_CB_ERROR;
     }
     return SUCCESS;
 }
@@ -119,7 +124,7 @@ int32_t RegMemCallback(MemCallbackType type)
     switch (type) {
         case MEM_CALLBACK_DEFAULT : RegDefaultMemCallback(); break;
         default:
-            return ERROR;
+            return CERT_CB_ERROR;
     }
     return SUCCESS;
 }
@@ -193,7 +198,7 @@ int32_t HITLS_X509_LoadEECertList(HITLS_Config *tlsCfg, const char *eeFileList, 
 
     if (strlen(eeFileList) >= MAX_CERT_LEN) {
         LOG_ERROR("memcpy Error");
-        return ERROR;
+        return CERT_CB_ERROR;
     }
     memcpy(certList, eeFileList, strlen(eeFileList) + 1);
 
@@ -204,21 +209,21 @@ int32_t HITLS_X509_LoadEECertList(HITLS_Config *tlsCfg, const char *eeFileList, 
         ret = snprintf(certPath, SINGLE_CERT_LEN, "%s%s", DEFAULT_CERT_PATH, token);
         if (ret < 0 || ret >= SINGLE_CERT_LEN) {
             LOG_ERROR("sprintf Error");
-            return ERROR;
+            return CERT_CB_ERROR;
         }
         LOG_DEBUG("Load Cert Path is %s", certPath);
 
         cert = HiTLS_X509_LoadCertFile(tlsCfg, certPath);
         if (cert == NULL) {
             LOG_ERROR("LoadCert Error: path = %s", certPath);
-            return ERROR;
+            return CERT_CB_ERROR;
         }
         if (isEnc == true) {
 #ifdef HITLS_TLS_PROTO_TLCP11
             ret = HITLS_CFG_SetTlcpCertificate(tlsCfg, cert, 0, isEnc);
 #else
             HITLS_X509_Adapt_CertFree(cert);
-            return ERROR;
+            return CERT_CB_ERROR;
 #endif
         } else {
             ret = HITLS_CFG_SetCertificate(tlsCfg, cert, 0);
@@ -226,7 +231,7 @@ int32_t HITLS_X509_LoadEECertList(HITLS_Config *tlsCfg, const char *eeFileList, 
         if (ret != SUCCESS) {
             LOG_ERROR("HITLS_CFG_SetCertificate Error: path = %s.", certPath);
             HITLS_X509_Adapt_CertFree(cert);
-            return ERROR;
+            return CERT_CB_ERROR;
         }
         token = strtok_r(NULL, ":", &rest);
     } while (token != NULL);
@@ -242,7 +247,7 @@ int32_t HITLS_X509_LoadPrivateKeyList(HITLS_Config *tlsCfg, const char *keyFileL
 
     if (strlen(keyFileList) >= MAX_CERT_LEN) {
         LOG_ERROR("memcpy Error");
-        return ERROR;
+        return CERT_CB_ERROR;
     }
     memcpy(fileList, keyFileList, strlen(keyFileList) + 1);
 
@@ -253,7 +258,7 @@ int32_t HITLS_X509_LoadPrivateKeyList(HITLS_Config *tlsCfg, const char *keyFileL
         ret = snprintf(filePath, SINGLE_CERT_LEN, "%s%s", DEFAULT_CERT_PATH, token);
         if (ret < 0 || ret >= SINGLE_CERT_LEN) {
             LOG_ERROR("sprintf Error");
-            return ERROR;
+            return CERT_CB_ERROR;
         }
         LOG_DEBUG("Load Cert Path is %s", filePath);
 
@@ -266,14 +271,14 @@ int32_t HITLS_X509_LoadPrivateKeyList(HITLS_Config *tlsCfg, const char *keyFileL
 #endif
         if (key == NULL) {
             LOG_ERROR("LoadCert Error: path = %s.", filePath);
-            return ERROR;
+            return CERT_CB_ERROR;
         }
         if (isEnc == true) {
 #ifdef HITLS_TLS_PROTO_TLCP11
             ret = HITLS_CFG_SetTlcpPrivateKey(tlsCfg, key, 0, isEnc);
 #else
             CRYPT_EAL_PkeyFreeCtx(key);
-            return ERROR;
+            return CERT_CB_ERROR;
 #endif
         } else {
             ret = HITLS_CFG_SetPrivateKey(tlsCfg, key, 0);
@@ -281,7 +286,7 @@ int32_t HITLS_X509_LoadPrivateKeyList(HITLS_Config *tlsCfg, const char *keyFileL
         if (ret != SUCCESS) {
             LOG_ERROR("HITLS_CFG_SetPrivateKey Error: path = %s.", filePath);
             CRYPT_EAL_PkeyFreeCtx(key);
-            return ERROR;
+            return CERT_CB_ERROR;
         }
         token = strtok_r(NULL, ":", &rest);
     } while (token != NULL);
@@ -306,7 +311,7 @@ int32_t HiTLS_X509_LoadCertAndKey(HITLS_Config *tlsCfg, const char *caFile, cons
     if ((caFile != NULL) && (strncmp(caFile, "NULL", strlen(caFile)) != 0)) {
         HITLS_CERT_Store *caStore = HiTLS_X509_LoadCertListToStore(tlsCfg, caFile);
         if (caStore == NULL) {
-            return ERROR;
+            return CERT_CB_ERROR;
         }
         ret = HITLS_CFG_SetCertStore(tlsCfg, caStore, 0);
         if (ret != SUCCESS) {
@@ -318,7 +323,7 @@ int32_t HiTLS_X509_LoadCertAndKey(HITLS_Config *tlsCfg, const char *caFile, cons
     if ((chainFile != NULL) && (strncmp(chainFile, "NULL", strlen(chainFile)) != 0)) {
         HITLS_CERT_Store *chainStore = HiTLS_X509_LoadCertListToStore(tlsCfg, chainFile);
         if (chainStore == NULL) {
-            return ERROR;
+            return CERT_CB_ERROR;
         }
         ret = HITLS_CFG_SetChainStore(tlsCfg, chainStore, 0);
         if (ret != SUCCESS) {

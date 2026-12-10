@@ -33,7 +33,16 @@
 #include "auth_errno.h"
 
 
-static int32_t PthreadRWLockNew(BSL_SAL_ThreadLockHandle *lock)
+/* Callbacks may receive the error-stack lock created before this test started. */
+#if defined(HITLS_BSL_SAL_WINDOWS) && defined(HITLS_BSL_SAL_LOCK)
+#include "sal_lockimpl.h"
+#define TestRWLockNew SAL_RwLockNew
+#define TestRWLockFree SAL_RwLockFree
+#define TestRWLockReadLock SAL_RwReadLock
+#define TestRWLockWriteLock SAL_RwWriteLock
+#define TestRWLockUnlock SAL_RwUnlock
+#else
+static int32_t TestRWLockNew(BSL_SAL_ThreadLockHandle *lock)
 {
     if (lock == NULL) {
         return BSL_SAL_ERR_BAD_PARAM;
@@ -50,7 +59,7 @@ static int32_t PthreadRWLockNew(BSL_SAL_ThreadLockHandle *lock)
     return BSL_SUCCESS;
 }
 
-static void PthreadRWLockFree(BSL_SAL_ThreadLockHandle lock)
+static void TestRWLockFree(BSL_SAL_ThreadLockHandle lock)
 {
     if (lock == NULL) {
         return;
@@ -59,7 +68,7 @@ static void PthreadRWLockFree(BSL_SAL_ThreadLockHandle lock)
     BSL_SAL_FREE(lock);
 }
 
-static int32_t PthreadRWLockReadLock(BSL_SAL_ThreadLockHandle lock)
+static int32_t TestRWLockReadLock(BSL_SAL_ThreadLockHandle lock)
 {
     if (lock == NULL) {
         return BSL_SAL_ERR_BAD_PARAM;
@@ -70,7 +79,7 @@ static int32_t PthreadRWLockReadLock(BSL_SAL_ThreadLockHandle lock)
     return BSL_SUCCESS;
 }
 
-static int32_t PthreadRWLockWriteLock(BSL_SAL_ThreadLockHandle lock)
+static int32_t TestRWLockWriteLock(BSL_SAL_ThreadLockHandle lock)
 {
     if (lock == NULL) {
         return BSL_SAL_ERR_BAD_PARAM;
@@ -81,7 +90,7 @@ static int32_t PthreadRWLockWriteLock(BSL_SAL_ThreadLockHandle lock)
     return BSL_SUCCESS;
 }
 
-static int32_t PthreadRWLockUnlock(BSL_SAL_ThreadLockHandle lock)
+static int32_t TestRWLockUnlock(BSL_SAL_ThreadLockHandle lock)
 {
     if (lock == NULL) {
         return BSL_SAL_ERR_BAD_PARAM;
@@ -91,6 +100,8 @@ static int32_t PthreadRWLockUnlock(BSL_SAL_ThreadLockHandle lock)
     }
     return BSL_SUCCESS;
 }
+
+#endif
 
 static uint64_t PthreadGetId(void)
 {
@@ -114,21 +125,12 @@ static void PushErrorFixTimes(int32_t times)
 
 static void RegThreadFunc(void)
 {
-    BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_LOCK_NEW_CB_FUNC, PthreadRWLockNew);
-    BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_LOCK_FREE_CB_FUNC, PthreadRWLockFree);
-    BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_LOCK_READ_LOCK_CB_FUNC, PthreadRWLockReadLock);
-    BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_LOCK_WRITE_LOCK_CB_FUNC, PthreadRWLockWriteLock);
-    BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_LOCK_UNLOCK_CB_FUNC, PthreadRWLockUnlock);
+    BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_LOCK_NEW_CB_FUNC, TestRWLockNew);
+    BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_LOCK_FREE_CB_FUNC, TestRWLockFree);
+    BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_LOCK_READ_LOCK_CB_FUNC, TestRWLockReadLock);
+    BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_LOCK_WRITE_LOCK_CB_FUNC, TestRWLockWriteLock);
+    BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_LOCK_UNLOCK_CB_FUNC, TestRWLockUnlock);
     BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_GET_ID_CB_FUNC, PthreadGetId);
-}
-
-/* Run-once callback that simulates a platform without once support, forcing the
- * fallback path in BSL_ERR_Init to call BSL_SAL_ThreadLockNew directly. */
-static int32_t RunOnceReturnNoReg(BSL_SAL_OnceControl *onceControl, BSL_SAL_ThreadInitRoutine initFunc)
-{
-    (void)onceControl;
-    (void)initFunc;
-    return BSL_SAL_THREAD_LOCK_NO_REG_FUNC;
 }
 
 /* END_HEADER */
@@ -240,11 +242,11 @@ void SDV_BSL_ERR_STACK_FUNC_TC001(int isRemoveAll)
 {
     TestMemInit();
     BSL_ERR_DeInit();
-    ASSERT_TRUE(BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_LOCK_NEW_CB_FUNC, PthreadRWLockNew) == BSL_SUCCESS);
-    ASSERT_TRUE(BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_LOCK_FREE_CB_FUNC, PthreadRWLockFree) == BSL_SUCCESS);
-    ASSERT_TRUE(BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_LOCK_READ_LOCK_CB_FUNC, PthreadRWLockReadLock) == BSL_SUCCESS);
-    ASSERT_TRUE(BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_LOCK_WRITE_LOCK_CB_FUNC, PthreadRWLockWriteLock) == BSL_SUCCESS);
-    ASSERT_TRUE(BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_LOCK_UNLOCK_CB_FUNC, PthreadRWLockUnlock) == BSL_SUCCESS);
+    ASSERT_TRUE(BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_LOCK_NEW_CB_FUNC, TestRWLockNew) == BSL_SUCCESS);
+    ASSERT_TRUE(BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_LOCK_FREE_CB_FUNC, TestRWLockFree) == BSL_SUCCESS);
+    ASSERT_TRUE(BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_LOCK_READ_LOCK_CB_FUNC, TestRWLockReadLock) == BSL_SUCCESS);
+    ASSERT_TRUE(BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_LOCK_WRITE_LOCK_CB_FUNC, TestRWLockWriteLock) == BSL_SUCCESS);
+    ASSERT_TRUE(BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_LOCK_UNLOCK_CB_FUNC, TestRWLockUnlock) == BSL_SUCCESS);
     ASSERT_TRUE(BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_GET_ID_CB_FUNC, PthreadGetId) == BSL_SUCCESS);
     ASSERT_TRUE(BSL_ERR_Init() == BSL_SUCCESS);
     BSL_ERR_RemoveErrorStack(true);
@@ -315,11 +317,11 @@ void SDV_BSL_ERR_COMPATIBILITY_FUNC_TC001(void)
     SKIP_TEST();
 #else
     TestMemInit();
-    ASSERT_TRUE(BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_LOCK_NEW_CB_FUNC, PthreadRWLockNew) == BSL_SUCCESS);
-    ASSERT_TRUE(BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_LOCK_FREE_CB_FUNC, PthreadRWLockFree) == BSL_SUCCESS);
-    ASSERT_TRUE(BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_LOCK_READ_LOCK_CB_FUNC, PthreadRWLockReadLock) == BSL_SUCCESS);
-    ASSERT_TRUE(BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_LOCK_WRITE_LOCK_CB_FUNC, PthreadRWLockWriteLock) == BSL_SUCCESS);
-    ASSERT_TRUE(BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_LOCK_UNLOCK_CB_FUNC, PthreadRWLockUnlock) == BSL_SUCCESS);
+    ASSERT_TRUE(BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_LOCK_NEW_CB_FUNC, TestRWLockNew) == BSL_SUCCESS);
+    ASSERT_TRUE(BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_LOCK_FREE_CB_FUNC, TestRWLockFree) == BSL_SUCCESS);
+    ASSERT_TRUE(BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_LOCK_READ_LOCK_CB_FUNC, TestRWLockReadLock) == BSL_SUCCESS);
+    ASSERT_TRUE(BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_LOCK_WRITE_LOCK_CB_FUNC, TestRWLockWriteLock) == BSL_SUCCESS);
+    ASSERT_TRUE(BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_LOCK_UNLOCK_CB_FUNC, TestRWLockUnlock) == BSL_SUCCESS);
     ASSERT_TRUE(BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_GET_ID_CB_FUNC, PthreadGetId) == BSL_SUCCESS);
     ASSERT_TRUE(BSL_ERR_Init() == BSL_SUCCESS);
     BSL_ERR_RemoveErrorStack(true);
@@ -355,11 +357,11 @@ EXIT:
 void SDV_BSL_ERR_STACK_API_TC001(int isRemoveAll)
 {
     TestMemInit();
-    ASSERT_TRUE(BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_LOCK_NEW_CB_FUNC, PthreadRWLockNew) == BSL_SUCCESS);
-    ASSERT_TRUE(BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_LOCK_FREE_CB_FUNC, PthreadRWLockFree) == BSL_SUCCESS);
-    ASSERT_TRUE(BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_LOCK_READ_LOCK_CB_FUNC, PthreadRWLockReadLock) == BSL_SUCCESS);
-    ASSERT_TRUE(BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_LOCK_WRITE_LOCK_CB_FUNC, PthreadRWLockWriteLock) == BSL_SUCCESS);
-    ASSERT_TRUE(BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_LOCK_UNLOCK_CB_FUNC, PthreadRWLockUnlock) == BSL_SUCCESS);
+    ASSERT_TRUE(BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_LOCK_NEW_CB_FUNC, TestRWLockNew) == BSL_SUCCESS);
+    ASSERT_TRUE(BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_LOCK_FREE_CB_FUNC, TestRWLockFree) == BSL_SUCCESS);
+    ASSERT_TRUE(BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_LOCK_READ_LOCK_CB_FUNC, TestRWLockReadLock) == BSL_SUCCESS);
+    ASSERT_TRUE(BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_LOCK_WRITE_LOCK_CB_FUNC, TestRWLockWriteLock) == BSL_SUCCESS);
+    ASSERT_TRUE(BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_LOCK_UNLOCK_CB_FUNC, TestRWLockUnlock) == BSL_SUCCESS);
     ASSERT_TRUE(BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_GET_ID_CB_FUNC, PthreadGetId) == BSL_SUCCESS);
     ASSERT_TRUE(BSL_ERR_Init() == BSL_SUCCESS);
     BSL_ERR_RemoveErrorStack(true);
@@ -1206,7 +1208,10 @@ int32_t AppendToFileInit(char *filename)
     if (ret != BSL_SUCCESS) {
         return ret;
     }
-    g_out = fopen(filename, "a");
+    /* Binary mode: the reference files under testdata use LF line endings, and text mode
+     * would translate every "\n" into "\r\n" on Windows, making the byte-for-byte comparison
+     * fail by exactly one byte per line. */
+    g_out = fopen(filename, "ab");
     if (g_out == NULL) {
         return BSL_MALLOC_FAIL;
     }
@@ -1469,5 +1474,55 @@ EXIT:
     BSL_ERR_RemoveErrorStack(true);
     BSL_ERR_DeInit();
     return;
+}
+/* END_CASE */
+
+static int32_t g_errLockNewCalls;
+
+static int32_t FailFirstErrLockNew(BSL_SAL_ThreadLockHandle *lock)
+{
+    g_errLockNewCalls++;
+    return g_errLockNewCalls == 1 ? BSL_MALLOC_FAIL : TestRWLockNew(lock);
+}
+
+static int32_t FailErrRunOnce(BSL_SAL_OnceControl *control, BSL_SAL_ThreadInitRoutine init)
+{
+    (void)control;
+    (void)init;
+    return BSL_SAL_ERR_BAD_PARAM;
+}
+
+/**
+ * @test SDV_BSL_ERR_INIT_FUNC_TC001
+ * @precon The error module can be deinitialized between attempts.
+ * @brief Fail RunOnce, then fail lock creation and retry before and after deinitialization.
+ * @expect Propagate each error and create the lock only once per initialization cycle.
+ */
+/* BEGIN_CASE */
+void SDV_BSL_ERR_INIT_FUNC_TC001(void)
+{
+    TestMemInit();
+    BSL_ERR_DeInit();
+    g_errLockNewCalls = 0;
+    ASSERT_EQ(BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_LOCK_NEW_CB_FUNC, FailFirstErrLockNew), BSL_SUCCESS);
+    ASSERT_EQ(BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_LOCK_FREE_CB_FUNC, TestRWLockFree), BSL_SUCCESS);
+    ASSERT_EQ(BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_RUN_ONCE_CB_FUNC, FailErrRunOnce), BSL_SUCCESS);
+    ASSERT_EQ(BSL_ERR_Init(), BSL_SAL_ERR_BAD_PARAM);
+    ASSERT_EQ(g_errLockNewCalls, 0);
+
+    ASSERT_EQ(BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_RUN_ONCE_CB_FUNC, NULL), BSL_SUCCESS);
+    ASSERT_EQ(BSL_ERR_Init(), BSL_MALLOC_FAIL);
+    ASSERT_EQ(BSL_ERR_Init(), BSL_MALLOC_FAIL);
+    ASSERT_EQ(g_errLockNewCalls, 1);
+
+    BSL_ERR_DeInit();
+    ASSERT_EQ(BSL_ERR_Init(), BSL_SUCCESS);
+    ASSERT_EQ(BSL_ERR_Init(), BSL_SUCCESS);
+    ASSERT_EQ(g_errLockNewCalls, 2);
+EXIT:
+    BSL_ERR_DeInit();
+    (void)BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_RUN_ONCE_CB_FUNC, NULL);
+    (void)BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_LOCK_NEW_CB_FUNC, NULL);
+    (void)BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_LOCK_FREE_CB_FUNC, NULL);
 }
 /* END_CASE */

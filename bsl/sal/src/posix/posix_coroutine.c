@@ -82,13 +82,13 @@ static void SAL_UC_EntryShim(
     abort();
 }
 
-bool SAL_UC_CoroutineIsSupported(void)
+bool SAL_CoroutineIsSupported(void)
 {
     ucontext_t probe;
     return getcontext(&probe) == 0;
 }
 
-int32_t SAL_UC_CoroutineInitCurrent(BSL_ASYNC_Coroutine **co)
+int32_t SAL_CoroutineInitCurrent(BSL_ASYNC_Coroutine **co)
 {
     SAL_UC_Coroutine *impl = NULL;
 
@@ -123,7 +123,7 @@ static int32_t SAL_UC_StackAlloc(SAL_UC_Coroutine *impl, size_t body, size_t pag
     return BSL_SUCCESS;
 }
 
-int32_t SAL_UC_CoroutineCreate(BSL_ASYNC_Coroutine **co, uint32_t stackSize, BSL_SAL_CoroutineEntry entry, void *arg)
+int32_t SAL_CoroutineCreate(BSL_ASYNC_Coroutine **co, uint32_t stackSize, BSL_SAL_CoroutineEntry entry, void *arg)
 {
     uint32_t finalStackSize = stackSize;
     if (stackSize == 0) {
@@ -171,7 +171,7 @@ int32_t SAL_UC_CoroutineCreate(BSL_ASYNC_Coroutine **co, uint32_t stackSize, BSL
     return BSL_SUCCESS;
 }
 
-int32_t SAL_UC_CoroutineSwitch(BSL_ASYNC_Coroutine *from, BSL_ASYNC_Coroutine *to)
+int32_t SAL_CoroutineSwitch(BSL_ASYNC_Coroutine *from, BSL_ASYNC_Coroutine *to)
 {
     SAL_UC_Coroutine *src = (SAL_UC_Coroutine *)from;
     SAL_UC_Coroutine *dst = (SAL_UC_Coroutine *)to;
@@ -189,7 +189,7 @@ int32_t SAL_UC_CoroutineSwitch(BSL_ASYNC_Coroutine *from, BSL_ASYNC_Coroutine *t
     return BSL_SUCCESS;
 }
 
-void SAL_UC_CoroutineDestroy(BSL_ASYNC_Coroutine *co)
+void SAL_CoroutineDestroy(BSL_ASYNC_Coroutine *co)
 {
     SAL_UC_Coroutine *impl = (SAL_UC_Coroutine *)co;
 

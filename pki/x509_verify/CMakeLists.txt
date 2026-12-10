@@ -16,6 +16,11 @@ file(GLOB _x509_verify_sources ${CMAKE_CURRENT_SOURCE_DIR}/src/*.c)
 
 add_library(_hitls_pki_x509_verify OBJECT ${_x509_verify_sources})
 
+# An unset CA directory selects the platform default.
+if(NOT "${_hitls_ca_dir}" STREQUAL "")
+    target_compile_definitions(_hitls_pki_x509_verify PRIVATE HITLS_DEFAULT_CA_DIR="${_hitls_ca_dir}")
+endif()
+
 target_link_libraries(_hitls_pki_x509_verify
     PUBLIC
         _hitls_pki_common_include

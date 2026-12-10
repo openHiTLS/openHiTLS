@@ -77,6 +77,7 @@ This document is designed to improve the learning efficiency of developers and c
 
 ## Build and Installation
 The major steps in Linux are as follows. Refer to [build & install](docs/en/4_User%20Guide/1_Build%20and%20Installation%20Guide.md)
+Windows (x86_64) is supported with the MinGW-w64 GCC toolchain; the Windows steps and limitations are described in the same guide.
 The major steps in Linux:
 
 Step 1 (Prepare the build directory):

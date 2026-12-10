@@ -32,8 +32,10 @@ extern "C" {
 // Maximum length of provider name
 #define DEFAULT_PROVIDER_NAME_LEN_MAX 255
 
+/* Enable default seeding with any configured entropy backend. */
 #if defined(HITLS_CRYPTO_ENTROPY) &&                                                        \
     (defined(HITLS_CRYPTO_ENTROPY_GETENTROPY) || defined(HITLS_CRYPTO_ENTROPY_DEVRANDOM) || \
+    defined(HITLS_CRYPTO_ENTROPY_BCRYPT) ||                                                 \
     defined(HITLS_CRYPTO_ENTROPY_SYS) || defined(HITLS_CRYPTO_ENTROPY_HARDWARE))
 #define HITLS_CRYPTO_ENTROPY_DEFAULT
 #endif

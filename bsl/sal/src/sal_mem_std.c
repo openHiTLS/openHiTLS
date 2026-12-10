@@ -14,11 +14,14 @@
  */
 
 #include "hitls_build.h"
-#if (defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN)) && defined(HITLS_BSL_SAL_MEM)
+#if defined(HITLS_BSL_SAL_MEM) && \
+    (defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN) || defined(HITLS_BSL_SAL_WINDOWS))
 
 #include <stdint.h>
 #include <stdlib.h>
+#include "sal_memimpl.h"
 
+/* sal_mem.c dispatches user callbacks before falling back to these CRT functions. */
 void *SAL_MallocImpl(uint32_t size)
 {
     return malloc(size);

@@ -18,8 +18,17 @@
 #include "sim_prov_internal.h"
 #include <stdio.h>
 #include <time.h>
+#ifdef _WIN32
+/* BSL_SAL_Mutex is a CRITICAL_SECTION on Windows, the counterpart of the pthread mutex
+ * that pairs with the SAL condition variable on POSIX. */
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#else
 #include <pthread.h>
 #include <unistd.h>
+#endif
 #ifdef __linux__
 #include <sched.h>
 #endif
@@ -43,20 +52,42 @@ static void SimWaitNs(uint64_t waitNs)
     if (waitNs == 0 || waitNs == SIM_PROV_WAIT_INHERIT) {
         return;
     }
+#ifdef _WIN32
+    /* Sleep takes whole milliseconds; rounding up never shortens the requested wait. */
+    uint64_t ms = (waitNs + 999999u) / 1000000u;
+    if (ms == 0) {
+        ms = 1;
+    }
+    /* A DWORD wait of 0xFFFFFFFF means "forever"; split anything longer in chunks. */
+    while (ms > 0) {
+        DWORD chunk = (ms > 0xFFFFFFFEu) ? 0xFFFFFFFEu : (DWORD)ms;
+        Sleep(chunk);
+        ms -= chunk;
+    }
+#else
     struct timespec ts = {(time_t)(waitNs / 1000000000u), (long)(waitNs % 1000000000u)};
     (void)nanosleep(&ts, NULL);
+#endif
 }
 
 /* Queue + stop flag are guarded by the dedicated queue mutex so the engine
  * rwlock is never held across a condvar wait or a thread join. */
 static void SimQueueLock(SimDevice *e)
 {
+#ifdef _WIN32
+    EnterCriticalSection((CRITICAL_SECTION *)e->queueMutex);
+#else
     (void)pthread_mutex_lock((pthread_mutex_t *)e->queueMutex);
+#endif
 }
 
 static void SimQueueUnlock(SimDevice *e)
 {
+#ifdef _WIN32
+    LeaveCriticalSection((CRITICAL_SECTION *)e->queueMutex);
+#else
     (void)pthread_mutex_unlock((pthread_mutex_t *)e->queueMutex);
+#endif
 }
 
 static void SimQueuePush(SimDevice *e, SimOpCtx *op)
@@ -112,11 +143,16 @@ static void *SimWorkerLoop(void *arg)
 
 static uint32_t SimDefaultWorkers(void)
 {
+#ifdef _WIN32
+    DWORD n = GetActiveProcessorCount(ALL_PROCESSOR_GROUPS);
+    return (n == 0) ? 4u : (uint32_t)n;
+#else
     long n = sysconf(_SC_NPROCESSORS_ONLN);
     if (n <= 0) {
         return 4;
     }
     return (uint32_t)n;
+#endif
 }
 
 static void SimDeviceFree(SimDevice *device)
@@ -141,7 +177,11 @@ static void SimDeviceFree(SimDevice *device)
     if (device->queueCond != NULL) {
         (void)BSL_SAL_DeleteCondVar(device->queueCond);
     }
+#ifdef _WIN32
+    DeleteCriticalSection((CRITICAL_SECTION *)device->queueMutex);
+#else
     pthread_mutex_destroy((pthread_mutex_t *)device->queueMutex);
+#endif
     BSL_SAL_Free(device->queueMutex);
     BSL_SAL_Free(device);
 }
@@ -231,12 +271,22 @@ int32_t SimDeviceEnsure(SimEngine *e, uint32_t execMode, uint32_t workers, const
         if (device == NULL) {
             return SIM_PROV_ERR_MEMORY;
         }
+#ifdef _WIN32
+        CRITICAL_SECTION *mutex = BSL_SAL_Calloc(1, sizeof(*mutex));
+        if (mutex == NULL) {
+            BSL_SAL_Free(mutex);
+            BSL_SAL_Free(device);
+            return SIM_PROV_ERR_MEMORY;
+        }
+        InitializeCriticalSection(mutex);
+#else
         pthread_mutex_t *mutex = BSL_SAL_Calloc(1, sizeof(*mutex));
         if (mutex == NULL || pthread_mutex_init(mutex, NULL) != 0) {
             BSL_SAL_Free(mutex);
             BSL_SAL_Free(device);
             return SIM_PROV_ERR_MEMORY;
         }
+#endif
         device->queueMutex = mutex;
         device->engine = e;
         device->threads = BSL_SAL_Calloc(want, sizeof(*device->threads));

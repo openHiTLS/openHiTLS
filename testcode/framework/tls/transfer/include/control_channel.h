@@ -25,6 +25,12 @@ extern "C" {
  * @brief  Initialize the control channel
  */
 int ControlChannelInit(ControlChannelRes *info);
+#ifdef _WIN32
+int WinControlStart(int tlsType, const char *parent, const char *peer);
+int WinControlAttach(const char *parent, const char *input, const char *output);
+bool WinControlParentAlive(void);
+void WinControlClose(void);
+#endif
 
 /**
  * @brief  Close the control channel

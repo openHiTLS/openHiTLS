@@ -368,11 +368,11 @@ int GenFunctionWrapper(FILE *file, FunctionTable *function)
     if (ret < 0) {
         return 1;
     }
-    ret = fprintf(file, "    (void)signal(SIGALRM, handleAlarmSignal);\n");
+    ret = fprintf(file, "#ifdef _WIN32\n    TestSetAlarm(600u);\n#else\n    (void)signal(SIGALRM, handleAlarmSignal);\n");
     if (ret < 0) {
         return 1;
     }
-    ret = fprintf(file, "    alarm(600u);\n");
+    ret = fprintf(file, "    alarm(600u);\n#endif\n");
     if (ret < 0) {
         return 1;
     }
@@ -412,7 +412,7 @@ int GenFunctionWrapper(FILE *file, FunctionTable *function)
     }
     ret = fprintf(file,
         ");\n"
-        "    alarm(0);\n"
+        "#ifdef _WIN32\n    TestSetAlarm(0);\n#else\n    alarm(0);\n#endif\n"
         "#if defined(HITLS_BSL_ERR)\n"
         "    BSL_ERR_ClearError();\n"
         "#endif\n"
@@ -673,10 +673,8 @@ static int GetFuncIdByName(const char *name, uint32_t len)
     return funcId;
 }
 
-int GenDatax(FILE *inFile, FILE *outFile)
+static int WriteDatax(FILE *inFile, FILE *outFile, char *buf, char *title)
 {
-    char buf[MAX_DATA_LINE_LEN];
-    char title[MAX_DATA_LINE_LEN];
     int ret;
     int funcId = -1;
     char *param[MAX_ARGUMENT_COUNT];
@@ -749,6 +747,18 @@ int GenDatax(FILE *inFile, FILE *outFile)
     }
 
     return 0;
+}
+
+int GenDatax(FILE *inFile, FILE *outFile)
+{
+    /* Two input lines can exceed the native Windows executable stack. */
+    char *lines = malloc(2u * MAX_DATA_LINE_LEN);
+    if (lines == NULL) {
+        return 1;
+    }
+    int ret = WriteDatax(inFile, outFile, lines, lines + MAX_DATA_LINE_LEN);
+    free(lines);
+    return ret;
 }
 
 int GenExpTable(FILE *outFile)
@@ -898,7 +908,7 @@ int SplitHexRand(Hex *src, Hex *dest, int max)
     return id;
 }
 
-FILE *OpenFile(const char *name, const char *option, const char *format)
+FILE *SdvOpenFile(const char *name, const char *option, const char *format)
 {
     FILE *fp = NULL;
     char fileBuf[MAX_FILE_PATH_LEN];
@@ -1020,7 +1030,7 @@ static int ReadAllLogFile(DIR *logDir, int *totalSuiteCount, FILE *outFile, Test
     DIR *localLogDir = logDir;
 
     // Stores the execution results of all test cases.
-    FILE *fpAllLog = OpenFile("result.log", "w+", "%s");
+    FILE *fpAllLog = SdvOpenFile("result.log", "w+", "%s");
     if (fpAllLog == NULL) {
         return 1;
     }
@@ -1037,7 +1047,7 @@ static int ReadAllLogFile(DIR *logDir, int *totalSuiteCount, FILE *outFile, Test
             (void)fclose(fpAllLog);
             return 1;
         }
-        fpLog = OpenFile(dir->d_name, "r", LOG_FILE_FORMAT);
+        fpLog = SdvOpenFile(dir->d_name, "r", LOG_FILE_FORMAT);
         if (fpLog == NULL) {
             (void)fclose(fpAllLog);
             return 1;

@@ -742,7 +742,8 @@ char *BSL_OBJ_GetOidNumericString(const uint8_t *oid, uint32_t len)
         value = (value << 7) | (oid[i] & 0x7F);
         if (!(oid[i] & 0x80)) {
             char temp[20] = {0};
-            int tempLen = snprintf(temp, sizeof(temp), ".%lu", (unsigned long)value);
+            /* A 64-bit OID arc may not fit in unsigned long. */
+            int tempLen = snprintf(temp, sizeof(temp), ".%llu", (unsigned long long)value);
             if (tempLen < 0 || (size_t)tempLen >= sizeof(temp)) {
                 BSL_ERR_PUSH_ERROR(BSL_INTERNAL_EXCEPTION);
                 return NULL;

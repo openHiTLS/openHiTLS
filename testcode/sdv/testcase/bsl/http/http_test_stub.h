@@ -27,6 +27,12 @@
 #include "bsl_http_internal.h"
 
 #if defined(__GNUC__) || defined(__clang__)
+/*
+ * GCC binds an attribute written after a pointer return type to the pointed-to
+ * type, not to the function, so a pointer-returning helper would still trigger
+ * -Wunused-function in suites that do not call it. Place the marker before the
+ * declaration specifiers (after `static`) so it always applies to the entity.
+ */
 #define HTTP_TEST_UNUSED __attribute__((unused))
 #else
 #define HTTP_TEST_UNUSED
@@ -40,7 +46,7 @@ static int32_t HTTP_TEST_UNUSED g_httpWriteRet;
 static uint32_t HTTP_TEST_UNUSED g_httpMaxWrite;
 static int32_t HTTP_TEST_UNUSED g_httpWriteBlockFirst;
 
-static const uint8_t *HTTP_TEST_UNUSED g_httpRespData;
+static HTTP_TEST_UNUSED const uint8_t *g_httpRespData;
 static uint32_t HTTP_TEST_UNUSED g_httpRespLen;
 static uint32_t HTTP_TEST_UNUSED g_httpRespRead;
 static int32_t HTTP_TEST_UNUSED g_httpReadRet;
@@ -134,7 +140,7 @@ static int32_t HTTP_TEST_UNUSED HttpTestStubCtrl(BSL_UIO *uio, int32_t cmd, int3
     return BSL_UIO_FAIL;
 }
 
-static BSL_UIO *HTTP_TEST_UNUSED HttpTestNewUio(void)
+static HTTP_TEST_UNUSED BSL_UIO *HttpTestNewUio(void)
 {
     BSL_UIO_Method m;
     (void)memset(&m, 0, sizeof(m));
@@ -188,7 +194,7 @@ typedef struct {
 /* Test accessor for the accumulated request header (request line + headers +
  * Content-Type/Content-Length), returning the raw bytes and their length. The
  * buffer is NOT NUL-terminated: search it with HttpTestHdrContains, not strstr. */
-static const uint8_t *HTTP_TEST_UNUSED HttpTestGetReqHdr(const HITLS_HTTP_ReqCtx *ctx, uint32_t *len)
+static HTTP_TEST_UNUSED const uint8_t *HttpTestGetReqHdr(const HITLS_HTTP_ReqCtx *ctx, uint32_t *len)
 {
     if (ctx == NULL || ctx->reqHdrMem == NULL || len == NULL) {
         return NULL;

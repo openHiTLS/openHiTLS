@@ -14,6 +14,7 @@
  */
 
 /* BEGIN_HEADER */
+#include <inttypes.h>
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -102,20 +103,21 @@ static void BinLogFixFunc(uint32_t logId, uint32_t logLevel, uint32_t logType,
         pucFormat++;
     }
 
+    /* The logged pointer may be wider than unsigned long. */
     switch(ucNo) {
         case 0: // Pure character strings are not output.
             break;
         case 1: // Output parameters only
-            fprintf(g_LogOutput, "0x%lX\n", (uint64_t)para1);
+            fprintf(g_LogOutput, "0x%" PRIX64 "\n", (uint64_t)para1);
             break;
         case 2: // Output parameters only
-            fprintf(g_LogOutput, "0x%lX 0x%lX\n", (uint64_t)para1, (uint64_t)para2);
+            fprintf(g_LogOutput, "0x%" PRIX64 " 0x%" PRIX64 "\n", (uint64_t)para1, (uint64_t)para2);
             break;
         case 3: // Output parameters only
-            fprintf(g_LogOutput, "0x%lX 0x%lX 0x%lX\n", (uint64_t)para1, (uint64_t)para2, (uint64_t)para3);
+            fprintf(g_LogOutput, "0x%" PRIX64 " 0x%" PRIX64 " 0x%" PRIX64 "\n", (uint64_t)para1, (uint64_t)para2, (uint64_t)para3);
             break;
         case 4: // Output parameters only
-            fprintf(g_LogOutput, "0x%lX 0x%lX 0x%lX 0x%lX\n", (uint64_t)para1, (uint64_t)para2, (uint64_t)para3,
+            fprintf(g_LogOutput, "0x%" PRIX64 " 0x%" PRIX64 " 0x%" PRIX64 " 0x%" PRIX64 "\n", (uint64_t)para1, (uint64_t)para2, (uint64_t)para3,
                 (uint64_t)para4);
             break;
         default: // The number of parameters is incorrect.

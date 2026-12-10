@@ -22,7 +22,86 @@
 #include "frame_tls.h"
 #include "frame_link.h"
 #include "crypt_eal_implprovider.h"
+#include "stub_utils.h"
 /* END_HEADER */
+
+#if defined(HITLS_BSL_ASYNC) && defined(HITLS_TLS_FEATURE_MODE_ASYNC) && defined(HITLS_TLS_FEATURE_PROVIDER)
+STUB_DEFINE_RET2(void *, BSL_SAL_Calloc, uint32_t, uint32_t);
+static _Thread_local int g_failTableAlloc;
+
+static void *FailTableAlloc(uint32_t num, uint32_t size)
+{
+    if (g_failTableAlloc > 0 && --g_failTableAlloc == 0) {
+        return NULL;
+    }
+    return get_real_BSL_SAL_Calloc()(num, size);
+}
+#endif
+
+/**
+ * @test SDV_ASYNC_SIM_FIX_TC001
+ * @precon Async TLS provider with an empty registration table.
+ * @brief Fail each temporary allocation on initial registration and at the first resize.
+ * @expect Failed attaches publish no link, existing links remain registered and retry succeeds.
+ */
+/* BEGIN_CASE */
+void SDV_ASYNC_SIM_FIX_TC001(void)
+{
+#if !defined(HITLS_BSL_ASYNC) || !defined(HITLS_TLS_FEATURE_MODE_ASYNC) || !defined(HITLS_TLS_FEATURE_PROVIDER)
+    SKIP_TEST();
+#else
+    if (!ASYNC_SIM_BACKEND_READY()) {
+        SKIP_TEST();
+    }
+    enum { INITIAL_CAP = 16 };
+    FRAME_LinkObj *objects[INITIAL_CAP + 1] = {0};
+    FRAME_ASYNC_Link *links[INITIAL_CAP + 1] = {0};
+    HITLS_Config *cfg = NULL;
+#ifdef _WIN32
+    const int allocations = 2;
+#else
+    const int allocations = 3; /* pollfd array */
+#endif
+    ASSERT_EQ(AsyncSimSetup(8, 2), FRAME_ASYNC_SUCCESS);
+    cfg = AsyncSimNewTls13Config(FRAME_ASYNC_GetLibCtx());
+    ASSERT_TRUE(cfg != NULL);
+    ASSERT_EQ(HITLS_CFG_SetModeSupport(cfg, HITLS_MODE_ASYNC), HITLS_SUCCESS);
+    for (int i = 0; i <= INITIAL_CAP; i++) {
+        objects[i] = FRAME_CreateLink(cfg, BSL_UIO_TCP);
+        ASSERT_TRUE(objects[i] != NULL);
+        if (i == 0 || i == INITIAL_CAP) {
+            for (int point = 1; point <= allocations; point++) {
+                g_failTableAlloc = point;
+                STUB_REPLACE(BSL_SAL_Calloc, FailTableAlloc);
+                int32_t ret = FRAME_ASYNC_AttachLink(objects[i], &links[i]);
+                STUB_RESTORE(BSL_SAL_Calloc);
+                ASSERT_EQ(g_failTableAlloc, 0);
+                ASSERT_EQ(ret, FRAME_ASYNC_ERR_PROVIDER);
+                ASSERT_TRUE(links[i] == NULL);
+                if (i > 0) {
+                    FRAME_ASYNC_Link *dup = NULL;
+                    ASSERT_EQ(FRAME_ASYNC_AttachLink(objects[0], &dup), FRAME_ASYNC_ERR_STATE);
+                }
+            }
+        }
+        ASSERT_EQ(FRAME_ASYNC_AttachLink(objects[i], &links[i]), FRAME_ASYNC_SUCCESS);
+    }
+    for (int i = 0; i <= INITIAL_CAP; i++) {
+        ASSERT_EQ(FRAME_ASYNC_DetachLink(links[i]), FRAME_ASYNC_SUCCESS);
+        links[i] = NULL;
+    }
+EXIT:
+    for (int i = 0; i <= INITIAL_CAP; i++) {
+        if (links[i] != NULL) {
+            (void)FRAME_ASYNC_DetachLink(links[i]);
+        }
+        FRAME_FreeLink(objects[i]);
+    }
+    HITLS_CFG_FreeConfig(cfg);
+    AsyncSimTeardown();
+#endif
+}
+/* END_CASE */
 
 /**
  * @test SDV_ASYNC_SIM_FIX_TC002

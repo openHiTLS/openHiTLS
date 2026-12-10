@@ -1,0 +1,65 @@
+# Function definitions used by Windows SDV fault-injection tests.
+bsl/asn1/src/bsl_asn1.c BSL_ASN1_DecodePrimitiveItem BSL_ASN1_EncodeTemplate
+bsl/async/src/bsl_async_core.c BSL_ASYNC_IsSupported
+bsl/base64/src/bsl_base64.c BSL_BASE64_Encode
+bsl/hash/src/bsl_hash.c BSL_HASH_At
+bsl/http/src/bsl_http_req_ctx.c HITLS_HTTP_ReqCtxCtrl HITLS_HTTP_ReqCtxNew HITLS_HTTP_ReqCtxSetReq
+bsl/init/bsl_init.c BSL_GLOBAL_DeInit BSL_GLOBAL_Init
+bsl/list/src/bsl_list.c BSL_LIST_AddElement BSL_LIST_Copy
+bsl/list/src/bsl_list_internal.c BSL_LIST_New
+bsl/sal/src/sal_mem.c BSL_SAL_Malloc BSL_SAL_Calloc BSL_SAL_CleanseData BSL_SAL_Dump BSL_SAL_Free BSL_SAL_Realloc
+bsl/sal/src/sal_threadlock.c BSL_SAL_ThreadLockNew BSL_SAL_ThreadReadLock BSL_SAL_ThreadWriteLock BSL_SAL_ThreadUnlock BSL_SAL_ThreadLockFree BSL_SAL_ThreadRunOnce
+bsl/sal/src/windows/win_lock.c SAL_ThreadClose call:CloseHandle
+bsl/sal/src/windows/win_threadlocal.c call:FlsAlloc call:FlsSetValue
+bsl/sal/src/sal_time.c BSL_SAL_CurrentSysTimeGet BSL_SAL_DateToUtcTimeConvert BSL_SAL_SysTimeGet
+bsl/uio/src/uio_abstraction.c BSL_UIO_Write
+bsl/uio/src/uio_udp.c UdpSocketCtrl
+crypto/bn/src/bn_basic.c BN_Dup
+crypto/bn/src/bn_gcd.c BN_Gcd
+crypto/bn/src/bn_operation.c BN_Cmp
+crypto/bn/src/bn_rand.c BN_RandRangeEx
+crypto/codecskey/src/crypt_codecskey.c CRYPT_EAL_ProviderDecodeBuffKey
+crypto/eal/src/eal_keymgmt_util.c CRYPT_EAL_GetPkeyAlgInfo
+crypto/eal/src/eal_mac.c CRYPT_EAL_MacSetParam
+crypto/eal/src/eal_md.c CRYPT_EAL_MdFinal CRYPT_EAL_MdInit CRYPT_EAL_MdUpdate
+crypto/eal/src/eal_pkey_sign.c CRYPT_EAL_PkeySign
+crypto/eal/src/eal_rand.c CRYPT_EAL_ProviderRandInitCtx CRYPT_EAL_RandDeinitEx CRYPT_EAL_RandInit CRYPT_EAL_Randbytes CRYPT_EAL_RandbytesEx EAL_SeedDrbgLockDeInit EAL_SeedDrbgLockInit
+crypto/ealinit/src/cpucap.c GetCpuInstrSupportState IsSupportAES IsSupportAVX IsSupportBMI1 IsSupportMOVBE
+crypto/ecc/src/ecc.c ECC_ModOrderInv
+crypto/hbs/slh_dsa/src/slh_dsa_core.c SlhDsaSignInternal
+crypto/provider/src/mgr/crypt_provider.c GetCurrentProviderLibCtx
+crypto/provider/src/mgr/crypt_provider_common.c CRYPT_EAL_FreePreDefinedProviders CRYPT_EAL_InitPreDefinedProviders
+crypto/rsa/src/rsa_encdec.c CRYPT_RSA_PrvDec
+crypto/util/crypt_util_mgf.c CRYPT_CalcHash CRYPT_Mgf1
+crypto/util/crypt_util_rand.c CRYPT_RandEx
+pki/ocsp/src/hitls_ocsp_request.c HITLS_OCSP_ReqGenBuff
+pki/ocsp/src/hitls_ocsp_response.c HITLS_OCSP_RespParseBuff
+pki/pkcs12/src/hitls_pkcs12_common.c HITLS_PKCS12_ParseAsn1AddList HITLS_PKCS12_ParseContentInfo
+pki/pkcs12/src/hitls_pkcs12_util.c HITLS_PKCS12_BagNew HITLS_PKCS12_CalMac
+pki/x509_cert/src/hitls_x509_cert.c HITLS_X509_CertParseBuff HITLS_X509_ParseCertTbs
+pki/x509_common/src/hitls_x509_common.c HITLS_X509_AddListItemDefault HITLS_X509_CheckSignature HITLS_X509_ParseNameList memcmp
+pki/x509_common/src/hitls_x509_ext.c HITLS_X509_ParseCdp HITLS_X509_ParseIdp
+pki/x509_common/src/hitls_x509_util.c HITLS_X509_CheckKey
+pki/x509_crl/src/hitls_x509_crl.c HITLS_X509_CrlCtrl
+pki/x509_verify/src/hitls_x509_verify.c HITLS_X509_CheckCertTime
+tls/app/src/app.c APP_Read APP_Write
+tls/cert/cert_adapt/cert_method.c SAL_CERT_KeyCtrl SAL_CERT_KeyDecrypt
+tls/cert/cert_adapt/cert_mgr_create.c SAL_CERT_MgrIsEnable
+tls/cm/src/conn_common.c HITLS_GetConfig
+tls/config/src/config_group.c ConfigGetGroupInfo
+tls/crypt/crypt_adapt/crypt.c SAL_CRYPT_CalcEcdhSharedSecret
+tls/crypt/crypt_self/hitls_crypt.c HITLS_CRYPT_HMAC_Init HITLS_CRYPT_HMAC HITLS_CRYPT_DigestInit HITLS_CRYPT_Digest HITLS_CRYPT_Encrypt HITLS_CRYPT_Decrypt HITLS_CRYPT_GenerateEcdhKey HITLS_CRYPT_EcdhCalcSharedSecret HITLS_CRYPT_GenerateDhKeyByParameters HITLS_CRYPT_GenerateDhKeyBySecbits
+tls/feature/security/src/security_default.c SECURITY_SslCheck
+tls/feature/session/src/session.c SESS_Copy
+tls/handshake/common/src/hs_common.c GroupConformToVersion HS_ChangeState
+tls/handshake/cookie/src/hs_cookie.c HS_CalcCookie HS_CheckCookie
+tls/handshake/recv/src/recv_client_hello.c CompareBinder
+tls/handshake/send/src/send_client_key_exchange.c GenerateEccPremasterSecret
+tls/handshake/sm/src/hs_init.c HS_Init
+tls/handshake/sm/src/hs_sm.c HS_DoHandshake
+tls/record/src/rec_conn.c RecConnEncrypt
+tls/record/src/rec_crypto.c RecGetCryptoFuncs RecParseInnerPlaintext
+tls/record/src/rec_crypto_cbc.c RecConnGetCbcPaddingLen
+tls/record/src/rec_read.c TlsRecordRead
+tls/record/src/rec_retransmit.c REC_RetransmitListFlush
+tls/record/src/record.c REC_GetMaxWriteSize REC_QueryMtu REC_RecOutBufReSet REC_Write

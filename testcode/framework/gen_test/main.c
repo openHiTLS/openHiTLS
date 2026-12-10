@@ -95,7 +95,7 @@ int main(int argc, char **argv)
     GenTestParams genParam = {0};
     StripDir(argv[1], genParam.suiteName, MAX_FILE_PATH_LEN, genParam.dir, MAX_FILE_PATH_LEN);
     // Read test_suite_xxx.c
-    genParam.fpIn = OpenFile(argv[1], "r", "%s.c");
+    genParam.fpIn = SdvOpenFile(argv[1], "r", "%s.c");
     if (genParam.fpIn == NULL) {
         Print("Open %s.c error occurred while file\n", argv[1]);
 #ifndef PRINT_TO_TERMINAL
@@ -104,21 +104,21 @@ int main(int argc, char **argv)
         return -1;
     }
     // Output file testcode/output/test_suite_xxx.c
-    genParam.fpOut = OpenFile(genParam.suiteName, "w", "%s.c");
+    genParam.fpOut = SdvOpenFile(genParam.suiteName, "w", "%s.c");
     if (genParam.fpOut == NULL) {
         Print("Error generating c file\n");
         ret = 1;
         goto END_FP_IN;
     }
 
-    genParam.fpData = OpenFile(argv[1], "r", "%s.data");
+    genParam.fpData = SdvOpenFile(argv[1], "r", "%s.data");
     if (genParam.fpData == NULL) {
         Print("An error occurred while opening the data file.\n");
         ret = 1;
         goto END_FP_OUT;
     }
 
-    genParam.fpDatax = OpenFile(genParam.suiteName, "w", "%s.datax");
+    genParam.fpDatax = SdvOpenFile(genParam.suiteName, "w", "%s.datax");
     if (genParam.fpDatax == NULL) {
         Print("Error generating datax file\n");
         ret = 1;

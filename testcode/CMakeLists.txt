@@ -13,8 +13,10 @@
 cmake_minimum_required(VERSION 3.16 FATAL_ERROR)
 
 PROJECT(openHiTLS_TEST)
+option(SDV_TLS_FRAME_ONLY "Use the in-process TLS test framework without the HLT process helper" OFF)
 
 set(openHiTLS_SRC "${PROJECT_SOURCE_DIR}/..")
+set(OPENHITLS_BUILD_DIR "${openHiTLS_SRC}/build" CACHE PATH "Matching openHiTLS library build")
 
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64")
     option(__x86_64__ "x86" ON)
@@ -44,7 +46,9 @@ else()
 endif()
 
 # Detect platform-specific shared library extension
-if(APPLE)
+if(WIN32)
+    set(SHARED_LIB_EXT ".dll")
+elseif(APPLE)
     set(SHARED_LIB_EXT ".dylib")
 else()
     set(SHARED_LIB_EXT ".so")
@@ -85,7 +89,12 @@ if(ENABLE_ASAN)
     set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -fsanitize=address -fno-stack-protector -fno-omit-frame-pointer")
 endif()
 
-if(CUSTOM_CFLAGS)
+if(WIN32 AND NOT CMAKE_CROSSCOMPILING AND CUSTOM_CFLAGS)
+    # The full feature list exceeds the Windows shell link command length. It is only needed at compile time.
+    separate_arguments(test_compile_options UNIX_COMMAND "${CUSTOM_CFLAGS}")
+    add_compile_options(${test_compile_options})
+    set(CMAKE_NINJA_FORCE_RESPONSE_FILE ON)
+elseif(CUSTOM_CFLAGS)
     set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} ${CUSTOM_CFLAGS}")
 endif()
 
@@ -94,7 +103,7 @@ if(DEBUG)
 endif()
 
 if(PRINT_TO_TERMINAL)
-    set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -DPRINT_TO_TERMINAL=${PRINT_TO_TERMINAL}")
+    set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -DPRINT_TO_TERMINAL")
 endif()
 
 if(ENABLE_FAIL_REPEAT)
@@ -112,6 +121,9 @@ string(FIND "${CUSTOM_CFLAGS}" "-DHITLS_AUTH" BUILD_AUTH)
 string(FIND "${CUSTOM_CFLAGS}" "-DHITLS_CRYPTO" BUILD_CRYPTO)
 string(FIND "${CUSTOM_CFLAGS}" "-DHITLS_TLS" BUILD_TLS)
 
+if(WIN32 AND NOT CMAKE_CROSSCOMPILING)
+    add_subdirectory(framework/gen_test)
+else()
 include(ExternalProject)
 if(CMAKE_CROSSCOMPILING)
     set(GEN_TESTCASE_CONFIGURE_COMMAND
@@ -144,12 +156,21 @@ ExternalProject_Add(gen_testcase
     LOG_OUTPUT_ON_FAILURE TRUE
 )
 
+endif()
+
+if(WIN32)
+    add_library(sdv_win_stub STATIC framework/stub/stub_windows.c)
+endif()
 add_subdirectory(${openHiTLS_SRC}/testcode/sdv)
 
 if(ENABLE_TLS AND ${BUILD_TLS} GREATER -1)
     add_subdirectory(${openHiTLS_SRC}/testcode/framework/tls)
-    add_subdirectory(${openHiTLS_SRC}/testcode/framework/process)
-    add_dependencies(gen_testcase process)
+    if(NOT SDV_TLS_FRAME_ONLY)
+        add_subdirectory(${openHiTLS_SRC}/testcode/framework/process)
+        if(NOT WIN32 OR CMAKE_CROSSCOMPILING)
+            add_dependencies(gen_testcase process)
+        endif()
+    endif()
 endif()
 
 # Async simulation provider test framework (frame_async static library).

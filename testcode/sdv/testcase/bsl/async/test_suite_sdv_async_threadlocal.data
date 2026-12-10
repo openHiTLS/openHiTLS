@@ -12,3 +12,42 @@ SDV_BSL_ASYNC_THREADLOCAL_TC003:EAGAIN
 
 Platform key allocation failure preserves output and supports retry
 SDV_BSL_ASYNC_THREADLOCAL_TC003:ENOMEM
+
+Thread exit clears bindings and repeats cleanup after rebinding
+SDV_BSL_ASYNC_THREADLOCAL_TC004:
+
+Native child fiber binding cleans on host thread exit and host still reads it
+SDV_BSL_ASYNC_THREADLOCAL_TC005:0
+
+Native child fiber binding cleans on thread exit without host read
+SDV_BSL_ASYNC_THREADLOCAL_TC005:1
+
+SAL-created worker normal return runs cleanup once on the same thread
+SDV_BSL_ASYNC_THREADLOCAL_TC006:
+
+Two cleanup keys on one thread both destruct once at exit
+SDV_BSL_ASYNC_THREADLOCAL_TC007:0
+
+Binding cleared before thread exit runs no destructor
+SDV_BSL_ASYNC_THREADLOCAL_TC007:1
+
+Deleting a bound key runs no destructor at thread exit
+SDV_BSL_ASYNC_THREADLOCAL_TC007:2
+
+Explicit cleanup drain is idempotent and not repeated at thread exit
+SDV_BSL_ASYNC_THREADLOCAL_TC008:
+
+First rebind runs twice and perpetual rebind stops after four rounds
+SDV_BSL_ASYNC_THREADLOCAL_TC009:
+
+Failed host FLS re-arm preserves binding and explicit cleanup destructs once
+SDV_BSL_ASYNC_THREADLOCAL_TC010:0
+
+Failed host FLS re-arm preserves binding and retry destructs once at exit
+SDV_BSL_ASYNC_THREADLOCAL_TC010:1
+
+Same-thread fiber switches share the binding and delete keeps it for host exit
+SDV_BSL_ASYNC_THREADLOCAL_TC011:
+
+Cross-thread delete of an inactive fiber isolates both threads' bindings
+SDV_BSL_ASYNC_THREADLOCAL_TC012:

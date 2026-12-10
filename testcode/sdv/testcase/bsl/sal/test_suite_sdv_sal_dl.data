@@ -21,3 +21,12 @@ SDV_BSL_SAL_CONVERTER_NAME_TC001:"provider_load_test1":3:"libprovider_load_test1
 
 SDV_BSL_SAL_CONVERTER_NAME_TC001  #4 Windows
 SDV_BSL_SAL_CONVERTER_NAME_TC001:"provider_load_test1":4:"provider_load_test1.dll"
+
+SDV_BSL_SAL_DL_FUNC_TC001  # Windows native
+SDV_BSL_SAL_DL_FUNC_TC001:"provider_test_data/path1/libprovider_load_test1.dll":"provider_test_data/path1/libprovider_load_test2.dll":"provider_test_data/path1/libprovider_load_test_no_init.dll":"CRYPT_EAL_ProviderInit"
+
+SDV_BSL_SAL_CONVERTER_NAME_TC001  #1 Windows native
+SDV_BSL_SAL_CONVERTER_NAME_TC001:"provider_load_test1":1:"provider_load_test1.dll"
+
+SDV_BSL_SAL_CONVERTER_NAME_TC001  #2 Windows native
+SDV_BSL_SAL_CONVERTER_NAME_TC001:"provider_load_test1":2:"libprovider_load_test1.dll"

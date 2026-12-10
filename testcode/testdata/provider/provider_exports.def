@@ -1,0 +1,2 @@
+EXPORTS
+    CRYPT_EAL_ProviderInit

@@ -17,6 +17,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <unistd.h>
+#include "hlt_socket.h"
 #include <pthread.h>
 #include <semaphore.h>
 #include <string.h>
@@ -40,7 +41,7 @@
 #define DOMAIN_PATH_LEN (128)
 #define CMD_MAX_LEN 1024
 #define SUCCESS 0
-#define ERROR (-1)
+#define HLT_ERROR (-1)
 
 int g_acceptFd;
 
@@ -60,8 +61,8 @@ void* HLT_TlsNewCtx(TLS_VERSION tlsVersion)
     if ((process->remoteFlag == 0) && (ctx != NULL)) {
         // If the value is LocalProcess, insert it to the CTX linked list.
         ret =  InsertCtxToList(ctx);
-        if (ret == ERROR) {
-            LOG_ERROR("InsertCtxToList ERROR");
+        if (ret == HLT_ERROR) {
+            LOG_ERROR("InsertCtxToList HLT_ERROR");
             return NULL;
         }
     }
@@ -87,8 +88,8 @@ void* HLT_TlsProviderNewCtx(char *providerPath, char (*providerNames)[MAX_PROVID
     if ((process->remoteFlag == 0) && (ctx != NULL)) {
         // If the value is LocalProcess, insert it to the CTX linked list.
         ret =  InsertCtxToList(ctx);
-        if (ret == ERROR) {
-            LOG_ERROR("InsertCtxToList ERROR");
+        if (ret == HLT_ERROR) {
+            LOG_ERROR("InsertCtxToList HLT_ERROR");
             return NULL;
         }
     }
@@ -112,8 +113,8 @@ void* HLT_TlsNewSsl(void *ctx)
     if ((process->remoteFlag == 0) && (ssl != NULL)) {
         // If the value is LocalProcess, insert it to the SSL linked list.
         ret = InsertSslToList(ctx, ssl);
-        if (ret == ERROR) {
-            LOG_ERROR("InsertSslToList ERROR");
+        if (ret == HLT_ERROR) {
+            LOG_ERROR("InsertSslToList HLT_ERROR");
             return NULL;
         }
     }
@@ -130,14 +131,14 @@ int HLT_TlsSetCtx(void *ctx, HLT_Ctx_Config *ctxConfig)
             ret = HitlsSetCtx(ctx, ctxConfig);
             break;
         default:
-            ret = ERROR;
+            ret = HLT_ERROR;
     }
     return ret;
 }
 
 int HLT_TlsSetSsl(void *ssl, HLT_Ssl_Config *sslConfig)
 {
-    int ret = ERROR;
+    int ret = HLT_ERROR;
     Process *process = GetProcess();
     switch (process->tlsType) {
         case HITLS:
@@ -171,9 +172,9 @@ int HLT_TlsListenBlock(void* ssl)
     (void)ssl;
     Process *process = GetProcess();
     switch (process->tlsType) {
-        case HITLS : return ERROR; // Hitls does not support the listen function.
+        case HITLS : return HLT_ERROR; // Hitls does not support the listen function.
         default:
-            return ERROR;
+            return HLT_ERROR;
     }
 }
 
@@ -206,7 +207,7 @@ int HLT_TlsAcceptBlock(void *ssl)
         case HITLS:
             return *(int *)HitlsAccept(ssl);
         default:
-            return ERROR;
+            return HLT_ERROR;
     }
 }
 
@@ -221,7 +222,7 @@ int HLT_GetTlsAcceptResult(HLT_Tls_Res* tlsRes)
     static int ret;
     if (tlsRes->acceptId == 0) {
         LOG_ERROR("This Res Has Not acceptId");
-        return ERROR;
+        return HLT_ERROR;
     }
     if (tlsRes->ctx == NULL) {
         // Indicates that the remote process accepts the request.
@@ -232,7 +233,7 @@ int HLT_GetTlsAcceptResult(HLT_Tls_Res* tlsRes)
         int *tmp = NULL;
         pthread_join(tlsRes->acceptId, (void**)&tmp);
         if (tmp == NULL) {
-            return ERROR;
+            return HLT_ERROR;
         }
         ret = *tmp;
         tlsRes->acceptId = 0;
@@ -261,7 +262,7 @@ int HLT_TlsConnect(void *ssl)
         case HITLS:
             return HitlsConnect(ssl);
         default:
-            return ERROR;
+            return HLT_ERROR;
     }
 }
 
@@ -275,7 +276,7 @@ int HLT_TlsWrite(void *ssl, uint8_t *data, uint32_t dataLen)
             return HitlsWrite(ssl, data, dataLen);
         }
         default:
-            return ERROR;
+            return HLT_ERROR;
     }
 }
 
@@ -286,7 +287,7 @@ int HLT_TLSWriteExportMaterial(void* ssl, ExportMaterialParam *param)
     uint32_t dataLen = param->outLen;
     uint8_t *data = calloc(dataLen, 1);
     if (data == NULL) {
-        return ERROR;
+        return HLT_ERROR;
     }
     uint8_t nullData[MAX_EXPORT_MATERIAL_BUF] = {0};
     const char *label = param->label;
@@ -324,7 +325,7 @@ int HLT_TLSWriteExportMaterial(void* ssl, ExportMaterialParam *param)
         }
         default:
             free(data);
-            return ERROR;
+            return HLT_ERROR;
     }
 }
 
@@ -339,7 +340,7 @@ int HLT_TlsRead(void *ssl, uint8_t *data, uint32_t bufSize, uint32_t *readLen)
             return HitlsRead(ssl, data, bufSize, readLen);
         }
         default:
-            return ERROR;
+            return HLT_ERROR;
     }
 }
 
@@ -351,7 +352,7 @@ int HLT_TlsRenegotiate(void *ssl)
         case HITLS:
             return HitlsRenegotiate(ssl);
         default:
-            return ERROR;
+            return HLT_ERROR;
     }
 }
 
@@ -363,12 +364,12 @@ int HLT_TlsVerifyClientPostHandshake(void *ssl)
     switch (process->tlsType) {
         case HITLS: return HITLS_VerifyClientPostHandshake(ssl);
         default:
-            return ERROR;
+            return HLT_ERROR;
     }
 #else
     (void)ssl;
 #endif
-    return ERROR;
+    return HLT_ERROR;
 }
 
 int HLT_TlsClose(void *ssl)
@@ -378,7 +379,7 @@ int HLT_TlsClose(void *ssl)
     switch (process->tlsType) {
         case HITLS: return HitlsClose(ssl);
         default:
-            return ERROR;
+            return HLT_ERROR;
     }
 }
 
@@ -389,7 +390,7 @@ int HLT_TlsSetSession(void *ssl, void *session)
     switch (process->tlsType) {
         case HITLS: return (HitlsSetSession(ssl, session) == 0) ? 1 : 0;
         default:
-            return ERROR;
+            return HLT_ERROR;
     }
 }
 
@@ -401,7 +402,7 @@ int HLT_TlsSessionReused(void *ssl)
         case HITLS:
             return HitlsSessionReused(ssl);
         default:
-            return ERROR;
+            return HLT_ERROR;
     }
 }
 
@@ -437,7 +438,7 @@ int HLT_TlsSessionHasTicket(void *session)
         case HITLS:
             return HitlsSessionHasTicket(session);
         default:
-            return ERROR;
+            return HLT_ERROR;
     }
 }
 
@@ -449,7 +450,7 @@ int HLT_TlsSessionIsResumable(void *session)
         case HITLS:
             return HitlsSessionIsResumable(session);
         default:
-            return ERROR;
+            return HLT_ERROR;
     }
 }
 
@@ -479,7 +480,7 @@ int RunDataChannelBind(void *param)
         case UDP: sockFd = UdpBind(channelParam->port); break;
 #endif
         default:
-            return ERROR;
+            return HLT_ERROR;
     }
     struct sockaddr_in add;
     socklen_t len = sizeof(add);
@@ -507,7 +508,7 @@ int RunDataChannelAccept(void *param)
 #endif
             break;
         default:
-            return ERROR;
+            return HLT_ERROR;
     }
     g_acceptFd = sockFd;
     return sockFd;
@@ -539,9 +540,9 @@ int HLT_DataChannelConnect(DataChannelParam *dstChannelParam)
         case UDP: return UdpConnect(dstChannelParam->ip, dstChannelParam->port);
 #endif
         default:
-            return ERROR;
+            return HLT_ERROR;
     }
-    return ERROR;
+    return HLT_ERROR;
 }
 
 int HLT_GetAcceptFd(pthread_t threadId)
@@ -751,15 +752,42 @@ HLT_Ssl_Config *HLT_NewSslConfig(char *setFile)
     return sslConfig;
 }
 
+#ifdef _WIN32
+static void HltWinsockCleanup(void)
+{
+    WSACleanup();
+}
+
+static BOOL CALLBACK HltStartWinsock(PINIT_ONCE once, PVOID arg, PVOID *ctx)
+{
+    (void)once;
+    (void)arg;
+    (void)ctx;
+    WSADATA data;
+    if (WSAStartup(MAKEWORD(2, 2), &data) != 0) {
+        return FALSE;
+    }
+    atexit(HltWinsockCleanup);
+    return TRUE;
+}
+#endif
+
 int HLT_LibraryInit(TLS_TYPE tlsType)
 {
+#ifdef _WIN32
+    /* HLT opens sockets outside SAL and needs its own Winsock reference. */
+    static INIT_ONCE once = INIT_ONCE_STATIC_INIT;
+    if (!InitOnceExecuteOnce(&once, HltStartWinsock, NULL, NULL)) {
+        return HLT_ERROR;
+    }
+#endif
     switch (tlsType) {
         case HITLS: return HitlsInit(); break;
         default:
             /* Unknown type */
             break;
     }
-    return ERROR;
+    return HLT_ERROR;
 }
 
 int HLT_TlsRegCallback(TlsCallbackType type)
@@ -793,8 +821,15 @@ void HLT_FreeAllProcess(void)
     // Clearing HLT_Tls_Res and Threads
     for (int i = 0; i < localProcess->hltTlsResNum; i++) {
         tlsRes = localProcess->hltTlsResArray[i];
-        alarm(60); // Avoid long waits
         if ((tlsRes->acceptId != 0) && (tlsRes->ctx != NULL)) {
+#ifdef _WIN32
+            if (WaitForSingleObject(pthread_gethandle(tlsRes->acceptId), 60000) != WAIT_OBJECT_0) {
+                LOG_ERROR("TLS accept worker did not finish");
+                abort();
+            }
+#else
+            alarm(60); // Avoid long waits
+#endif
             pthread_join(tlsRes->acceptId, NULL);
         }
         free(tlsRes);
@@ -814,7 +849,7 @@ void HLT_FreeAllProcess(void)
     // Clearing Local Resources
     // Clearing Ports
     if (localProcess->connFd > 0) {
-        close(localProcess->connFd);
+        HltSocketClose(localProcess->connFd);
     }
     // Clear wrapper state BEFORE freeing SSL objects to prevent use-after-free
     ClearWrapper();
@@ -851,17 +886,17 @@ static int LocalProcessTlsInit(HLT_Process *process, TLS_VERSION tlsVersion,
     ctx = HLT_TlsNewCtx(tlsVersion);
 #endif
     if (ctx == NULL) {
-        LOG_ERROR("HLT_TlsNewCtx or HLT_TlsProviderNewCtx ERROR");
-        return ERROR;
+        LOG_ERROR("HLT_TlsNewCtx or HLT_TlsProviderNewCtx HLT_ERROR");
+        return HLT_ERROR;
     }
     if (HLT_TlsSetCtx(ctx, ctxConfig) != SUCCESS) {
-        LOG_ERROR("HLT_TlsSetCtx ERROR");
-        return ERROR;
+        LOG_ERROR("HLT_TlsSetCtx HLT_ERROR");
+        return HLT_ERROR;
     }
     ssl = HLT_TlsNewSsl(ctx);
     if (ssl == NULL) {
-        LOG_ERROR("HLT_TlsNewSsl ERROR");
-        return ERROR;
+        LOG_ERROR("HLT_TlsNewSsl HLT_ERROR");
+        return HLT_ERROR;
     }
     // When FD is 0, the default configuration is used.
     if (sslConfig->sockFd == 0) {
@@ -870,13 +905,13 @@ static int LocalProcessTlsInit(HLT_Process *process, TLS_VERSION tlsVersion,
         sslConfig->connType = process->connType;
     }
     if (HLT_TlsSetSsl(ssl, sslConfig) != SUCCESS) {
-        LOG_ERROR("HLT_TlsSetSsl ERROR");
-        return ERROR;
+        LOG_ERROR("HLT_TlsSetSsl HLT_ERROR");
+        return HLT_ERROR;
     }
     if (ctxConfig->mtu > 0) {
         if (HLT_TlsSetMtu(ssl, ctxConfig->mtu) != SUCCESS) {
-            LOG_ERROR("HLT_TlsSetMtu ERROR");
-            return ERROR;
+            LOG_ERROR("HLT_TlsSetMtu HLT_ERROR");
+            return HLT_ERROR;
         }
     }
     tlsRes->ctx = ctx;
@@ -902,17 +937,17 @@ static int RemoteProcessTlsInit(HLT_Process *process, TLS_VERSION tlsVersion,
     ctxId = HLT_RpcTlsNewCtx(process, tlsVersion, ctxConfig->isClient);
 #endif
     if (ctxId < 0) {
-        LOG_ERROR("HLT_RpcTlsNewCtx ERROR");
-        return ERROR;
+        LOG_ERROR("HLT_RpcTlsNewCtx HLT_ERROR");
+        return HLT_ERROR;
     }
     if (HLT_RpcTlsSetCtx(process, ctxId, ctxConfig) != SUCCESS) {
-        LOG_ERROR("HLT_RpcTlsSetCtx ERROR");
-        return ERROR;
+        LOG_ERROR("HLT_RpcTlsSetCtx HLT_ERROR");
+        return HLT_ERROR;
     }
     sslId = HLT_RpcTlsNewSsl(process, ctxId);
     if (sslId < 0) {
-        LOG_ERROR("HLT_RpcTlsNewSsl ERROR");
-        return ERROR;
+        LOG_ERROR("HLT_RpcTlsNewSsl HLT_ERROR");
+        return HLT_ERROR;
     }
     // When FD is 0, the default configuration is used.
     if (sslConfig->sockFd == 0) {
@@ -921,13 +956,13 @@ static int RemoteProcessTlsInit(HLT_Process *process, TLS_VERSION tlsVersion,
         sslConfig->connType = process->connType;
     }
     if (HLT_RpcTlsSetSsl(process, sslId, sslConfig) != SUCCESS) {
-        LOG_ERROR("HLT_RpcTlsSetSsl ERROR");
-        return ERROR;
+        LOG_ERROR("HLT_RpcTlsSetSsl HLT_ERROR");
+        return HLT_ERROR;
     }
     if (ctxConfig->mtu > 0) {
         if (HLT_RpcTlsSetMtu(process, sslId, ctxConfig->mtu) != SUCCESS) {
-            LOG_ERROR("HLT_RpcTlsSetMtu ERROR");
-            return ERROR;
+            LOG_ERROR("HLT_RpcTlsSetMtu HLT_ERROR");
+            return HLT_ERROR;
         }
     }
 
@@ -944,7 +979,7 @@ HLT_Tls_Res *HLT_ProcessTlsInit(HLT_Process *process, TLS_VERSION tlsVersion,
     int ret;
     HLT_Tls_Res *tlsRes = (HLT_Tls_Res*)malloc(sizeof(HLT_Tls_Res));
     if (tlsRes == NULL) {
-        LOG_ERROR("Malloc TlsRes ERROR");
+        LOG_ERROR("Malloc TlsRes HLT_ERROR");
         return NULL;
     }
 
@@ -963,14 +998,14 @@ HLT_Tls_Res *HLT_ProcessTlsInit(HLT_Process *process, TLS_VERSION tlsVersion,
     // Check whether the call is invoked by the local process or by the RPC.
     if (process->remoteFlag == 0) {
         ret = LocalProcessTlsInit(process, tlsVersion, ctxConfig, sslConfig, tlsRes);
-        if (ret == ERROR) {
-            LOG_ERROR("LocalProcessTlsInit ERROR");
+        if (ret == HLT_ERROR) {
+            LOG_ERROR("LocalProcessTlsInit HLT_ERROR");
             goto ERR;
         }
     } else {
         ret = RemoteProcessTlsInit(process, tlsVersion, ctxConfig, sslConfig, tlsRes);
-        if (ret == ERROR) {
-            LOG_ERROR("RemoteProcessTlsInit ERROR");
+        if (ret == HLT_ERROR) {
+            LOG_ERROR("RemoteProcessTlsInit HLT_ERROR");
             goto ERR;
         }
     }
@@ -995,7 +1030,7 @@ int HLT_TlsSetMtu(void *ssl, uint16_t mtu)
         default:
             break;
     }
-    return ERROR;
+    return HLT_ERROR;
 }
 
 int HLT_TlsGetErrorCode(void *ssl)
@@ -1010,21 +1045,21 @@ HLT_Tls_Res* HLT_ProcessTlsAccept(HLT_Process *process, TLS_VERSION tlsVersion,
 
     tlsRes = HLT_ProcessTlsInit(process, tlsVersion, ctxConfig, sslConfig);
     if (tlsRes == NULL) {
-        LOG_ERROR("HLT_ProcessTlsInit ERROR");
+        LOG_ERROR("HLT_ProcessTlsInit HLT_ERROR");
         return NULL;
     }
     // Check whether the call is invoked by the local process or by the RPC.
     if (process->remoteFlag == 0) {
         pthread_t acceptId = HLT_TlsAccept(tlsRes->ssl);
         if (acceptId == 0) {
-            LOG_ERROR("HLT_TlsAccept ERROR");
+            LOG_ERROR("HLT_TlsAccept HLT_ERROR");
             return NULL;
         }
         tlsRes->acceptId = acceptId;
     } else {
         int rpcAcceptId = HLT_RpcTlsAccept(process, tlsRes->sslId);
-        if (rpcAcceptId == ERROR) {
-            LOG_ERROR("HLT_TlsAccept ERROR");
+        if (rpcAcceptId == HLT_ERROR) {
+            LOG_ERROR("HLT_TlsAccept HLT_ERROR");
             return NULL;
         }
         // Store RPC command ID in acceptId (safe to cast int to pthread_t for storage)
@@ -1040,7 +1075,7 @@ HLT_Tls_Res* HLT_ProcessTlsConnect(HLT_Process *process, TLS_VERSION tlsVersion,
 
     HLT_Tls_Res *tlsRes = (HLT_Tls_Res*)malloc(sizeof(HLT_Tls_Res));
     if (tlsRes == NULL) {
-        LOG_ERROR("Malloc TlsRes ERROR");
+        LOG_ERROR("Malloc TlsRes HLT_ERROR");
         return NULL;
     }
     memset(tlsRes, 0, sizeof(HLT_Tls_Res));
@@ -1058,24 +1093,24 @@ HLT_Tls_Res* HLT_ProcessTlsConnect(HLT_Process *process, TLS_VERSION tlsVersion,
     // Check whether the call is invoked by the local process or by the RPC.
     if (process->remoteFlag == 0) {
         ret = LocalProcessTlsInit(process, tlsVersion, ctxConfig, sslConfig, tlsRes);
-        if (ret == ERROR) {
-            LOG_ERROR("LocalProcessTlsInit ERROR");
+        if (ret == HLT_ERROR) {
+            LOG_ERROR("LocalProcessTlsInit HLT_ERROR");
             goto ERR;
         }
         ret = HLT_TlsConnect(tlsRes->ssl);
         if (ret != SUCCESS) {
-            LOG_ERROR("HLT_TlsConnect ERROR is %d", ret);
+            LOG_ERROR("HLT_TlsConnect HLT_ERROR is %d", ret);
             goto ERR;
         }
     } else {
         ret = RemoteProcessTlsInit(process, tlsVersion, ctxConfig, sslConfig, tlsRes);
-        if (ret == ERROR) {
-            LOG_ERROR("Retmote Process Init Tls  ERROR");
+        if (ret == HLT_ERROR) {
+            LOG_ERROR("Retmote Process Init Tls  HLT_ERROR");
             goto ERR;
         }
         ret = HLT_RpcTlsConnect(process, tlsRes->sslId);
         if (ret != SUCCESS) {
-            LOG_ERROR("HLT_RpcTlsConnect ERROR is %d", ret);
+            LOG_ERROR("HLT_RpcTlsConnect HLT_ERROR is %d", ret);
             goto ERR;
         }
     }
@@ -1094,7 +1129,7 @@ int HLT_ProcessTlsWrite(HLT_Process *process, HLT_Tls_Res *tlsRes, uint8_t *data
 {
     if (process == NULL) {
         LOG_ERROR("Process is NULL");
-        return ERROR;
+        return HLT_ERROR;
     }
     if (process->remoteFlag == 0) {
         return HLT_TlsWrite(tlsRes->ssl, data, dataLen);
@@ -1107,7 +1142,7 @@ int HLT_ProcessTlsRead(HLT_Process *process, HLT_Tls_Res *tlsRes, uint8_t *data,
 {
     if (process == NULL) {
         LOG_ERROR("Process is NULL");
-        return ERROR;
+        return HLT_ERROR;
     }
     if (process->remoteFlag == 0) {
         return HLT_TlsRead(tlsRes->ssl, data, bufSize, dataLen);
@@ -1246,7 +1281,7 @@ int HLT_SetCipherSuites(HLT_Ctx_Config *ctxConfig, const char *cipherSuites)
     memset(ctxConfig->cipherSuites, 0, sizeof(ctxConfig->cipherSuites));
     ret = snprintf(ctxConfig->cipherSuites, sizeof(ctxConfig->cipherSuites), "%s", cipherSuites);
     if (ret < 0 || (size_t)ret >= sizeof(ctxConfig->cipherSuites)) {
-        return ERROR;
+        return HLT_ERROR;
     }
     return SUCCESS;
 }
@@ -1255,7 +1290,7 @@ int HLT_SetProviderPath(HLT_Ctx_Config *ctxConfig, char *providerPath)
 {
     int n = snprintf(ctxConfig->providerPath, sizeof(ctxConfig->providerPath), "%s", providerPath ? providerPath : "");
     if (n < 0 || (size_t)n >= sizeof(ctxConfig->providerPath)) {
-        return ERROR;
+        return HLT_ERROR;
     }
     return SUCCESS;
 }
@@ -1264,7 +1299,7 @@ int HLT_SetProviderAttrName(HLT_Ctx_Config *ctxConfig, char *attrName)
 {
     int n = snprintf(ctxConfig->attrName, sizeof(ctxConfig->attrName), "%s", attrName ? attrName : "");
     if (n < 0 || (size_t)n >= sizeof(ctxConfig->attrName)) {
-        return ERROR;
+        return HLT_ERROR;
     }
     return SUCCESS;
 }
@@ -1274,7 +1309,7 @@ int HLT_AddProviderInfo(HLT_Ctx_Config *ctxConfig, char *providerName, int provi
     if (providerName != NULL) {
         int n = snprintf(ctxConfig->providerNames[ctxConfig->providerCnt], MAX_PROVIDER_NAME_LEN, "%s", providerName);
         if (n < 0 || (size_t)n >= MAX_PROVIDER_NAME_LEN) {
-            return ERROR;
+            return HLT_ERROR;
         }
         ctxConfig->providerLibFmts[ctxConfig->providerCnt] = providerLibFmt;
         ctxConfig->providerCnt += 1;
@@ -1288,7 +1323,7 @@ int HLT_SetTls13CipherSuites(HLT_Ctx_Config *ctxConfig, const char *cipherSuites
     memset(ctxConfig->tls13CipherSuites, 0, sizeof(ctxConfig->tls13CipherSuites));
     ret = snprintf(ctxConfig->tls13CipherSuites, sizeof(ctxConfig->tls13CipherSuites), "%s", cipherSuites);
     if (ret < 0 || (size_t)ret >= sizeof(ctxConfig->tls13CipherSuites)) {
-        return ERROR;
+        return HLT_ERROR;
     }
     return SUCCESS;
 }
@@ -1299,7 +1334,7 @@ int HLT_SetEcPointFormats(HLT_Ctx_Config *ctxConfig, const char *pointFormat)
     memset(ctxConfig->pointFormats, 0, sizeof(ctxConfig->pointFormats));
     ret = snprintf(ctxConfig->pointFormats, sizeof(ctxConfig->pointFormats), "%s", pointFormat);
     if (ret < 0 || (size_t)ret >= sizeof(ctxConfig->pointFormats)) {
-        return ERROR;
+        return HLT_ERROR;
     }
     return SUCCESS;
 }
@@ -1310,7 +1345,7 @@ int HLT_SetGroups(HLT_Ctx_Config *ctxConfig, const char *groups)
     memset(ctxConfig->groups, 0, sizeof(ctxConfig->groups));
     ret = snprintf(ctxConfig->groups, sizeof(ctxConfig->groups), "%s", groups);
     if (ret < 0 || (size_t)ret >= sizeof(ctxConfig->groups)) {
-        return ERROR;
+        return HLT_ERROR;
     }
     return SUCCESS;
 }
@@ -1321,7 +1356,7 @@ int HLT_SetSignature(HLT_Ctx_Config *ctxConfig, const char *signature)
     memset(ctxConfig->signAlgorithms, 0, sizeof(ctxConfig->signAlgorithms));
     ret = snprintf(ctxConfig->signAlgorithms, sizeof(ctxConfig->signAlgorithms), "%s", (signature != NULL) ? signature : "NULL");
     if (ret < 0 || (size_t)ret >= sizeof(ctxConfig->signAlgorithms)) {
-        return ERROR;
+        return HLT_ERROR;
     }
     return SUCCESS;
 }
@@ -1370,7 +1405,7 @@ int HLT_SetCaCertPath(HLT_Ctx_Config *ctxConfig, const char *caCertPath)
     memset(ctxConfig->caCert, 0, sizeof(ctxConfig->caCert));
     ret = snprintf(ctxConfig->caCert, sizeof(ctxConfig->caCert), "%s", caCertPath);
     if (ret < 0 || (size_t)ret >= sizeof(ctxConfig->caCert)) {
-        return ERROR;
+        return HLT_ERROR;
     }
     return SUCCESS;
 }
@@ -1381,7 +1416,7 @@ int HLT_SetChainCertPath(HLT_Ctx_Config *ctxConfig, const char *chainCertPath)
     memset(ctxConfig->chainCert, 0, sizeof(ctxConfig->chainCert));
     ret = snprintf(ctxConfig->chainCert, sizeof(ctxConfig->chainCert), "%s", chainCertPath);
     if (ret < 0 || (size_t)ret >= sizeof(ctxConfig->chainCert)) {
-        return ERROR;
+        return HLT_ERROR;
     }
     return SUCCESS;
 }
@@ -1392,7 +1427,7 @@ int HLT_SetEeCertPath(HLT_Ctx_Config *ctxConfig, const char *eeCertPath)
     memset(ctxConfig->eeCert, 0, sizeof(ctxConfig->eeCert));
     ret = snprintf(ctxConfig->eeCert, sizeof(ctxConfig->eeCert), "%s", eeCertPath);
     if (ret < 0 || (size_t)ret >= sizeof(ctxConfig->eeCert)) {
-        return ERROR;
+        return HLT_ERROR;
     }
     return SUCCESS;
 }
@@ -1403,7 +1438,7 @@ int HLT_SetPrivKeyPath(HLT_Ctx_Config *ctxConfig, const char *privKeyPath)
     memset(ctxConfig->privKey, 0, sizeof(ctxConfig->privKey));
     ret = snprintf(ctxConfig->privKey, sizeof(ctxConfig->privKey), "%s", privKeyPath);
     if (ret < 0 || (size_t)ret >= sizeof(ctxConfig->privKey)) {
-        return ERROR;
+        return HLT_ERROR;
     }
     return SUCCESS;
 }
@@ -1414,7 +1449,7 @@ int HLT_SetSignCertPath(HLT_Ctx_Config *ctxConfig, const char *signCertPath)
     memset(ctxConfig->signCert, 0, sizeof(ctxConfig->signCert));
     ret = snprintf(ctxConfig->signCert, sizeof(ctxConfig->signCert), "%s", signCertPath);
     if (ret < 0 || (size_t)ret >= sizeof(ctxConfig->signCert)) {
-        return ERROR;
+        return HLT_ERROR;
     }
     return SUCCESS;
 }
@@ -1425,7 +1460,7 @@ int HLT_SetSignPrivKeyPath(HLT_Ctx_Config *ctxConfig, const char *signPrivKeyPat
     memset(ctxConfig->signPrivKey, 0, sizeof(ctxConfig->signPrivKey));
     ret = snprintf(ctxConfig->signPrivKey, sizeof(ctxConfig->signPrivKey), "%s", signPrivKeyPath);
     if (ret < 0 || (size_t)ret >= sizeof(ctxConfig->signPrivKey)) {
-        return ERROR;
+        return HLT_ERROR;
     }
     return SUCCESS;
 }
@@ -1436,7 +1471,7 @@ int HLT_SetPassword(HLT_Ctx_Config* ctxConfig, const char* password)
     memset(ctxConfig->password, 0, sizeof(ctxConfig->password));
     ret = snprintf(ctxConfig->password, sizeof(ctxConfig->password), "%s", password);
     if (ret < 0 || (size_t)ret >= sizeof(ctxConfig->password)) {
-        return ERROR;
+        return HLT_ERROR;
     }
     return SUCCESS;
 }
@@ -1461,7 +1496,7 @@ int HLT_SetServerName(HLT_Ctx_Config *ctxConfig, const char *serverName)
     memset(ctxConfig->serverName, 0, sizeof(ctxConfig->serverName));
     ret = snprintf(ctxConfig->serverName, sizeof(ctxConfig->serverName), "%s", serverName ? serverName : "");
     if (ret < 0 || (size_t)ret >= sizeof(ctxConfig->serverName)) {
-        return ERROR;
+        return HLT_ERROR;
     }
     return SUCCESS;
 }
@@ -1473,7 +1508,7 @@ int HLT_SetServerNameArg(HLT_Ctx_Config *ctxConfig, char *arg)
     n = snprintf(ctxConfig->sniArg, SERVER_NAME_ARG_NAME_LEN, "%s", arg ? arg : "");
     if (n < 0 || (size_t)n >= SERVER_NAME_ARG_NAME_LEN) {
         LOG_ERROR("HLT_SetServerNameArg failed.");
-        return ERROR;
+        return HLT_ERROR;
     }
     return SUCCESS;
 }
@@ -1485,7 +1520,7 @@ int HLT_SetServerNameCb(HLT_Ctx_Config *ctxConfig, char *sniCbName)
     n = snprintf(ctxConfig->sniDealCb, SERVER_NAME_CB_NAME_LEN, "%s", sniCbName ? sniCbName : "");
     if (n < 0 || (size_t)n >= SERVER_NAME_CB_NAME_LEN) {
         LOG_ERROR("HLT_SetServerNameCb failed.");
-        return ERROR;
+        return HLT_ERROR;
     }
     return SUCCESS;
 }
@@ -1496,7 +1531,7 @@ int HLT_SetAlpnProtos(HLT_Ctx_Config *ctxConfig, const char *alpnProtos)
     memset(ctxConfig->alpnList, 0, sizeof(ctxConfig->alpnList));
     ret = snprintf(ctxConfig->alpnList, sizeof(ctxConfig->alpnList), "%s", alpnProtos ? alpnProtos : "");
     if (ret < 0 || (size_t)ret >= sizeof(ctxConfig->alpnList)) {
-        return ERROR;
+        return HLT_ERROR;
     }
     return SUCCESS;
 }
@@ -1508,13 +1543,13 @@ int HLT_SetAlpnProtosSelectCb(HLT_Ctx_Config *ctxConfig, char *callback, char *u
     n = snprintf(ctxConfig->alpnSelectCb, ALPN_CB_NAME_LEN, "%s", callback ? callback : "");
     if (n < 0 || (size_t)n >= ALPN_CB_NAME_LEN) {
         LOG_ERROR("HLT_SetAlpnCb failed.");
-        return ERROR;
+        return HLT_ERROR;
     }
     memset(ctxConfig->alpnUserData, 0, ALPN_DATA_NAME_LEN);
     n = snprintf(ctxConfig->alpnUserData, ALPN_DATA_NAME_LEN, "%s", userData ? userData : "");
     if (n < 0 || (size_t)n >= ALPN_DATA_NAME_LEN) {
         LOG_ERROR("HLT_SetAlpnDataCb failed.");
-        return ERROR;
+        return HLT_ERROR;
     }
     return SUCCESS;
 }
@@ -1563,10 +1598,18 @@ bool IsEnableSctpAuth(void)
 
 void HLT_ConfigTimeOut(const char* timeout)
 {
+#ifdef _WIN32
+    _putenv_s("SSL_TIMEOUT", timeout);
+#else
     setenv("SSL_TIMEOUT", timeout, 1);
+#endif
 }
 
 void HLT_UnsetTimeOut()
 {
+#ifdef _WIN32
+    _putenv_s("SSL_TIMEOUT", "");
+#else
     unsetenv("SSL_TIMEOUT");
+#endif
 }

@@ -513,7 +513,7 @@ EXIT:
 }
 /* END_CASE */
 
-#if defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN)
+#if defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN) || defined(_WIN32)
 /**
  * @test   SDV_BSL_ASYNC_IT_FUNC_TC066
  * @title  NotifyCallback and NotifyNode paths interleave on one domain

@@ -50,7 +50,7 @@ typedef struct {
     BslSalSockAddrGetFamily pfSockAddrGetFamily;
 } BSL_SAL_NetCallback;
 
-#if defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN)
+#if defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN) || defined(HITLS_BSL_SAL_WINDOWS)
 int32_t SAL_NET_SockAddrNew(BSL_SAL_SockAddr *sockAddr);
 void SAL_NET_SockAddrFree(BSL_SAL_SockAddr sockAddr);
 uint32_t SAL_NET_SockAddrSize(const BSL_SAL_SockAddr sockAddr);

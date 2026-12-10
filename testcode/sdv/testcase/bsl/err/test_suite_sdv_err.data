@@ -78,3 +78,6 @@ SDV_BSL_ERR_OUTPUT_TC004:"errOutPutNA":"../testdata/bsl/errOutPutNA"
 
 SDV_BSL_ERR_OUTPUT_TC005 reentrant output callback
 SDV_BSL_ERR_OUTPUT_TC005:
+
+BSL_ERR_Init propagates RunOnce and lock errors and recreates the lock after deinitialization
+SDV_BSL_ERR_INIT_FUNC_TC001:

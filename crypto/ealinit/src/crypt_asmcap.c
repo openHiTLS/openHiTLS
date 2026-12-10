@@ -301,11 +301,12 @@ int32_t CRYPT_EAL_Init(uint64_t opts)
 
 
 /* Cleanup must not overlap any other library call, including Init or Cleanup. */
-#if defined(HITLS_EAL_INIT_OPTS)
-__attribute__((destructor)) void CRYPT_EAL_Cleanup(uint64_t opts)
-#else
-void CRYPT_EAL_Cleanup(uint64_t opts)
+/* Windows DLL destructors run under the loader lock, potentially after the
+ * thread holding the EAL lock has terminated. Clean up explicitly before unload. */
+#if defined(HITLS_EAL_INIT_OPTS) && !defined(_WIN32)
+__attribute__((destructor))
 #endif
+void CRYPT_EAL_Cleanup(uint64_t opts)
 {
     uint64_t initOpt = opts;
 #if defined(HITLS_EAL_INIT_OPTS)

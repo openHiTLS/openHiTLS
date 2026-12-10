@@ -62,15 +62,6 @@
 static const uint8_t g_dtls13AppCookie[] = {0x64, 0x74, 0x6c, 0x73, 0x31, 0x33, 0x63, 0x62};
 static uint32_t g_dtls13AppCookieGenCnt = 0;
 static uint32_t g_dtls13AppCookieVerifyCnt = 0;
-typedef int32_t (*Dtls13HsChangeStateFunc)(TLS_Ctx *, uint32_t);
-typedef struct HS_ChangeState_Stub {
-    const char *stub_target_symbol;
-    Dtls13HsChangeStateFunc stub_impl;
-#ifdef STUB_PLATFORM_UNIX
-    Dtls13HsChangeStateFunc real_impl;
-#endif
-} HS_ChangeState_Stub;
-extern HS_ChangeState_Stub HS_ChangeState_stub;
 
 static TLS_Ctx *g_dtls13PostHsFinishedServer = NULL;
 static uint32_t g_dtls13PostHsFinishedTrySendAckCnt = 0;
@@ -95,10 +86,7 @@ static int32_t Dtls13ObserveChangeStateStub(TLS_Ctx *ctx, uint32_t nextState)
         g_dtls13TrySendKeyUpdateCnt++;
     }
 
-    Dtls13HsChangeStateFunc stubImpl = HS_ChangeState_stub.stub_impl;
-    HS_ChangeState_stub.stub_impl = NULL;
-    int32_t ret = HS_ChangeState(ctx, nextState);
-    HS_ChangeState_stub.stub_impl = stubImpl;
+    int32_t ret = FRAME_RealChangeState(ctx, nextState);
     return ret;
 }
 
@@ -2725,7 +2713,7 @@ void SDV_TLS_DTLS13_HANDSHAKE_CONSISTENCY_FUNC_TC031(void)
 
     g_dtls13PostHsFinishedServer = server->ssl;
     g_dtls13PostHsFinishedTrySendAckCnt = 0;
-    STUB_REPLACE(HS_ChangeState, Dtls13ObserveChangeStateStub);
+    FRAME_SetChangeStateStub(Dtls13ObserveChangeStateStub);
     stubReplaced = true;
     for (uint32_t i = 0; i < 16 && server->ssl->phaState == PHA_REQUESTED; i++) {
         bool hasProgress = false;
@@ -2753,7 +2741,7 @@ void SDV_TLS_DTLS13_HANDSHAKE_CONSISTENCY_FUNC_TC031(void)
 
 EXIT:
     if (stubReplaced) {
-        STUB_RESTORE(HS_ChangeState);
+        FRAME_SetChangeStateStub(NULL);
     }
     g_dtls13PostHsFinishedServer = NULL;
     g_dtls13PostHsFinishedTrySendAckCnt = 0;
@@ -2826,7 +2814,7 @@ void SDV_TLS_DTLS13_HANDSHAKE_CONSISTENCY_FUNC_TC032(void)
 
     g_dtls13KeyUpdateServer = server->ssl;
     g_dtls13TrySendKeyUpdateCnt = 0;
-    STUB_REPLACE(HS_ChangeState, Dtls13ObserveChangeStateStub);
+    FRAME_SetChangeStateStub(Dtls13ObserveChangeStateStub);
     stubReplaced = true;
 
     ASSERT_EQ(HITLS_Read(server->ssl, readBuf, sizeof(readBuf), &readLen), HITLS_REC_NORMAL_RECV_BUF_EMPTY);
@@ -2843,7 +2831,7 @@ void SDV_TLS_DTLS13_HANDSHAKE_CONSISTENCY_FUNC_TC032(void)
 
 EXIT:
     if (stubReplaced) {
-        STUB_RESTORE(HS_ChangeState);
+        FRAME_SetChangeStateStub(NULL);
     }
     g_dtls13KeyUpdateServer = NULL;
     g_dtls13TrySendKeyUpdateCnt = 0;

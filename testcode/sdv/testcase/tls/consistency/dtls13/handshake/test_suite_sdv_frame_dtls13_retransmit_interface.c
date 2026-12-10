@@ -55,7 +55,6 @@ STUB_DEFINE_RET1(int32_t, REC_RetransmitListFlush, TLS_Ctx *);
 STUB_DEFINE_RET1(int32_t, REC_QueryMtu, TLS_Ctx *);
 STUB_DEFINE_RET1(int32_t, REC_RecOutBufReSet, TLS_Ctx *);
 STUB_DEFINE_RET2(int32_t, REC_GetMaxWriteSize, const TLS_Ctx *, uint32_t *);
-STUB_DEFINE_RET2(void *, BSL_SAL_Calloc, uint32_t, uint32_t);
 
 static REC_Type g_stubRecordType = REC_TYPE_UNKNOWN;
 static uint32_t g_stubRecordLen = 0;
@@ -70,7 +69,6 @@ static uint32_t g_stubMaxWriteSize = 16384;
 static uint16_t g_stubWriteStateEpoch = 0;
 static uint64_t g_stubWriteStateSeq = 0;
 static bool g_stubWriteStateIsPlain = false;
-static bool g_stubFailGapAlloc = false;
 #define STUB_WRITE_TRACE_MAX 8
 static uint16_t g_stubWriteStateEpochTrace[STUB_WRITE_TRACE_MAX] = {0};
 static uint64_t g_stubWriteStateSeqTrace[STUB_WRITE_TRACE_MAX] = {0};
@@ -177,15 +175,6 @@ static int32_t STUB_REC_GetMaxWriteSize_Selective(const TLS_Ctx *ctx, uint32_t *
     (void)ctx;
     *len = g_stubMaxWriteSize;
     return HITLS_SUCCESS;
-}
-
-static void *STUB_BSL_SAL_Calloc_Dtls13Gap(uint32_t num, uint32_t size)
-{
-    if (g_stubFailGapAlloc && num == 1u && size == sizeof(Dtls13GapNode)) {
-        g_stubFailGapAlloc = false;
-        return NULL;
-    }
-    return calloc(num, size);
 }
 
 static int32_t STUB_Dtls13RetransmitAckCb(TLS_Ctx *ctx)
@@ -312,6 +301,7 @@ EXIT:
 /* BEGIN_CASE */
 void UT_TLS_DTLS13_ACK_STATE_ALLOC_FAIL_FUNC_TC001(void)
 {
+    FRAME_Init();
     Dtls13AckState state = {0};
     Dtls13FragmentList list = {0};
     RecordNumber recordNum = {0};
@@ -319,10 +309,10 @@ void UT_TLS_DTLS13_ACK_STATE_ALLOC_FAIL_FUNC_TC001(void)
     recordNum = MakeRecordNumber(1, 1);
     ASSERT_EQ(AckStateInsertSeqMap(&state, &recordNum, 10, 10), HITLS_SUCCESS);
 
-    STUB_REPLACE(BSL_SAL_Calloc, STUB_BSL_SAL_Calloc_Dtls13Gap);
-    g_stubFailGapAlloc = true;
+    /* A failed gap allocation must leave the ACK state intact. */
+    FRAME_FailNextAlloc(sizeof(Dtls13GapNode));
     ASSERT_EQ(AckStateProcessAck(&state, &recordNum), HITLS_MEMALLOC_FAIL);
-    STUB_RESTORE(BSL_SAL_Calloc);
+    ASSERT_TRUE(FRAME_EndAllocFailure());
     ASSERT_EQ(state.unackedBytes, 100);
     ASSERT_EQ(AckStateGetFragment(&state, 100, &list), HITLS_SUCCESS);
     ASSERT_EQ(list.count, 1);
@@ -342,7 +332,7 @@ void UT_TLS_DTLS13_ACK_STATE_ALLOC_FAIL_FUNC_TC001(void)
     ASSERT_EQ(list.frags[1].offset, 20);
     ASSERT_EQ(list.frags[1].len, 80);
 EXIT:
-    STUB_RESTORE(BSL_SAL_Calloc);
+    (void)FRAME_EndAllocFailure();
     BSL_SAL_FREE(list.frags);
     AckStateDeinit(&state);
     return;

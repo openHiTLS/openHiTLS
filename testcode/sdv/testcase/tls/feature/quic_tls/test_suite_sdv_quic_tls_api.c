@@ -17,34 +17,8 @@
 /* INCLUDE_BASE test_suite_sdv_quic_tls */
 #include "hs_ctx.h"
 #include "quic_tls_internal.h"
-#include "stub_utils.h"
 #include "tls.h"
 /* END_HEADER */
-
-STUB_DEFINE_RET1(void *, BSL_SAL_Malloc, uint32_t);
-STUB_DEFINE_RET2(void *, BSL_SAL_Calloc, uint32_t, uint32_t);
-STUB_DEFINE_RET3(void *, BSL_SAL_Realloc, void *, uint32_t, uint32_t);
-
-static void *QuicTlsTestMallocFail(uint32_t size)
-{
-    (void)size;
-    return NULL;
-}
-
-static void *QuicTlsTestCallocFail(uint32_t count, uint32_t size)
-{
-    (void)count;
-    (void)size;
-    return NULL;
-}
-
-static void *QuicTlsTestReallocFail(void *address, uint32_t newSize, uint32_t oldSize)
-{
-    (void)address;
-    (void)newSize;
-    (void)oldSize;
-    return NULL;
-}
 
 static const HITLS_QUIC_TLS_Callbacks g_quicTestIncompleteDispatch[] = {
     {HITLS_QUIC_TLS_FUNC_SET_READ_SECRET, (void *)QuicTlsTestSetReadSecret},
@@ -207,26 +181,29 @@ void SDV_TLS_QUIC_API_ALLOC_FAILURE_FUNC_TC001(void)
     ctx = HITLS_New(config);
     ASSERT_TRUE(ctx != NULL);
 
-    STUB_REPLACE(BSL_SAL_Calloc, QuicTlsTestCallocFail);
+    /* Retry after each failure to detect leftover state. */
+    FRAME_FailNextAlloc(sizeof(QUIC_TLS_Ctx));
     ASSERT_EQ(HITLS_QUIC_TLS_SetQuicTlsMethod(ctx, g_quicTestDispatch, &endpoint), HITLS_MEMALLOC_FAIL);
     ASSERT_TRUE(((TLS_Ctx *)ctx)->quicTlsCtx == NULL);
-    STUB_RESTORE(BSL_SAL_Calloc);
+    ASSERT_TRUE(FRAME_EndAllocFailure());
 
     ASSERT_EQ(HITLS_QUIC_TLS_SetQuicTlsMethod(ctx, g_quicTestDispatch, &endpoint), HITLS_SUCCESS);
-    STUB_REPLACE(BSL_SAL_Realloc, QuicTlsTestReallocFail);
+    FRAME_FailNextAlloc(0);
     ASSERT_EQ(HITLS_QUIC_TLS_ProvideData(ctx, HITLS_QUIC_TLS_ENCRYPTION_LEVEL_INITIAL,
         value, sizeof(value)), HITLS_MEMALLOC_FAIL);
     ASSERT_EQ(((TLS_Ctx *)ctx)->quicTlsCtx->input[HITLS_QUIC_TLS_ENCRYPTION_LEVEL_INITIAL].capacity, 0u);
-    STUB_RESTORE(BSL_SAL_Realloc);
+    ASSERT_TRUE(FRAME_EndAllocFailure());
+    ASSERT_EQ(HITLS_QUIC_TLS_ProvideData(ctx, HITLS_QUIC_TLS_ENCRYPTION_LEVEL_INITIAL,
+        value, sizeof(value)), HITLS_SUCCESS);
 
-    STUB_REPLACE(BSL_SAL_Malloc, QuicTlsTestMallocFail);
+    FRAME_FailNextAlloc(sizeof(value));
     ASSERT_EQ(HITLS_QUIC_TLS_SetTransportParams(ctx, value, sizeof(value)), HITLS_MEMALLOC_FAIL);
     ASSERT_TRUE(((TLS_Ctx *)ctx)->quicTlsCtx->localTransportParams == NULL);
+    ASSERT_TRUE(FRAME_EndAllocFailure());
+    ASSERT_EQ(HITLS_QUIC_TLS_SetTransportParams(ctx, value, sizeof(value)), HITLS_SUCCESS);
 
 EXIT:
-    STUB_RESTORE(BSL_SAL_Malloc);
-    STUB_RESTORE(BSL_SAL_Calloc);
-    STUB_RESTORE(BSL_SAL_Realloc);
+    (void)FRAME_EndAllocFailure();
     HITLS_Free(ctx);
     HITLS_CFG_FreeConfig(config);
     QuicTlsTestEndpointFree(&endpoint);

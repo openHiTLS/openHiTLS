@@ -35,7 +35,8 @@ STUB_DEFINE_RET1(BslList *, BSL_LIST_New, int32_t);
 
 static bool g_injected;
 
-static bool NewKey(int alg, int parameter, int prehash, CRYPT_EAL_PkeyCtx **key)
+/* Inline shared helpers to avoid unused-function warnings in smaller suites. */
+static inline bool NewKey(int alg, int parameter, int prehash, CRYPT_EAL_PkeyCtx **key)
 {
     uint8_t exponent[] = {1, 0, 1}; /* 01 00 01: RSA public exponent 65537 in big-endian form. */
     /* 2048: RSA modulus size in bits. */
@@ -59,7 +60,7 @@ EXIT:
 }
 
 /* A fresh key is never reloaded; stateful signing indexes advance on this live context. */
-static bool NewSigner(CRYPT_EAL_PkeyCtx *key, CRYPT_EAL_PkeyCtx *subjectKey, int md, HITLS_X509_Cert **cert)
+static inline bool NewSigner(CRYPT_EAL_PkeyCtx *key, CRYPT_EAL_PkeyCtx *subjectKey, int md, HITLS_X509_Cert **cert)
 {
     BslList *dn = NULL;
     /* 2026-01-01 00:00:00 UTC: signer certificate validity start. */
@@ -111,7 +112,7 @@ static void KeepCert(void *cert)
 }
 
 /* Read one TLV from generated wire bytes, independent of OCSP object layouts. */
-static bool ReadTlv(BSL_Buffer *input, uint8_t *tag, BSL_Buffer *value)
+static inline bool ReadTlv(BSL_Buffer *input, uint8_t *tag, BSL_Buffer *value)
 {
     uint8_t *cursor = input->data;
     uint32_t remaining = input->dataLen, len = 0;
@@ -129,7 +130,7 @@ static bool ReadTlv(BSL_Buffer *input, uint8_t *tag, BSL_Buffer *value)
     return true;
 }
 
-static int32_t FailSign(const CRYPT_EAL_PkeyCtx *key, CRYPT_MD_AlgId md, const uint8_t *data,
+static inline int32_t FailSign(const CRYPT_EAL_PkeyCtx *key, CRYPT_MD_AlgId md, const uint8_t *data,
     uint32_t len, uint8_t *sig, uint32_t *sigLen)
 {
     (void)key;
@@ -142,7 +143,7 @@ static int32_t FailSign(const CRYPT_EAL_PkeyCtx *key, CRYPT_MD_AlgId md, const u
     return BSL_MALLOC_FAIL;
 }
 
-static BslList *FailList(int32_t size)
+static inline BslList *FailList(int32_t size)
 {
     (void)size;
     g_injected = true;

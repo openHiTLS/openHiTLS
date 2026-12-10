@@ -29,53 +29,6 @@
 
 #define FILE_SEEK_HITLS_2_POSIX(hitlsType)        (hitlsType)
 
-int32_t SAL_FILE_FOpen(bsl_sal_file_handle *stream, const char *path, const char *mode)
-{
-    bsl_sal_file_handle temp = NULL;
-
-    if (path == NULL || path[0] == 0 || mode == NULL || stream == NULL) {
-        return BSL_NULL_INPUT;
-    }
-
-    temp = (bsl_sal_file_handle)fopen(path, mode);
-    if (temp == NULL) {
-        return BSL_SAL_ERR_FILE_OPEN;
-    }
-
-    (*stream) = temp;
-    return BSL_SUCCESS;
-}
-
-int32_t SAL_FILE_FRead(bsl_sal_file_handle stream, void *buffer, size_t size, size_t num, size_t *len)
-{
-    if (stream == NULL || buffer == NULL || len == NULL) {
-        return BSL_NULL_INPUT;
-    }
-    *len = fread(buffer, size, num, stream);
-    if (*len != num) {
-        return feof(stream) != 0 ? BSL_SUCCESS : BSL_SAL_ERR_FILE_READ;
-    }
-    return BSL_SUCCESS;
-}
-
-int32_t SAL_FILE_FWrite(bsl_sal_file_handle stream, const void *buffer, size_t size, size_t num)
-{
-    if (stream == NULL || buffer == NULL) { /* size should not be more than 2^31 - 1 */
-        return BSL_NULL_INPUT;
-    }
-    size_t ret = fwrite(buffer, size, num, stream);
-
-    return ret == num ? BSL_SUCCESS : BSL_SAL_ERR_FILE_WRITE;
-}
-
-void SAL_FILE_FClose(bsl_sal_file_handle stream)
-{
-    if (stream == NULL) {
-        return;
-    }
-    (void)fclose(stream);
-}
-
 int32_t SAL_FILE_FLength(const char *path, size_t *len)
 {
     int32_t ret;
@@ -110,14 +63,6 @@ int32_t SAL_FILE_FLength(const char *path, size_t *len)
     return BSL_SUCCESS;
 }
 
-bool SAL_FILE_FError(bsl_sal_file_handle stream)
-{
-    if (stream == NULL) {
-        return false;
-    }
-    return ferror(stream) != 0;
-}
-
 int32_t SAL_FILE_FTell(bsl_sal_file_handle stream, long *pos)
 {
     if (stream == NULL || pos == NULL) {
@@ -139,42 +84,6 @@ int32_t SAL_FILE_FSeek(bsl_sal_file_handle stream, long offset, int32_t origin)
     }
 
     return BSL_SAL_ERR_FILE_SEEK;
-}
-
-char *SAL_FILE_FGets(bsl_sal_file_handle stream, char *buf, int32_t readLen)
-{
-    if (buf == NULL || readLen <= 0 || stream == NULL) {
-        return NULL;
-    }
-
-    return fgets(buf, readLen, stream);
-}
-
-bool SAL_FILE_FPuts(bsl_sal_file_handle stream, const char *buf)
-{
-    if (buf == NULL || stream == NULL) {
-        return false;
-    }
-    return fputs(buf, stream) != EOF;
-}
-
-bool SAL_FILE_Flush(bsl_sal_file_handle stream)
-{
-    if (stream == NULL) {
-        return false;
-    }
-    return fflush(stream) != EOF;
-}
-
-int32_t SAL_FILE_Feof(bsl_sal_file_handle stream)
-{
-    if (stream == NULL) {
-        return BSL_NULL_INPUT;
-    }
-    if (feof(stream) != 0) {
-        return BSL_SUCCESS;
-    }
-    return BSL_SAL_NOT_FILE_EOF;
 }
 
 #ifdef HITLS_BSL_UI

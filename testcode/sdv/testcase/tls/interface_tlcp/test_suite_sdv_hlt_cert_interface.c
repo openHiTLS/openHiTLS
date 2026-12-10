@@ -69,7 +69,7 @@ int32_t g_uiPort = 18886;
 #define DEFAULT_CERT_PATH       "../../testcode/testdata/tls/certificate/der/"
 #define CERT_PATH_LEN 120
 #define SUCCESS (0)
-#define ERROR (1)
+#define HLT_ERROR (1)
 #define MAX_BUFFER (8192)
 #define READ_BUF_LEN_18K (18 * 1024)
 #define READ_DATA_18432 18432
@@ -142,7 +142,7 @@ int GetCertPathFrom(int eeCertType, char **rootCA, char **ca, char **ee, char **
             *prvKey = ECDSA_PRIV_KEY_DER;
             return SUCCESS;
         default:
-            return ERROR;
+            return HLT_ERROR;
     }
 }
 
@@ -151,7 +151,7 @@ int NormalizePath(char* normalizedPath, const char* path) {
     ret = snprintf(normalizedPath, CERT_PATH_LEN, "%s%s", DEFAULT_CERT_PATH, path);
     if (ret < 0 || (size_t)ret >= CERT_PATH_LEN) {
         LOG_ERROR("snprintf Error");
-        return ERROR;
+        return HLT_ERROR;
     }
     return SUCCESS;
 }
@@ -167,7 +167,7 @@ int Dtls_DataTransfer(HITLS_Ctx *clientCtx, HLT_Process *remoteProcess, HLT_Tls_
     ASSERT_COMPARE("COMPARE DATA", writeBuf, writeLen, readBuf, readLen);
     return SUCCESS;
 EXIT:
-    return ERROR;
+    return HLT_ERROR;
 }
 
 HITLS_Ctx *Dtls_New_Ctx(HLT_Process *localProcess, HITLS_Config* clientConfig)

@@ -17,8 +17,13 @@
 
 /* BEGIN_HEADER */
 #include <sys/types.h>
+#ifdef _WIN32
+/* The child process of the cases that the POSIX build forks is started by
+ * AsyncTestRunChild (test_suite_sdv_async.base.c); no POSIX wait API is used. */
+#else
 #include <sys/wait.h>
 #include <unistd.h>
+#endif
 #include "bsl_async.h"
 #include "bsl_errno.h"
 /* END_HEADER */
@@ -272,8 +277,6 @@ EXIT:
 /* BEGIN_CASE */
 void SDV_BSL_ASYNC_EXEC_FUNC_TC006(void)
 {
-    pid_t child = -1;
-    int status = 0;
     int isChild = 0;
     BSL_ASYNC_Task *task = NULL;
     BSL_ASYNC_Task *stale = NULL;
@@ -284,6 +287,18 @@ void SDV_BSL_ASYNC_EXEC_FUNC_TC006(void)
         SKIP_TEST();
     }
 
+#ifdef _WIN32
+    /* The child runs this same case in a second copy of the program, with the
+     * framework initialised, so its assertions report through its exit code. */
+    if (!AsyncTestIsChild()) {
+        unsigned long exitCode = (unsigned long)-1;
+        ASSERT_EQ(AsyncTestRunChild("SDV_BSL_ASYNC_EXEC_FUNC_TC006", &exitCode), 0);
+        ASSERT_EQ(exitCode, 0);
+        return;
+    }
+#else
+    pid_t child = -1;
+    int status = 0;
     child = fork();
     ASSERT_TRUE(child >= 0);
     if (child != 0) {
@@ -295,6 +310,7 @@ void SDV_BSL_ASYNC_EXEC_FUNC_TC006(void)
         ASSERT_EQ(WEXITSTATUS(status), 0);
         return;
     }
+#endif
     isChild = 1;
 
     /* Child: the original sequence. The abandoned task stays allocated by
@@ -314,11 +330,17 @@ void SDV_BSL_ASYNC_EXEC_FUNC_TC006(void)
     BSL_ASYNC_CleanupThread();
 EXIT:
     BSL_ASYNC_CleanupThread();
+#ifdef _WIN32
+    (void)isChild;
+    /* The child returns through the framework: it records the assertions of
+     * this case and its main() exits with the matching code. */
+#else
     if (isChild != 0) {
         /* Only the forked child exits here; a parent-side assertion failure
          * must be reported through the framework, not terminate the suite. */
         _exit(g_testResult.result == TEST_RESULT_SUCCEED ? 0 : 1);
     }
+#endif
     return;
 }
 /* END_CASE */

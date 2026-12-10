@@ -17,10 +17,17 @@
 #include <pthread.h>
 #include <unistd.h>
 #include <fcntl.h>
+#ifdef _WIN32
+#include <windows.h>
+#include <bcrypt.h>
+#endif
 
 #include "hitls_build.h"
 #include "bsl_sal.h"
 #include "bsl_errno.h"
+#if defined(HITLS_BSL_SAL_WINDOWS) && defined(HITLS_BSL_SAL_LOCK)
+#include "sal_lockimpl.h"
+#endif
 #include "crypt_errno.h"
 #include "crypt_types.h"
 #include "crypt_eal_md.h"
@@ -78,6 +85,10 @@ static int32_t TestThreadLockNew(BSL_SAL_ThreadLockHandle *lock)
         *lock = &g_testPoisonLock;
         return BSL_MALLOC_FAIL;
     }
+#if defined(HITLS_BSL_SAL_WINDOWS) && defined(HITLS_BSL_SAL_LOCK)
+    /* Call the backend directly to avoid recursing into this callback. */
+    return SAL_RwLockNew(lock);
+#else
     TestThreadLock *newLock = BSL_SAL_Calloc(1, sizeof(TestThreadLock));
     if (newLock == NULL) {
         return BSL_MALLOC_FAIL;
@@ -88,6 +99,7 @@ static int32_t TestThreadLockNew(BSL_SAL_ThreadLockHandle *lock)
     }
     *lock = newLock;
     return BSL_SUCCESS;
+#endif
 }
 
 static void TestThreadLockFree(BSL_SAL_ThreadLockHandle lock)
@@ -96,11 +108,15 @@ static void TestThreadLockFree(BSL_SAL_ThreadLockHandle lock)
         g_testPoisonFreeCalls++;
         return;
     }
+#if defined(HITLS_BSL_SAL_WINDOWS) && defined(HITLS_BSL_SAL_LOCK)
+    SAL_RwLockFree(lock);
+#else
     TestThreadLock *testLock = (TestThreadLock *)lock;
     if (testLock != NULL) {
         (void)pthread_rwlock_destroy(&testLock->rwlock);
         BSL_SAL_FREE(testLock);
     }
+#endif
 }
 
 static int32_t TestThreadReadLock(BSL_SAL_ThreadLockHandle lock)
@@ -108,7 +124,11 @@ static int32_t TestThreadReadLock(BSL_SAL_ThreadLockHandle lock)
     if (lock == NULL || lock == &g_testPoisonLock) {
         return BSL_SAL_ERR_BAD_PARAM;
     }
+#if defined(HITLS_BSL_SAL_WINDOWS) && defined(HITLS_BSL_SAL_LOCK)
+    return SAL_RwReadLock(lock);
+#else
     return pthread_rwlock_rdlock(&((TestThreadLock *)lock)->rwlock) == 0 ? BSL_SUCCESS : BSL_SAL_ERR_UNKNOWN;
+#endif
 }
 
 static int32_t TestThreadWriteLock(BSL_SAL_ThreadLockHandle lock)
@@ -124,7 +144,11 @@ static int32_t TestThreadWriteLock(BSL_SAL_ThreadLockHandle lock)
     if (lock == NULL) {
         return BSL_SAL_ERR_BAD_PARAM;
     }
+#if defined(HITLS_BSL_SAL_WINDOWS) && defined(HITLS_BSL_SAL_LOCK)
+    return SAL_RwWriteLock(lock);
+#else
     return pthread_rwlock_wrlock(&((TestThreadLock *)lock)->rwlock) == 0 ? BSL_SUCCESS : BSL_SAL_ERR_UNKNOWN;
+#endif
 }
 
 static int32_t TestThreadUnlock(BSL_SAL_ThreadLockHandle lock)
@@ -132,7 +156,11 @@ static int32_t TestThreadUnlock(BSL_SAL_ThreadLockHandle lock)
     if (lock == NULL || lock == &g_testPoisonLock) {
         return BSL_SAL_ERR_BAD_PARAM;
     }
+#if defined(HITLS_BSL_SAL_WINDOWS) && defined(HITLS_BSL_SAL_LOCK)
+    return SAL_RwUnlock(lock);
+#else
     return pthread_rwlock_unlock(&((TestThreadLock *)lock)->rwlock) == 0 ? BSL_SUCCESS : BSL_SAL_ERR_UNKNOWN;
+#endif
 }
 
 int32_t TestThreadLockFailureStart(void)
@@ -288,6 +316,9 @@ static void CleanEntropy(void *ctx, CRYPT_Data *entropy)
 
 int32_t TestSimpleRand(uint8_t *buff, uint32_t len)
 {
+#ifdef _WIN32
+    return BCryptGenRandom(NULL, buff, len, BCRYPT_USE_SYSTEM_PREFERRED_RNG) == 0 ? 0 : -1;
+#else
     int rand = open("/dev/urandom", O_RDONLY);
     if (rand < 0) {
         printf("open /dev/urandom failed.\n");
@@ -301,6 +332,7 @@ int32_t TestSimpleRand(uint8_t *buff, uint32_t len)
     }
     close(rand);
     return 0;
+#endif
 }
 
 int32_t TestSimpleRandEx(void *libCtx, uint8_t *buff, uint32_t len)

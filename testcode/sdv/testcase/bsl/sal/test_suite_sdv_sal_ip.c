@@ -15,7 +15,12 @@
 
 /* BEGIN_HEADER */
 
+#ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#else
 #include <arpa/inet.h>
+#endif
 #include <string.h>
 #include <stdio.h>
 #include "bsl_errno.h"

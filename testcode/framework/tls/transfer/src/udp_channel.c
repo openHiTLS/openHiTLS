@@ -17,8 +17,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdbool.h>
-#include <sys/socket.h>
-#include <arpa/inet.h>
+#include "hlt_socket.h"
 #include <unistd.h>
 #include <fcntl.h>
 #include <sys/types.h>
@@ -52,7 +51,7 @@ int UdpConnect(const char *targetIP, const int targetPort)
     struct sockaddr_in sockAddr;
 
     /* Create a socket */
-    if ((fd = socket(AF_INET, SOCK_DGRAM, 0)) == -1) {
+    if ((fd = HltSocketId(socket(AF_INET, SOCK_DGRAM, 0))) == -1) {
         LOG_ERROR("socket() fail");
         return -1;
     }
@@ -63,14 +62,14 @@ int UdpConnect(const char *targetIP, const int targetPort)
     sockAddr.sin_addr.s_addr = inet_addr("127.0.0.1");
     if (connect(fd, (struct sockaddr *)&sockAddr, sizeof(struct sockaddr_in)) != 0) {
         LOG_ERROR("connect() fail");
-        close(fd);
+        HltSocketClose(fd);
         return -1;
     }
     SetBlockMode(fd, false);
-    int32_t sendBytes = write(fd, "helloworld", sizeof("helloworld"));
+    int32_t sendBytes = send(fd, "helloworld", sizeof("helloworld"), 0);
     if (sendBytes < 0) {
         /* Non-fatal error */
-        if (IsNonFatalErr(errno) == true) {
+        if (IsNonFatalErr(BSL_SAL_SockGetLastSocketError()) == true) {
             return fd;
         }
         /* Fatal error */
@@ -86,23 +85,23 @@ int UdpBind(const int localPort)
     struct sockaddr_in serverAddr;
 
     // Create a socket
-    if ((lisentFd = socket(AF_INET, SOCK_DGRAM, 0)) == -1) {
+    if ((lisentFd = HltSocketId(socket(AF_INET, SOCK_DGRAM, 0))) == -1) {
         LOG_ERROR("create socket fail\n");
         return -1;
     }
 
     int option = 1;
-    if (setsockopt(lisentFd, SOL_SOCKET, SO_REUSEADDR, &option, sizeof(option)) < 0) {
-        close(lisentFd);
+    if (setsockopt(lisentFd, SOL_SOCKET, SO_REUSEADDR, (const char *)&option, sizeof(option)) < 0) {
+        HltSocketClose(lisentFd);
         LOG_ERROR("setsockopt fail\n");
         return -1;
     }
 
     // Set the protocol and port number
-    bzero(&serverAddr, sizeof(serverAddr));
+    memset(&serverAddr, 0, sizeof(serverAddr));
     serverAddr.sin_family = AF_INET;
     serverAddr.sin_port = htons(localPort);
-    serverAddr.sin_addr.s_addr = htonl(INADDR_ANY);
+    serverAddr.sin_addr.s_addr = htonl(HLT_BIND_ADDRESS);
     uint32_t tryNum = 0;
     LOG_DEBUG("bind socket ing...\n");
     do {
@@ -111,7 +110,7 @@ int UdpBind(const int localPort)
         tryNum++;
     } while ((ret != 0) && (tryNum < 8000)); // 8000: indicates that the binding attempt is 8 seconds
     if (ret != 0) {
-        close(lisentFd);
+        HltSocketClose(lisentFd);
         LOG_DEBUG("bind socket fail\n");
         return -1;
     }
@@ -124,10 +123,10 @@ int UdpAccept(int32_t fd, struct sockaddr *sockAddr)
 {
     int32_t ret;
     int addrlen = sizeof(struct sockaddr_in);
-    uint8_t buf[1024];
+    char buf[1024];
     do {
         ret = recvfrom(fd, buf, 1024, 0, sockAddr, (socklen_t *)&addrlen);
-    } while (ret<0 && IsNonFatalErr(errno) == true);
+    } while (ret<0 && IsNonFatalErr(BSL_SAL_SockGetLastSocketError()) == true);
     if (ret < 0) {
         LOG_ERROR("error: accept errno %d", errno);
         return -1;
@@ -144,7 +143,7 @@ int UdpAccept(int32_t fd, struct sockaddr *sockAddr)
 /* Disable the specified socket */
 void UdpClose(int sd)
 {
-    close(sd);
+    HltSocketClose(sd);
 }
 
 int32_t UdpFrameWrite(BSL_UIO *uio, const void *buf, uint32_t len, uint32_t *writeLen)

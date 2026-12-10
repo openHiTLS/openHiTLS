@@ -77,6 +77,13 @@ static int32_t FileDestroy(BSL_UIO *uio)
     return BSL_SUCCESS;
 }
 
+#ifdef _WIN32
+/* Default to binary to prevent newline conversion and premature EOF at 0x1A. */
+#define UIO_FILE_MODE(flags, mode) ((((flags) & BSL_UIO_FILE_TEXT) != 0) ? mode "t" : mode "b")
+#else
+#define UIO_FILE_MODE(flags, mode) (mode)
+#endif
+
 static int32_t FileOpen(BSL_UIO *uio, uint32_t flags, const char *filename)
 {
     bsl_sal_file_handle f = uio->ctx;
@@ -93,11 +100,11 @@ static int32_t FileOpen(BSL_UIO *uio, uint32_t flags, const char *filename)
     bsl_sal_file_handle fileHandle = NULL;
 
     if ((flags & BSL_UIO_FILE_APPEND) != 0) {
-        mode = ((flags & BSL_UIO_FILE_READ) != 0) ? "a+" : "a";
+        mode = ((flags & BSL_UIO_FILE_READ) != 0) ? UIO_FILE_MODE(flags, "a+") : UIO_FILE_MODE(flags, "a");
     } else if ((flags & BSL_UIO_FILE_READ) != 0) {
-        mode = ((flags & BSL_UIO_FILE_WRITE) != 0) ? "r+" : "r";
+        mode = ((flags & BSL_UIO_FILE_WRITE) != 0) ? UIO_FILE_MODE(flags, "r+") : UIO_FILE_MODE(flags, "r");
     } else if ((flags & BSL_UIO_FILE_WRITE) != 0) {
-        mode = "w";
+        mode = UIO_FILE_MODE(flags, "w");
     } else {
         BSL_ERR_PUSH_ERROR(BSL_UIO_FILE_OPEN_FAIL);
         return BSL_UIO_FILE_OPEN_FAIL;

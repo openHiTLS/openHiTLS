@@ -130,17 +130,6 @@ static int32_t SendNewCidAndCompleteWithAck(FRAME_LinkObj *sender, FRAME_LinkObj
     return HITLS_SUCCESS;
 }
 
-static int32_t SendAppDataRecord(FRAME_LinkObj *sender, FRAME_LinkObj *receiver)
-{
-    uint8_t appData[] = "test";
-    uint32_t writeLen = 0;
-    int32_t ret = HITLS_Write(sender->ssl, appData, sizeof(appData), &writeLen);
-    if (ret != HITLS_SUCCESS) {
-        return ret;
-    }
-    return FRAME_TrasferMsgBetweenLink(sender, receiver);
-}
-
 static int32_t RecvAppDataRecord(FRAME_LinkObj *receiver)
 {
     uint8_t readBuf[READ_BUF_SIZE] = {0};

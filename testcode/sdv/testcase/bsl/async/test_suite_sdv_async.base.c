@@ -29,6 +29,12 @@
 #include "bsl_sal.h"
 #include "bsl_err.h"
 #include "bsl_async.h"
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <winsock2.h>
+#endif
 
 /*
  * Runtime coroutine backend availability: cases that need a
@@ -37,6 +43,167 @@
  * cases instead.
  */
 #define ASYNC_BACKEND_READY() (BSL_SAL_CoroutineIsSupported())
+
+#ifdef _WIN32
+/*
+ * Windows has no fork(). The cases that the POSIX build runs in a forked child
+ * (to isolate an intended leak, or a crash that is the expected outcome) start
+ * a second copy of the test program instead and read its exit code. The child
+ * runs the same case: the case finds the marker below in its environment and
+ * takes the branch that the POSIX child takes after fork(). The test framework
+ * is fully initialised in the child, so its assertions report normally and its
+ * exit code (0 passed) is the verdict. Non-static: this base is spliced into
+ * every group of the async suites.
+ */
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#include <process.h>
+#include <stdio.h>
+#define ASYNC_TEST_CHILD_ENV "SDV_ASYNC_TEST_CHILD"
+#define ASYNC_TEST_WAIT_MS 10000
+
+/* The Windows runner isolates worker tests by vector. Never tear down a key or
+ * hook while a stuck worker can still access it. The parent bounds the process. */
+void AsyncTestWaitWorker(HANDLE thread)
+{
+    DWORD wait = WaitForSingleObject(thread, ASYNC_TEST_WAIT_MS);
+    if (wait != WAIT_OBJECT_0) {
+        fprintf(stderr, "Async worker wait failed (result=%lu)\n", (unsigned long)wait);
+        _exit(1);
+    }
+}
+
+bool AsyncTestRunNativeWorker(LPTHREAD_START_ROUTINE entry, void *arg)
+{
+    HANDLE thread = CreateThread(NULL, 0, entry, arg, 0, NULL);
+    if (thread == NULL) {
+        return false;
+    }
+    AsyncTestWaitWorker(thread);
+    DWORD code = STILL_ACTIVE;
+    BOOL ok = GetExitCodeThread(thread, &code);
+    (void)CloseHandle(thread);
+    return ok && code == 0;
+}
+
+static int AsyncTestEnvIsChild(void)
+{
+    const char *marker = getenv(ASYNC_TEST_CHILD_ENV);
+    return marker != NULL && marker[0] == '1';
+}
+
+/* True in the child process started by AsyncTestRunChild. */
+int AsyncTestIsChild(void)
+{
+    return AsyncTestEnvIsChild();
+}
+
+/* Runs one case of this program in a child process and reports its exit code.
+ * Returns 0 on success, -1 when the child could not be started or waited for.
+ * The marker is added to the child's environment only: this process keeps its
+ * own, so a case running here is never mistaken for the child. */
+int AsyncTestRunChild(const char *caseName, unsigned long *exitCode)
+{
+    int result = -1;
+    char exePath[MAX_PATH] = {0};
+    char commandLine[MAX_PATH + 128] = {0};
+    char *envBlock = NULL;
+    LPCH parentEnv = NULL;
+    STARTUPINFOA startup;
+    PROCESS_INFORMATION process;
+    SECURITY_ATTRIBUTES nulAttr;
+    HANDLE nulHandle = INVALID_HANDLE_VALUE;
+    DWORD code = STILL_ACTIVE;
+    DWORD exeLen = 0;
+    size_t parentLen = 0;
+    size_t blockLen = 0;
+    int n = 0;
+
+    if (caseName == NULL || exitCode == NULL) {
+        return -1;
+    }
+    *exitCode = (unsigned long)-1;
+    exeLen = GetModuleFileNameA(NULL, exePath, (DWORD)sizeof(exePath));
+    if (exeLen == 0 || exeLen >= (DWORD)sizeof(exePath)) {
+        return -1;
+    }
+    /* The framework selects the cases named on the command line. */
+    n = snprintf(commandLine, sizeof(commandLine), "\"%s\" %s", exePath, caseName);
+    if (n <= 0 || (size_t)n >= sizeof(commandLine)) {
+        return -1;
+    }
+    /* An environment block is a sequence of NUL-terminated strings closed by a
+     * second NUL. The child inherits the whole environment (PATH above all, to
+     * find the DLLs) plus the marker. */
+    parentEnv = GetEnvironmentStringsA();
+    if (parentEnv == NULL) {
+        return -1;
+    }
+    while (parentEnv[parentLen] != '\0' || parentEnv[parentLen + 1] != '\0') {
+        parentLen++;
+    }
+    parentLen += 1;
+    blockLen = parentLen + sizeof(ASYNC_TEST_CHILD_ENV) + 4;
+    envBlock = (char *)malloc(blockLen);
+    if (envBlock == NULL) {
+        goto EXIT;
+    }
+    (void)memcpy(envBlock, parentEnv, parentLen);
+    n = snprintf(envBlock + parentLen, blockLen - parentLen, ASYNC_TEST_CHILD_ENV "=1");
+    if (n <= 0 || (size_t)n >= blockLen - parentLen - 1) {
+        goto EXIT;
+    }
+    envBlock[parentLen + n + 1] = '\0';
+
+    (void)memset(&nulAttr, 0, sizeof(nulAttr));
+    nulAttr.nLength = sizeof(nulAttr);
+    nulAttr.bInheritHandle = TRUE;
+    nulHandle = CreateFileA("NUL", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                            &nulAttr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (nulHandle == INVALID_HANDLE_VALUE) {
+        goto EXIT;
+    }
+    (void)memset(&startup, 0, sizeof(startup));
+    startup.cb = sizeof(startup);
+    startup.dwFlags = STARTF_USESTDHANDLES;
+    startup.hStdInput = nulHandle;
+    startup.hStdOutput = nulHandle;
+    startup.hStdError = nulHandle;
+    (void)memset(&process, 0, sizeof(process));
+    if (!CreateProcessA(exePath, commandLine, NULL, NULL, TRUE, 0U, envBlock, NULL, &startup, &process)) {
+        (void)CloseHandle(nulHandle);
+        goto EXIT;
+    }
+    (void)CloseHandle(nulHandle);
+    (void)CloseHandle(process.hThread);
+    if (WaitForSingleObject(process.hProcess, 60000) != WAIT_OBJECT_0) {
+        (void)TerminateProcess(process.hProcess, (UINT)-1);
+        (void)WaitForSingleObject(process.hProcess, 5000);
+        (void)CloseHandle(process.hProcess);
+        goto EXIT;
+    }
+    if (!GetExitCodeProcess(process.hProcess, &code)) {
+        (void)CloseHandle(process.hProcess);
+        goto EXIT;
+    }
+    (void)CloseHandle(process.hProcess);
+    *exitCode = (unsigned long)code;
+    result = 0;
+EXIT:
+    free(envBlock);
+    if (parentEnv != NULL) {
+        FreeEnvironmentStringsA(parentEnv);
+    }
+    return result;
+}
+#else
+/* Kept as functions rather than macros so that the call sites stay the same on
+ * every platform; no POSIX case calls them. */
+int AsyncTestIsChild(void);
+int AsyncTestRunChild(const char *caseName, unsigned long *exitCode);
+#endif
 
 /* Fixed business return values used across the job fixtures. */
 #define JOB_SYNC_RET   0x1234
@@ -469,13 +636,21 @@ int32_t mockCb(void *arg)
 
 /* Wait object of one mock request. The members are plain descriptors so the
  * type stays portable; only the functions below are platform-specific. */
+#ifdef _WIN32
+/* A Windows socket handle is pointer-sized, so the two ends keep their own type. */
+typedef struct {
+    SOCKET readFd; /* the BSL_ASYNC_NotifyHandle: read end of the socket pair */
+    SOCKET writeFd; /* write end of the socket pair */
+} MockWait;
+#else
 typedef struct {
     int readFd; /* the BSL_ASYNC_NotifyHandle: eventfd or pipe read end */
     int writeFd; /* pipe write end; -1 for eventfd */
 } MockWait;
+#endif
 
-#if defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN)
-/* POSIX waiter primitives, defined at the end of this file. */
+#if defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN) || defined(_WIN32)
+/* Waiter primitives, defined at the end of this file for each platform. */
 int MockWaitOpen(MockWait *w);
 void MockWaitClose(MockWait *w);
 BSL_ASYNC_NotifyHandle MockWaitHandle(const MockWait *w);
@@ -520,7 +695,7 @@ void mockOnComplete(MockReq *r)
         (void)r->cb(r->cbArg);
         return;
     }
-#if defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN)
+#if defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN) || defined(_WIN32)
     MockWaitSignal(&r->wait); /* notify-node path */
 #endif
 }
@@ -580,7 +755,213 @@ int32_t jobFailAfterPause(void *args)
     return JOB_FAIL_RET;
 }
 
-#if defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN)
+#if defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN) || defined(_WIN32)
+#ifdef _WIN32
+#include <windows.h>
+#include <ws2tcpip.h>
+#include <stdio.h>
+
+/* Winsock waits on sockets only, so the wait object is a non-blocking loopback
+ * socket pair and the application's waiter selects on the registered handles.
+ * Same contract as the POSIX fixture: nothing is readable until a signal is
+ * written, and a consume takes every pending signal. */
+static BOOL CALLBACK MockWaitWsaStartupOnce(PINIT_ONCE initOnce, PVOID parameter, PVOID *context)
+{
+    WSADATA wsaData;
+    (void)initOnce;
+    (void)parameter;
+    (void)context;
+    return WSAStartup(MAKEWORD(2, 2), &wsaData) == 0;
+}
+
+static void MockWaitEnsureWsaStartup(void)
+{
+    static INIT_ONCE once = INIT_ONCE_STATIC_INIT;
+    (void)InitOnceExecuteOnce(&once, MockWaitWsaStartupOnce, NULL, NULL);
+}
+
+/* Connects to a listener that is already queued, so the call returns at once. */
+static int MockWaitOpenPair(SOCKET *readEnd, SOCKET *writeEnd)
+{
+    SOCKET listener = INVALID_SOCKET;
+    SOCKET writer = INVALID_SOCKET;
+    SOCKET reader = INVALID_SOCKET;
+    struct sockaddr_in addr;
+    int addrLen = (int)sizeof(addr);
+    u_long nonBlock = 1;
+
+    MockWaitEnsureWsaStartup();
+    (void)memset(&addr, 0, sizeof(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    addr.sin_port = 0; /* the system picks a free port */
+    listener = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (listener == INVALID_SOCKET) {
+        return -1;
+    }
+    if (bind(listener, (struct sockaddr *)&addr, sizeof(addr)) != 0 || listen(listener, 1) != 0 ||
+        getsockname(listener, (struct sockaddr *)&addr, &addrLen) != 0) {
+        (void)closesocket(listener);
+        return -1;
+    }
+    writer = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (writer == INVALID_SOCKET) {
+        (void)closesocket(listener);
+        return -1;
+    }
+    if (connect(writer, (struct sockaddr *)&addr, sizeof(addr)) != 0) {
+        (void)closesocket(listener);
+        (void)closesocket(writer);
+        return -1;
+    }
+    reader = accept(listener, NULL, NULL);
+    (void)closesocket(listener);
+    if (reader == INVALID_SOCKET) {
+        (void)closesocket(writer);
+        return -1;
+    }
+    if (ioctlsocket(reader, FIONBIO, &nonBlock) != 0 || ioctlsocket(writer, FIONBIO, &nonBlock) != 0) {
+        (void)closesocket(reader);
+        (void)closesocket(writer);
+        return -1;
+    }
+    *readEnd = reader;
+    *writeEnd = writer;
+    return 0;
+}
+
+int MockWaitOpen(MockWait *w)
+{
+    SOCKET readEnd = INVALID_SOCKET;
+    SOCKET writeEnd = INVALID_SOCKET;
+    if (w == NULL || MockWaitOpenPair(&readEnd, &writeEnd) != 0) {
+        return -1;
+    }
+    w->readFd = readEnd;
+    w->writeFd = writeEnd;
+    return 0;
+}
+
+/* Idempotent: the node cleanup and the case teardown may both close it. */
+void MockWaitClose(MockWait *w)
+{
+    if (w->readFd != INVALID_SOCKET) {
+        (void)closesocket(w->readFd);
+        w->readFd = INVALID_SOCKET;
+    }
+    if (w->writeFd != INVALID_SOCKET) {
+        (void)closesocket(w->writeFd);
+        w->writeFd = INVALID_SOCKET;
+    }
+}
+
+BSL_ASYNC_NotifyHandle MockWaitHandle(const MockWait *w)
+{
+    return (BSL_ASYNC_NotifyHandle)(uintptr_t)w->readFd;
+}
+
+void MockWaitSignal(MockWait *w)
+{
+    uint64_t one = 1;
+    (void)send(w->writeFd, (const char *)&one, sizeof(one), 0);
+}
+
+void MockWaitConsume(MockWait *w)
+{
+    uint64_t v;
+    /* A stream has no counter to reset: read until nothing is left, which is
+     * what the single eventfd read does on Linux. */
+    while (recv(w->readFd, (char *)&v, sizeof(v), 0) > 0) {
+        /* drain */
+    }
+}
+
+/* Application-side waiter registration set: the handles actually
+ * registered in the waiter, maintained from the change window. */
+#define WAIT_SET_CAP 8
+typedef struct {
+    BSL_ASYNC_NotifyHandle items[WAIT_SET_CAP];
+    uint32_t count;
+} WaitSet;
+
+WaitSet g_waitSet = {{0}, 0};
+
+int AppWaitInit(void)
+{
+    g_waitSet.count = 0;
+    return 0;
+}
+
+void AppWaitDeinit(void)
+{
+    g_waitSet.count = 0;
+}
+
+int AppWaitAdd(BSL_ASYNC_NotifyHandle h)
+{
+    if (g_waitSet.count >= WAIT_SET_CAP) {
+        return -1;
+    }
+    g_waitSet.items[g_waitSet.count++] = h;
+    return 0;
+}
+
+int AppWaitRemove(BSL_ASYNC_NotifyHandle h)
+{
+    uint32_t i;
+    int found = 0;
+    for (i = 0; i < g_waitSet.count; i++) {
+        if (found) {
+            g_waitSet.items[i - 1] = g_waitSet.items[i];
+        } else if (g_waitSet.items[i] == h) {
+            found = 1;
+        }
+    }
+    if (found) {
+        g_waitSet.count--;
+    }
+    return found ? 0 : -1;
+}
+
+int AppWaitContains(BSL_ASYNC_NotifyHandle h)
+{
+    uint32_t i;
+    for (i = 0; i < g_waitSet.count; i++) {
+        if (g_waitSet.items[i] == h) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* Wait until one registered handle is ready: returns the ready handle, or
+ * 0 on timeout / when nothing is registered. */
+BSL_ASYNC_NotifyHandle AppWaitWait(int timeoutMs)
+{
+    fd_set readFds;
+    struct timeval tv;
+    uint32_t i;
+    if (g_waitSet.count == 0) {
+        return 0;
+    }
+    FD_ZERO(&readFds);
+    for (i = 0; i < g_waitSet.count; i++) {
+        FD_SET((SOCKET)(uintptr_t)g_waitSet.items[i], &readFds);
+    }
+    tv.tv_sec = timeoutMs / 1000;
+    tv.tv_usec = (timeoutMs % 1000) * 1000;
+    if (select(0, &readFds, NULL, NULL, &tv) < 1) {
+        return 0;
+    }
+    for (i = 0; i < g_waitSet.count; i++) {
+        if (FD_ISSET((SOCKET)(uintptr_t)g_waitSet.items[i], &readFds)) {
+            return g_waitSet.items[i];
+        }
+    }
+    return 0;
+}
+
+#else /* POSIX */
 #include <fcntl.h>
 #include <unistd.h>
 #if defined(HITLS_BSL_SAL_LINUX)
@@ -769,7 +1150,10 @@ BSL_ASYNC_NotifyHandle AppWaitWait(int timeoutMs)
     return 0;
 #endif
 }
+#endif /* _WIN32 vs POSIX */
 
+/* Backend-independent part of the fixture: it only uses the wait object
+ * functions above, which exist on every platform. */
 /* Node reclaim callback: records the call and releases the wait
  * object owned by the request; the idempotent close tolerates the case
  * teardown repeating it. */
@@ -806,4 +1190,4 @@ int32_t mockJobSource(void *args)
     (void)BSL_ASYNC_PauseTask(); /* second pause: wait for the unregister */
     return mockReadResult(r);
 }
-#endif /* HITLS_BSL_SAL_LINUX || HITLS_BSL_SAL_DARWIN */
+#endif /* HITLS_BSL_SAL_LINUX || HITLS_BSL_SAL_DARWIN || _WIN32 */

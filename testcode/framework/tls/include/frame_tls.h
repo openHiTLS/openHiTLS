@@ -118,6 +118,10 @@ HITLS_Ctx *FRAME_GetTlsCtx(const FRAME_LinkObj *linkObj);
 */
 int32_t FRAME_CreateConnection(FRAME_LinkObj *client, FRAME_LinkObj *server, bool isClient, HITLS_HandshakeState state);
 
+/* Control the test handshake callback without exposing the stub object's layout. */
+void FRAME_SetChangeStateStub(int32_t (*callback)(HITLS_Ctx *, uint32_t));
+int32_t FRAME_RealChangeState(HITLS_Ctx *ctx, uint32_t nextState);
+
 /**
  * @brief   Simulate renegotiation
  * @attention Internally invokes HITLS_Write and HITLS_Read to perform renegotiation.
@@ -189,6 +193,11 @@ int32_t FRAME_TrasferMsgBetweenLink(FRAME_LinkObj *linkA, FRAME_LinkObj *linkB);
 */
 
 void FRAME_Init(void);
+
+/* After FRAME_Init, fail the next matching allocation on this thread (size 0 matches any). */
+void FRAME_FailNextAlloc(uint32_t size);
+/* Disarm the fault and report whether the allocator actually returned NULL. */
+bool FRAME_EndAllocFailure(void);
 
 /**
 * @brief Deinitialize the framework

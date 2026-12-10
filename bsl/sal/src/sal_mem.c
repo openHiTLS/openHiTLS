@@ -36,7 +36,8 @@ void *BSL_SAL_Malloc(uint32_t size)
     if (size == 0) {
         return NULL;
     }
-#if defined(HITLS_BSL_SAL_MEM) && (defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN))
+#if defined(HITLS_BSL_SAL_MEM) && \
+    (defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN) || defined(HITLS_BSL_SAL_WINDOWS))
     return SAL_MallocImpl(size);
 #else
     return NULL;
@@ -46,7 +47,8 @@ void *BSL_SAL_Malloc(uint32_t size)
 void BSL_SAL_Free(void *value)
 {
     if (g_memCallback.pfFree == NULL || g_memCallback.pfFree == BSL_SAL_Free) {
-#if defined(HITLS_BSL_SAL_MEM) && (defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN))
+#if defined(HITLS_BSL_SAL_MEM) && \
+    (defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN) || defined(HITLS_BSL_SAL_WINDOWS))
         SAL_FreeImpl(value);
 #endif
         return;
@@ -105,7 +107,8 @@ void *BSL_SAL_Realloc(void *addr, uint32_t newSize, uint32_t oldSize)
 
         return ptr;
     } else {
-#if defined(HITLS_BSL_SAL_MEM) && (defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN))
+#if defined(HITLS_BSL_SAL_MEM) && \
+    (defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN) || defined(HITLS_BSL_SAL_WINDOWS))
         return SAL_ReallocImpl(addr, newSize);
 #else
         return NULL;

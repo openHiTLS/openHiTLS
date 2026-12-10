@@ -47,7 +47,6 @@
 STUB_DEFINE_RET1(void *, BSL_SAL_Malloc, uint32_t);
 STUB_DEFINE_RET2(int32_t, HITLS_X509_CheckKey, HITLS_X509_Cert *, CRYPT_EAL_PkeyCtx *);
 STUB_DEFINE_RET1(int32_t, BSL_SAL_SysTimeGet, BSL_TIME *);
-STUB_DEFINE_RET0(BslUnixTime, BSL_SAL_CurrentSysTimeGet);
 static HITLS_X509_AttrEntry *TestFindCmsAttr(HITLS_X509_Attrs *attrs, BslCid cid)
 {
     if (attrs == NULL) {
@@ -3488,11 +3487,14 @@ EXIT:
     return ret;
 }
 
-static BslUnixTime CmsCertChainVerifyTime(void)
+#if defined(HITLS_PKI_CMS_SIGNEDDATA) && defined(HITLS_PKI_X509_CRL)
+/* Test two fixed dates on either side of the leaf certificate's December 2031 expiration. */
+static BslUnixTime g_cmsVerifyTime;
+static BslUnixTime CmsFixtureTime(void)
 {
-    /* 2026-12-09 UTC is within the fixture certificate validity period. */
-    return 1796774400;
+    return g_cmsVerifyTime;
 }
+#endif
 
 /**
  * @test   SDV_CMS_SIGN_VERIFY_WITH_CERT_CHAIN_CRL_TC001
@@ -3515,7 +3517,6 @@ void SDV_CMS_SIGN_VERIFY_WITH_CERT_CHAIN_CRL_TC001(char *basePath, char *msg)
     SKIP_TEST();
 #else
     TestRandInit();
-    STUB_REPLACE(BSL_SAL_CurrentSysTimeGet, CmsCertChainVerifyTime);
     HITLS_CMS *cms = NULL;
     HITLS_CMS *cms2 = NULL;
     BSL_Buffer encode1 = {0};
@@ -3554,6 +3555,8 @@ void SDV_CMS_SIGN_VERIFY_WITH_CERT_CHAIN_CRL_TC001(char *basePath, char *msg)
         BSL_PARAM_END
     };
     BSL_Buffer msgBuf = {(uint8_t *)msg, strlen(msg)};
+    g_cmsVerifyTime = 1796774400; /* 2026-12-09 UTC */
+    ASSERT_EQ(BSL_SAL_CallBack_Ctrl(BSL_SAL_TIME_GET_UTC_TIME_CB_FUNC, CmsFixtureTime), BSL_SUCCESS);
     cms = HITLS_CMS_ProviderNew(NULL, NULL, BSL_CID_PKCS7_SIGNEDDATA);
     ASSERT_EQ(HITLS_CMS_DataSign(cms, certCtx.pkey1, certCtx.device1Cert, &msgBuf, params), HITLS_PKI_SUCCESS);
     ASSERT_EQ(HITLS_CMS_GenBuff(BSL_FORMAT_ASN1, cms, NULL, &encode1), HITLS_PKI_SUCCESS);
@@ -3571,8 +3574,12 @@ void SDV_CMS_SIGN_VERIFY_WITH_CERT_CHAIN_CRL_TC001(char *basePath, char *msg)
     ASSERT_EQ(HITLS_CMS_DataVerify(cms, &msgBuf, verifyParams, NULL), HITLS_PKI_SUCCESS);
     ASSERT_EQ(HITLS_CMS_DataVerify(cms2, &msgBuf, verifyParams, NULL), HITLS_PKI_SUCCESS);
 
+    g_cmsVerifyTime = 1954454400; /* 2031-12-08 UTC */
+    ASSERT_EQ(HITLS_CMS_DataVerify(cms2, &msgBuf, verifyParams, NULL), HITLS_X509_ERR_VFY_NOTAFTER_EXPIRED);
+    TestErrClear();
+
 EXIT:
-    STUB_RESTORE(BSL_SAL_CurrentSysTimeGet);
+    (void)BSL_SAL_CallBack_Ctrl(BSL_SAL_TIME_GET_UTC_TIME_CB_FUNC, NULL);
     BSL_SAL_FREE(encode1.data);
     BSL_SAL_FREE(encode2.data);
     HITLS_CMS_Free(cms);

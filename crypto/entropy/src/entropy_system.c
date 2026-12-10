@@ -17,7 +17,15 @@
 #ifdef HITLS_CRYPTO_ENTROPY
 
 #include <stdint.h>
+#ifdef HITLS_CRYPTO_ENTROPY_BCRYPT
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#include <bcrypt.h>
+#else
 #include <unistd.h>
+#endif
 #ifdef HITLS_CRYPTO_ENTROPY_DEVRANDOM
 #include <fcntl.h>
 #include <errno.h>
@@ -33,7 +41,13 @@ uint32_t ENTROPY_SysEntropyGet(void *ctx, uint8_t *buf, uint32_t bufLen)
 {
     (void)ctx;
 
-#if defined(HITLS_CRYPTO_ENTROPY_GETENTROPY) || defined(HITLS_CRYPTO_ENTROPY_DEVRANDOM)
+#if defined(HITLS_CRYPTO_ENTROPY_BCRYPT)
+    /* The system-preferred RNG is the kernel CNG generator, available without a provider handle. */
+    if (BCRYPT_SUCCESS(BCryptGenRandom(NULL, buf, bufLen, BCRYPT_USE_SYSTEM_PREFERRED_RNG))) {
+        return bufLen;
+    }
+    return 0;
+#elif defined(HITLS_CRYPTO_ENTROPY_GETENTROPY) || defined(HITLS_CRYPTO_ENTROPY_DEVRANDOM)
     uint32_t res = 0;
 #if defined(HITLS_CRYPTO_ENTROPY_GETENTROPY)
 #if defined(__GNUC__)

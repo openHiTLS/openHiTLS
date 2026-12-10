@@ -146,7 +146,7 @@ typedef struct PidCallback {
 int32_t SAL_PidCallBack_Ctrl(BSL_SAL_CB_FUNC_TYPE type, void *funcCb);
 #endif
 
-#if defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN)
+#if defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN) || defined(HITLS_BSL_SAL_WINDOWS)
 #ifdef HITLS_BSL_SAL_LOCK
 int32_t SAL_RwLockNew(BSL_SAL_ThreadLockHandle *lock);
 
@@ -179,7 +179,7 @@ int32_t SAL_CondTimedwaitMs(BSL_SAL_Mutex condMutex, BSL_SAL_CondVar condVar, in
 int32_t SAL_DeleteCondVar(BSL_SAL_CondVar condVar);
 #endif
 
-int32_t SAL_PthreadRunOnce(BSL_SAL_OnceControl *onceControl, BSL_SAL_ThreadInitRoutine initFunc);
+int32_t SAL_RunOnce(BSL_SAL_OnceControl *onceControl, BSL_SAL_ThreadInitRoutine initFunc);
 #endif
 
 #ifdef __cplusplus

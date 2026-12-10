@@ -22,20 +22,29 @@
 #include <time.h>
 #include <stddef.h>
 #include <sys/types.h>
-#include <regex.h>
 #include <pthread.h>
 #include <unistd.h>
 #include <string.h>
+#ifndef _WIN32
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <netinet/in.h>
 #include <netinet/ip.h>
+#endif
 #include <sys/stat.h>
 #include <fcntl.h>
 #include <errno.h>
+#if defined(_WIN32) && !defined(HITLS_DEFAULT_CA_DIR)
+#include <winsock2.h>
+#include <shlobj.h>
+#endif
+#ifndef _WIN32
 #include <sys/select.h>
+#endif
 #include <sys/time.h>
+#ifndef _WIN32
 #include <sys/ioctl.h>
+#endif
 #include "bsl_sal.h"
 #include "hitls_x509_store_local.h"
 #include "sal_net.h"
@@ -195,6 +204,16 @@ static bool TestMemIsZero(const uint8_t *data, uint32_t len)
     }
     return true;
 }
+#endif
+/* Keep drive-letter colons in the Windows path-list regression. */
+#ifdef _WIN32
+#define SDV_CA_PATHS "C:/ca1;D:/ca2;C:/ca3"
+#define SDV_CA_REPEAT ";C:/ca3"
+#define SDV_CA_EXPECTED {"C:/ca1", "D:/ca2", "C:/ca3"}
+#else
+#define SDV_CA_PATHS "/tmp/ca1:/tmp/ca2:/tmp/ca3"
+#define SDV_CA_REPEAT ":/tmp/ca3"
+#define SDV_CA_EXPECTED {"/tmp/ca1", "/tmp/ca2", "/tmp/ca3"}
 #endif
 /* END_HEADER */
 
@@ -1958,7 +1977,7 @@ void UT_TLS_CFG_LOADVERIFYDIR_MULTI_PATH_TC001(void)
     HITLS_Config *config = HITLS_CFG_NewTLS12Config();
     ASSERT_TRUE(config != NULL);
 
-    const char *multi_path = "/tmp/ca1:/tmp/ca2:/tmp/ca3:/tmp/ca3";
+    const char *multi_path = SDV_CA_PATHS SDV_CA_REPEAT;
     int32_t ret = HITLS_CFG_LoadVerifyDir(config, multi_path);
     ASSERT_TRUE(ret == HITLS_SUCCESS);
 
@@ -1973,7 +1992,7 @@ void UT_TLS_CFG_LOADVERIFYDIR_MULTI_PATH_TC001(void)
     int actual_count = BSL_LIST_COUNT(caPaths);
     ASSERT_TRUE(actual_count == expect_count);
 
-    const char *expect_paths[] = {"/tmp/ca1", "/tmp/ca2", "/tmp/ca3"};
+    const char *expect_paths[] = SDV_CA_EXPECTED;
     for (int i = 0; i < expect_count; ++i) {
         const char *path = (const char *)BSL_LIST_GetIndexNode(i, caPaths);
         ASSERT_TRUE(path != NULL);
@@ -2254,7 +2273,15 @@ void UT_TLS_CFG_LOADDEFAULTCAPATH_TC003(void)
 
     // Construct expected default path
     char expectedPath[MAX_PATH_LEN] = {0};
+#ifdef HITLS_DEFAULT_CA_DIR
+    ret = snprintf(expectedPath, sizeof(expectedPath), "%s", HITLS_DEFAULT_CA_DIR);
+#elif defined(_WIN32)
+    char common[MAX_PATH];
+    ASSERT_EQ(SHGetFolderPathA(NULL, CSIDL_PROGRAM_FILES_COMMON, NULL, SHGFP_TYPE_CURRENT, common), S_OK);
+    ret = snprintf(expectedPath, sizeof(expectedPath), "%s/openHiTLS/ssl/certs", common);
+#else
     ret = snprintf(expectedPath, sizeof(expectedPath), "%s/ssl/certs", OPENHITLSDIR);
+#endif
     ASSERT_TRUE(ret > 0 && (size_t)ret < sizeof(expectedPath));
 
     // Compare the actual path with expected path
@@ -3794,8 +3821,8 @@ void UT_TLS_CFG_LOADVERIFYDIR_MULTI_THREAD_TC001(void)
 {
     FRAME_Init();
     enum { THREAD_COUNT = 8 };
-    const char *multiPath = "/tmp/ca1:/tmp/ca2:/tmp/ca3";
-    const char *expectPaths[] = {"/tmp/ca1", "/tmp/ca2", "/tmp/ca3"};
+    const char *multiPath = SDV_CA_PATHS;
+    const char *expectPaths[] = SDV_CA_EXPECTED;
     pthread_t threads[THREAD_COUNT];
     ConfigPathThreadData threadData[THREAD_COUNT];
     HITLS_Config *config = HITLS_CFG_NewDTLS12Config();

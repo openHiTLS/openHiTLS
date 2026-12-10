@@ -28,10 +28,19 @@
 #include "frame_async.h"
 #include "sim_prov_ctrl.h"
 #include "crypt_errno.h"
-#include <poll.h>
-#include <unistd.h>
 #include <errno.h>
 #include <pthread.h>
+#ifdef _WIN32
+/* The notify object is a loopback socket pair on Windows; Winsock waits on sockets only. */
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <winsock2.h>
+#include <windows.h>
+#else
+#include <poll.h>
+#include <unistd.h>
+#endif
 
 /* ---- cross-case helpers for TC012 / TC019 (kept in the BEGIN_HEADER block
  * per the suite convention: every static definition lives inside
@@ -408,6 +417,57 @@ static bool UserNewTls12PairOpt(CRYPT_EAL_LibCtx *libCtx, HITLS_Config **cfgC, H
  *       returns -1 with errno EAGAIN.
  *    5. Both queries return HITLS_ASYNC_ERR_NOT_PAUSED.
  */
+/* Access to the notify object with the eventfd semantics these cases assert on:
+ * a read returns the signal's 8-byte counter, fails with EAGAIN when no signal is
+ * pending, and - as the eventfd read resets its counter - a drain clears every
+ * signal that piled up. On Windows the object is a loopback socket pair, which
+ * is a stream: a single read would leave later signals behind and make the
+ * "no second notification" checks fail, so the drain loops until it would block. */
+#ifdef _WIN32
+static int32_t UserPollSignal(BSL_ASYNC_NotifyHandle handle, int timeoutMs)
+{
+    fd_set readFds;
+    struct timeval tv;
+    FD_ZERO(&readFds);
+    FD_SET((SOCKET)handle, &readFds);
+    tv.tv_sec = timeoutMs / 1000;
+    tv.tv_usec = (timeoutMs % 1000) * 1000;
+    return select(0, &readFds, NULL, NULL, &tv);
+}
+
+/* Bytes read, or -1 with errno set (EAGAIN when nothing is pending). */
+static int32_t UserReadSignal(BSL_ASYNC_NotifyHandle handle, uint64_t *val)
+{
+    int n = (int)recv((SOCKET)handle, (char *)val, sizeof(*val), 0);
+    if (n < 0) {
+        /* Winsock reports "nothing to read on a non-blocking socket" as WSAEWOULDBLOCK. */
+        errno = (WSAGetLastError() == WSAEWOULDBLOCK) ? EAGAIN : EIO;
+    }
+    return n;
+}
+
+static void UserSleepMs(uint32_t ms)
+{
+    Sleep(ms);
+}
+#else
+static int32_t UserPollSignal(BSL_ASYNC_NotifyHandle handle, int timeoutMs)
+{
+    struct pollfd pfd = {.fd = (int)(uintptr_t)handle, .events = POLLIN, .revents = 0};
+    return poll(&pfd, 1, timeoutMs);
+}
+
+static int32_t UserReadSignal(BSL_ASYNC_NotifyHandle handle, uint64_t *val)
+{
+    return (int32_t)read((int)(uintptr_t)handle, val, sizeof(*val));
+}
+
+static void UserSleepMs(uint32_t ms)
+{
+    (void)usleep(ms * 1000);
+}
+#endif
+
 /* BEGIN_CASE */
 void SDV_TLS_ASYNC_TC001(void)
 {
@@ -474,11 +534,9 @@ void SDV_TLS_ASYNC_TC001(void)
 
     /* step 5: the user's own event loop: poll + read (portable: the notify
      * object is an eventfd on Linux and a pipe elsewhere) */
-    struct pollfd pfd = {.fd = (int)hd[0], .events = POLLIN, .revents = 0};
-    ASSERT_EQ(poll(&pfd, 1, 1000), 1);
-    ASSERT_TRUE((pfd.revents & POLLIN) != 0);
+    ASSERT_EQ(UserPollSignal(hd[0], 1000), 1);
     uint64_t cnt = 0;
-    ssize_t rn = read((int)hd[0], &cnt, sizeof(cnt));
+    int32_t rn = UserReadSignal(hd[0], &cnt);
     ASSERT_TRUE(rn > 0); /* eventfd: 8-byte counter; pipe: >= 1 byte */
 
     /* step 6: same-param resume, drive to completion; PAUSED exactly once */
@@ -486,7 +544,7 @@ void SDV_TLS_ASYNC_TC001(void)
     ASSERT_EQ(ret, HITLS_SUCCESS);
     ASSERT_EQ(ds.pausedCount, 1u);
     /* no second notification: the notify object is drained (EAGAIN) */
-    rn = read((int)hd[0], &cnt, sizeof(cnt));
+    rn = UserReadSignal(hd[0], &cnt);
     ASSERT_EQ(rn, -1);
     ASSERT_EQ(errno, EAGAIN);
 
@@ -844,7 +902,7 @@ void SDV_TLS_ASYNC_TC004(void)
     ASSERT_EQ(FRAME_ASYNC_GetStats(&waitS), FRAME_ASYNC_SUCCESS);
     for (uint32_t spin = 0; spin < 200; spin++) {
         SIM_PROV_STATS cur = {0};
-        (void)usleep(20 * 1000);
+        UserSleepMs(20);
         ASSERT_EQ(FRAME_ASYNC_GetStats(&cur), FRAME_ASYNC_SUCCESS);
         if (cur.notifications - waitS.notifications >= 3) {
             break;
@@ -1289,7 +1347,11 @@ void SDV_TLS_ASYNC_TC007(void)
     BSL_ASYNC_NotifyHandleList l3 = {.handles = hd, .capacity = 1};
     ASSERT_EQ(HITLS_GetAllAsyncNotifyHandles(cc, &l3), HITLS_SUCCESS);
     uint64_t cnt = 0;
-    ASSERT_TRUE(read((int)hd[0], &cnt, sizeof(cnt)) > 0); /* drain the signal */
+    /* drain the signal: every pending signal, so nothing is left for the next wait */
+    ASSERT_TRUE(UserReadSignal(hd[0], &cnt) > 0);
+    while (UserPollSignal(hd[0], 0) > 0) {
+        (void)UserReadSignal(hd[0], &cnt);
+    }
     ret = UserDrivePair(cl, sl, NULL);
     ASSERT_EQ(ret, HITLS_SUCCESS);
 
@@ -2368,7 +2430,11 @@ void SDV_TLS_ASYNC_TC015(void)
     BSL_ASYNC_NotifyHandleList list2 = {.handles = hd, .capacity = 1};
     ASSERT_EQ(HITLS_GetAllAsyncNotifyHandles(sctx, &list2), HITLS_SUCCESS);
     uint64_t cnt = 0;
-    ASSERT_TRUE(read((int)hd[0], &cnt, sizeof(cnt)) > 0); /* drain the signal */
+    /* drain the signal: every pending signal, so nothing is left for the next wait */
+    ASSERT_TRUE(UserReadSignal(hd[0], &cnt) > 0);
+    while (UserPollSignal(hd[0], 0) > 0) {
+        (void)UserReadSignal(hd[0], &cnt);
+    }
 
     ret = UserDrivePair(cl, sl, NULL);
     ASSERT_TRUE(ret != HITLS_SUCCESS);
@@ -2999,7 +3065,7 @@ void SDV_TLS_ASYNC_TC020(void)
     BSL_ASYNC_NotifyHandleList list2 = {.handles = hd, .capacity = 1};
     ASSERT_EQ(HITLS_GetAllAsyncNotifyHandles(sctx, &list2), HITLS_SUCCESS);
     uint64_t cnt = 0;
-    ssize_t rn = read((int)hd[0], &cnt, sizeof(cnt));
+    int32_t rn = UserReadSignal(hd[0], &cnt);
     ASSERT_TRUE(rn > 0);
     ASSERT_TRUE(cnt > 0);
 
@@ -3009,7 +3075,7 @@ void SDV_TLS_ASYNC_TC020(void)
     ASSERT_EQ(FRAME_ASYNC_GetStats(&now), FRAME_ASYNC_SUCCESS);
     ASSERT_EQ(now.submits - base.submits, 1u);
     /* drained: no second notification */
-    ASSERT_EQ(read((int)hd[0], &cnt, sizeof(cnt)), -1);
+    ASSERT_EQ(UserReadSignal(hd[0], &cnt), -1);
     ASSERT_EQ(errno, EAGAIN);
     ASSERT_EQ(HITLS_GetAsyncStatus(sctx, &st), HITLS_ASYNC_ERR_NOT_PAUSED);
 
@@ -3210,14 +3276,13 @@ void SDV_TLS_ASYNC_TC021(int variant)
             ASSERT_EQ(HITLS_GetAllAsyncNotifyHandles(pausedCtx, &capture), HITLS_SUCCESS);
             ASSERT_EQ(capture.numHandles, 1u);
             uint64_t val = 0;
-            struct pollfd pfd = {.fd = (int)hd[0], .events = POLLIN, .revents = 0};
-            ASSERT_EQ(poll(&pfd, 1, 1000), 1);
-            ssize_t rn = read((int)hd[0], &val, sizeof(val));
+            ASSERT_EQ(UserPollSignal(hd[0], 1000), 1);
+            int32_t rn = UserReadSignal(hd[0], &val);
             ASSERT_TRUE(rn > 0);
 #ifdef __linux__
             ASSERT_EQ(val, 1u); /* the eventfd counter holds this operation's single completion */
 #endif
-            rn = read((int)hd[0], &val, sizeof(val));
+            rn = UserReadSignal(hd[0], &val);
             ASSERT_EQ(rn, -1);
             ASSERT_EQ(errno, EAGAIN); /* drained: no second signal for this operation */
         }

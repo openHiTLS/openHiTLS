@@ -112,7 +112,7 @@ BslUnixTime BSL_SAL_CurrentSysTimeGet(void)
     if (g_timeCallBack.pfGetUtcTime != NULL && g_timeCallBack.pfGetUtcTime != BSL_SAL_CurrentSysTimeGet) {
         return g_timeCallBack.pfGetUtcTime();
     }
-#if defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN)
+#if defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN) || defined(HITLS_BSL_SAL_WINDOWS)
     return SAL_TIME_GetSysTime();
 #else
     BSL_ERR_PUSH_ERROR(BSL_SAL_TIME_NO_REG_FUNC);
@@ -385,7 +385,7 @@ int32_t BSL_SAL_UtcTimeToDateConvert(int64_t utcTime, BSL_TIME *sysTime)
         g_timeCallBack.pfUtcTimeToBslTime != BSL_SAL_UtcTimeToDateConvert) {
         return g_timeCallBack.pfUtcTimeToBslTime(utcTime, sysTime);
     }
-#if defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN)
+#if defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN) || defined(HITLS_BSL_SAL_WINDOWS)
     return SAL_TIME_UtcTimeToDateConvert(utcTime, sysTime);
 #else
     return BSL_SAL_TIME_NO_REG_FUNC;
@@ -400,7 +400,7 @@ int32_t BSL_SAL_SysTimeGet(BSL_TIME *sysTime)
     if (g_timeCallBack.pfGetBslTime != NULL && g_timeCallBack.pfGetBslTime != BSL_SAL_SysTimeGet) {
         return g_timeCallBack.pfGetBslTime(sysTime);
     }
-#if defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN)
+#if defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN) || defined(HITLS_BSL_SAL_WINDOWS)
     return SAL_TIME_SysTimeGet(sysTime);
 #else
     return BSL_SAL_TIME_NO_REG_FUNC;
@@ -412,7 +412,7 @@ void BSL_SAL_Sleep(uint32_t time)
     if (g_timeCallBack.pfSleep != NULL && g_timeCallBack.pfSleep != BSL_SAL_Sleep) {
         g_timeCallBack.pfSleep(time);
     }
-#if defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN)
+#if defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN) || defined(HITLS_BSL_SAL_WINDOWS)
     SAL_TIME_Sleep(time);
 #endif
 }
@@ -422,7 +422,7 @@ long BSL_SAL_Tick(void)
     if (g_timeCallBack.pfTick != NULL && g_timeCallBack.pfTick != BSL_SAL_Tick) {
         return g_timeCallBack.pfTick();
     }
-#if defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN)
+#if defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN) || defined(HITLS_BSL_SAL_WINDOWS)
     return SAL_TIME_Tick();
 #else
     BSL_ERR_PUSH_ERROR(BSL_SAL_TIME_NO_REG_FUNC);
@@ -435,7 +435,7 @@ long BSL_SAL_TicksPerSec(void)
     if (g_timeCallBack.pfTicksPerSec != NULL && g_timeCallBack.pfTicksPerSec != BSL_SAL_TicksPerSec) {
         return g_timeCallBack.pfTicksPerSec();
     }
-#if defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN)
+#if defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN) || defined(HITLS_BSL_SAL_WINDOWS)
     return SAL_TIME_TicksPerSec();
 #else
     BSL_ERR_PUSH_ERROR(BSL_SAL_TIME_NO_REG_FUNC);
@@ -449,7 +449,7 @@ uint64_t BSL_SAL_TIME_GetNSec(void)
     if (g_timeCallBack.pfBslGetTimeInNS != NULL && g_timeCallBack.pfBslGetTimeInNS != BSL_SAL_TIME_GetNSec) {
         return g_timeCallBack.pfBslGetTimeInNS();
     }
-#if defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN)
+#if defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN) || defined(HITLS_BSL_SAL_WINDOWS)
     return SAL_TIME_GetNSec();
 #else
     BSL_ERR_PUSH_ERROR(BSL_SAL_TIME_NO_REG_FUNC);

@@ -1543,14 +1543,16 @@ int32_t HITLS_LoadVerifyBuffer(HITLS_Ctx *ctx, const uint8_t *buf,
  * @brief   Load the verification file from the directory.
  *
  * @param   config  [OUT] TLS link configuration
- * @param   path  [IN] Directory path
+ * @param   path  [IN] Directory path, or a list of directory paths separated by ':'
+ *          (by ';' on Windows, where ':' is part of a path)
  * @retval  HITLS_SUCCESS, if successful.
  *          For details about other error codes, see hitls_error.h.
  */
 int32_t HITLS_CFG_LoadVerifyDir(HITLS_Config *config, const char *path);
 
 /**
- * @brief   Load the default CA verification directory path
+ * @brief   Register the configured CA directory for on-demand lookup of hashed PEM files.
+ * @note    On Windows this does not import certificates from the system ROOT store.
  * @param   config  [OUT] TLS link configuration
  * @retval  HITLS_SUCCESS, if successful.
  *          For details about other error codes, see hitls_error.h.

@@ -71,6 +71,8 @@ The build system automatically enables required dependencies when a feature is e
 |Configuration|Description|Recommendation|
 |---|---|---|
 |HITLS_BSL_SAL_LINUX|Use Linux system abstraction layer. Used to adapt Linux system calls. Auto-detected from the build host OS.|Auto-detected; specify explicitly for cross-compilation|
+|HITLS_BSL_SAL_WINDOWS|Use Windows system abstraction layer (Win32 API, MinGW-w64 toolchain). Selected when CMake configures for Windows.|Auto-detected; do not set manually|
+|HITLS_BSL_ASYNC_FIBER|Run the BSL async framework on Win32 fibers. The Windows counterpart of HITLS_BSL_ASYNC_UCONTEXT.|Enabled by default on Windows|
 |HITLS_CRYPTO_AUXVAL|Use auxiliary vector to get CPU features. Requires alternative methods for CPU feature detection. Enabled by default, will be automatically selected based on platform support.|Enable if supported, otherwise disable|
 |HITLS_CRYPTO_ASM_CHECK|Enable assembly code checking. Checks at runtime if CPU supports corresponding instruction set extensions. Automatically enabled when assembly features are enabled.|Auto-detected; enable or disable as needed|
 
@@ -91,6 +93,7 @@ The build system automatically enables required dependencies when a feature is e
 |---|---|---|
 |DRBG_MAX_RESEED_INTERVAL|Maximum interval for DRBG (Deterministic Random Bit Generator) reseeding, default 10000. After generating 10000 random numbers, entropy source must be reacquired for reseeding.|Keep default value of 10000. Larger values reduce random number security, smaller values affect performance|
 |HITLS_CRYPTO_ENTROPY_DEVRANDOM|Use operating system device random number as entropy source. On Linux systems, typically uses /dev/random or /dev/urandom.|Enable if supported|
+|HITLS_CRYPTO_ENTROPY_BCRYPT|Use `BCryptGenRandom` on Windows. With entropy enabled, `OFF` requires another source. If an earlier build cached `OFF` by default, use `-UHITLS_CRYPTO_ENTROPY_BCRYPT` once to restore automatic selection.|Empty selects BCrypt when no other source is enabled.|
 |HITLS_CRYPTO_INIT_RAND_ALG|Initialization random number algorithm for DRBG.|Default value is CRYPT_RAND_SHA256, optional values refer to CRYPT_RAND_AlgId in header file include/crypto/crypt_algid.h|
 
 #### Other Configuration

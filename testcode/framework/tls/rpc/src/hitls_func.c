@@ -18,7 +18,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include <unistd.h>
-#include <arpa/inet.h>
+#include "hlt_socket.h"
 
 #include "uio_base.h"
 #include "bsl_sal.h"
@@ -53,14 +53,14 @@
 #include "rec_wrapper.h"
 
 #define SUCCESS 0
-#define ERROR (-1)
+#define HLT_ERROR (-1)
 #define FUNC_TIME_OUT_SEC 120
 
 #define ASSERT_RETURN(condition, log) \
     do {                              \
         if (!(condition)) {           \
             LOG_ERROR(log);           \
-            return ERROR;             \
+            return HLT_ERROR;             \
         }                             \
     } while (0)
 
@@ -458,7 +458,7 @@ static int32_t GetConfigVauleFromStr(const HitlsConfig *hitlsConfigList, uint32_
         }
         return hitlsConfigList[i].configValue;
     }
-    return ERROR; // The cipher suite does not exist.
+    return HLT_ERROR; // The cipher suite does not exist.
 }
 
 static int8_t HitlsSetConfig(const HitlsConfig *hitlsConfigList, int configListSize, void *ctx,
@@ -472,7 +472,7 @@ static int8_t HitlsSetConfig(const HitlsConfig *hitlsConfigList, int configListS
     uint32_t configSize = 0;
 
     if (strlen(name) >= sizeof(configArray)) {
-        return ERROR;
+        return HLT_ERROR;
     }
     memcpy(configArray, name, strlen(name) + 1);
 
@@ -482,7 +482,7 @@ static int8_t HitlsSetConfig(const HitlsConfig *hitlsConfigList, int configListS
         // Currently, a maximum of 20 cipher suites are supported.
         ASSERT_RETURN(configSize < 20, "Max Support Set 20 Config");
         configValue = GetConfigVauleFromStr(hitlsConfigList, configListSize, token);
-        ASSERT_RETURN(configValue != ERROR, "GetConfigVauleFromStr Error");
+        ASSERT_RETURN(configValue != HLT_ERROR, "GetConfigVauleFromStr Error");
         configValueArray[configSize] = (uint16_t)configValue;
         token = strtok_r(NULL, ":", &rest);
         configSize++;
@@ -508,7 +508,7 @@ static int8_t HitlsSetConfig(const HitlsConfig *hitlsConfigList, int configListS
             break;
         }
         default:
-            ret = ERROR;
+            ret = HLT_ERROR;
     }
 
     ASSERT_RETURN(ret == SUCCESS, "HITLS_CFG_SetXXX Error");
@@ -534,7 +534,7 @@ int HitlsSetCtx(HITLS_Config *outCfg, HLT_Ctx_Config *inCtxCfg)
     if ((inCtxCfg->minVersion != 0) && (inCtxCfg->maxVersion != 0)) {
         LOG_DEBUG("HiTLS Set minVersion is %u maxVersion is %u", inCtxCfg->minVersion, inCtxCfg->maxVersion);
         ret = HITLS_CFG_SetVersion(outCfg, inCtxCfg->minVersion, inCtxCfg->maxVersion);
-        ASSERT_RETURN(ret == SUCCESS, "HITLS_CFG_SetVersion Error ERROR");
+        ASSERT_RETURN(ret == SUCCESS, "HITLS_CFG_SetVersion Error HLT_ERROR");
     }
 #ifdef HITLS_TLS_PROTO_DFX_SERVER_PREFER
     if (inCtxCfg->SupportType == SERVER_CFG_SET_TRUE) {
@@ -548,67 +548,67 @@ int HitlsSetCtx(HITLS_Config *outCfg, HLT_Ctx_Config *inCtxCfg)
     // Setting Renegotiation
     LOG_DEBUG("HiTLS Set Support Renegotiation is %d", inCtxCfg->isSupportRenegotiation);
     ret = HITLS_CFG_SetRenegotiationSupport(outCfg, inCtxCfg->isSupportRenegotiation);
-    ASSERT_RETURN(ret == SUCCESS, "HITLS_CFG_SetRenegotiationSupport ERROR");
+    ASSERT_RETURN(ret == SUCCESS, "HITLS_CFG_SetRenegotiationSupport HLT_ERROR");
     // Whether allow a renegotiation initiated by the client
     LOG_DEBUG("HiTLS Set allow Client Renegotiate is %d", inCtxCfg->allowClientRenegotiate);
     ret = HITLS_CFG_SetClientRenegotiateSupport(outCfg, inCtxCfg->allowClientRenegotiate);
-    ASSERT_RETURN(ret == SUCCESS, "HITLS_CFG_SetClientRenegotiateSupport ERROR");
+    ASSERT_RETURN(ret == SUCCESS, "HITLS_CFG_SetClientRenegotiateSupport HLT_ERROR");
 #endif
 #ifdef HITLS_TLS_FEATURE_CERT_MODE_CLIENT_VERIFY
     // Whether to enable dual-ended verification
     LOG_DEBUG("HiTLS Set Support Client Verify is %d", inCtxCfg->isSupportClientVerify);
     ret = HITLS_CFG_SetClientVerifySupport(outCfg, inCtxCfg->isSupportClientVerify);
-    ASSERT_RETURN(ret == SUCCESS, "HITLS_CFG_SetClientVerifySupport ERROR");
+    ASSERT_RETURN(ret == SUCCESS, "HITLS_CFG_SetClientVerifySupport HLT_ERROR");
 #endif
     LOG_DEBUG("HiTLS Set readAhead is %d", inCtxCfg->readAhead);
     ret = HITLS_CFG_SetReadAhead(outCfg, inCtxCfg->readAhead);
-    ASSERT_RETURN(ret == SUCCESS, "HITLS_CFG_SetReadAhead ERROR");
+    ASSERT_RETURN(ret == SUCCESS, "HITLS_CFG_SetReadAhead HLT_ERROR");
 #ifdef HITLS_TLS_FEATURE_CERT_MODE_CLIENT_VERIFY
     // Indicates whether to allow empty certificate list on the client.
     LOG_DEBUG("HiTLS Set Support Not Client Cert is %d", inCtxCfg->isSupportNoClientCert);
     ret = HITLS_CFG_SetNoClientCertSupport(outCfg, inCtxCfg->isSupportNoClientCert);
-    ASSERT_RETURN(ret == SUCCESS, "HITLS_CFG_SetNoClientCertSupport ERROR");
+    ASSERT_RETURN(ret == SUCCESS, "HITLS_CFG_SetNoClientCertSupport HLT_ERROR");
 #endif
 #ifdef HITLS_TLS_FEATURE_PHA
     // Whether to enable pha
     LOG_DEBUG("HiTLS Set Support pha is %d", inCtxCfg->isSupportPostHandshakeAuth);
     ret = HITLS_CFG_SetPostHandshakeAuthSupport(outCfg, inCtxCfg->isSupportPostHandshakeAuth);
-    ASSERT_RETURN(ret == SUCCESS, "HITLS_CFG_SetPostHandshakeAuth ERROR");
+    ASSERT_RETURN(ret == SUCCESS, "HITLS_CFG_SetPostHandshakeAuth HLT_ERROR");
 #endif
 #ifdef HITLS_TLS_FEATURE_DTLS_CID
     LOG_DEBUG("HiTLS Set Support dtls cid is %d", inCtxCfg->isSupportConnectionId);
     ret = HITLS_CFG_SetDtlsCidSupport(outCfg, inCtxCfg->isSupportConnectionId);
-    ASSERT_RETURN(ret == SUCCESS, "HITLS_CFG_SetDtlsCidSupport ERROR");
+    ASSERT_RETURN(ret == SUCCESS, "HITLS_CFG_SetDtlsCidSupport HLT_ERROR");
 #endif
     // Indicates whether extended master keys are supported.
     LOG_DEBUG("HiTLS Set Support Extend Master Secret is %d", inCtxCfg->emsMode);
     ret = HITLS_CFG_SetExtendedMasterSecretSupport(outCfg, inCtxCfg->emsMode);
-    ASSERT_RETURN(ret == SUCCESS, "HITLS_CFG_SetExtendedMasterSecretSupport ERROR");
+    ASSERT_RETURN(ret == SUCCESS, "HITLS_CFG_SetExtendedMasterSecretSupport HLT_ERROR");
 
 #ifdef HITLS_TLS_CONFIG_KEY_USAGE
     // Support CloseCheckKeyUsage
     LOG_DEBUG("HiTLS Set CloseCheckKeyUsage is false");
     ret = HITLS_CFG_SetCheckKeyUsage(outCfg, inCtxCfg->needCheckKeyUsage);
-    ASSERT_RETURN(ret == SUCCESS, "HITLS_CFG_SetCheckKeyUsage ERROR");
+    ASSERT_RETURN(ret == SUCCESS, "HITLS_CFG_SetCheckKeyUsage HLT_ERROR");
 #endif
 #ifdef HITLS_TLS_FEATURE_SESSION_TICKET
 	// Indicates whether to support sessionTicket.
     LOG_DEBUG("HiTLS Set Support SessionTicket is %d", inCtxCfg->isSupportSessionTicket);
     ret = HITLS_CFG_SetSessionTicketSupport(outCfg, inCtxCfg->isSupportSessionTicket);
-    ASSERT_RETURN(ret == SUCCESS, "HITLS_CFG_SetSessionTicketSupport ERROR");
+    ASSERT_RETURN(ret == SUCCESS, "HITLS_CFG_SetSessionTicketSupport HLT_ERROR");
 #endif
 #ifdef HITLS_TLS_SUITE_CIPHER_CBC
     // Whether encrypt-then-mac is supported
     LOG_DEBUG("HiTLS Set Support EncryptThenMac is %d", inCtxCfg->isEncryptThenMac);
     ret = HITLS_CFG_SetEncryptThenMac(outCfg, inCtxCfg->isEncryptThenMac);
-    ASSERT_RETURN(ret == SUCCESS, "HITLS_CFG_SetEncryptThenMac ERROR");
+    ASSERT_RETURN(ret == SUCCESS, "HITLS_CFG_SetEncryptThenMac HLT_ERROR");
 #endif
     // ECC Point Format Configuration for Asymmetric Algorithms
     if (strncmp("NULL", inCtxCfg->pointFormats, strlen(inCtxCfg->pointFormats)) != 0) {
         LOG_DEBUG("HiTLS Set PoinFormats is %s", inCtxCfg->pointFormats);
         int configListSize = sizeof(g_eccFormatList) / sizeof(g_eccFormatList[0]);
         ret = HitlsSetConfig(g_eccFormatList, configListSize, outCfg, inCtxCfg->pointFormats, POINTFORMAT);
-        ASSERT_RETURN(ret == SUCCESS, "ECC Format ERROR");
+        ASSERT_RETURN(ret == SUCCESS, "ECC Format HLT_ERROR");
     }
 
     // Loading cipher suites
@@ -616,7 +616,7 @@ int HitlsSetCtx(HITLS_Config *outCfg, HLT_Ctx_Config *inCtxCfg)
         LOG_DEBUG("HiTLS Set CipherSuites is %s", inCtxCfg->cipherSuites);
         int configListSize = sizeof(g_cipherSuiteList) / sizeof(g_cipherSuiteList[0]);
         ret = HitlsSetConfig(g_cipherSuiteList, configListSize, outCfg, inCtxCfg->cipherSuites, CIPHER);
-        ASSERT_RETURN(ret == SUCCESS, "Hitls Set Cipher ERROR");
+        ASSERT_RETURN(ret == SUCCESS, "Hitls Set Cipher HLT_ERROR");
     }
 
     // set groups
@@ -624,7 +624,7 @@ int HitlsSetCtx(HITLS_Config *outCfg, HLT_Ctx_Config *inCtxCfg)
         LOG_DEBUG("HiTLS Set Groups is %s", inCtxCfg->groups);
         int configListSize = sizeof(g_groupList) / sizeof(g_groupList[0]);
         ret = HitlsSetConfig(g_groupList, configListSize, outCfg, inCtxCfg->groups, GROUPS);
-        ASSERT_RETURN(ret == SUCCESS, "Hitls Set Group ERROR");
+        ASSERT_RETURN(ret == SUCCESS, "Hitls Set Group HLT_ERROR");
     }
 
     // signature algorithm
@@ -632,14 +632,14 @@ int HitlsSetCtx(HITLS_Config *outCfg, HLT_Ctx_Config *inCtxCfg)
         LOG_DEBUG("HiTLS Set SignAlgorithms is %s", inCtxCfg->signAlgorithms);
         int configListSize = sizeof(g_signatureList) / sizeof(g_signatureList[0]);
         ret = HitlsSetConfig(g_signatureList, configListSize, outCfg, inCtxCfg->signAlgorithms, SIGNATURE);
-        ASSERT_RETURN(ret == SUCCESS, "Hitls Set Signature ERROR");
+        ASSERT_RETURN(ret == SUCCESS, "Hitls Set Signature HLT_ERROR");
     }
 #ifdef HITLS_TLS_FEATURE_SNI
     // sni
     if (strncmp("NULL", inCtxCfg->serverName, strlen(inCtxCfg->serverName)) != 0) {
         LOG_DEBUG("HiTLS Set ServerName is %s", inCtxCfg->serverName);
         ret = HITLS_CFG_SetServerName(outCfg, (uint8_t *)inCtxCfg->serverName, strlen(inCtxCfg->serverName));
-        ASSERT_RETURN(ret == SUCCESS, "Hitls Set ServerName ERROR");
+        ASSERT_RETURN(ret == SUCCESS, "Hitls Set ServerName HLT_ERROR");
     }
     // Register the server_name function callback.
     if (strncmp("NULL", inCtxCfg->sniDealCb, strlen(inCtxCfg->sniDealCb)) != 0) {
@@ -660,7 +660,7 @@ int HitlsSetCtx(HITLS_Config *outCfg, HLT_Ctx_Config *inCtxCfg)
     if (strncmp("NULL", inCtxCfg->alpnList, strlen(inCtxCfg->alpnList)) != 0) {
         LOG_DEBUG("HiTLS Set alpnList is %s", inCtxCfg->alpnList);
         ret = HITLS_CFG_SetAlpnProtos(outCfg, (const uint8_t *)inCtxCfg->alpnList, strlen(inCtxCfg->alpnList));
-        ASSERT_RETURN(ret == SUCCESS, "Hitls Set alpnList ERROR");
+        ASSERT_RETURN(ret == SUCCESS, "Hitls Set alpnList HLT_ERROR");
     }
 
     // Sets the ALPN selection callback on the server.
@@ -733,53 +733,53 @@ int HitlsSetCtx(HITLS_Config *outCfg, HLT_Ctx_Config *inCtxCfg)
     // Sets whether to enable the function of sending handshake messages by flight.
     LOG_DEBUG("HiTLS Set Support isFlightTransmitEnable is %d", inCtxCfg->isFlightTransmitEnable);
     ret = HITLS_CFG_SetFlightTransmitSwitch(outCfg, inCtxCfg->isFlightTransmitEnable);
-    ASSERT_RETURN(ret == SUCCESS, "HITLS_CFG_SetFlightTransmitSwitch ERROR");
+    ASSERT_RETURN(ret == SUCCESS, "HITLS_CFG_SetFlightTransmitSwitch HLT_ERROR");
 #endif
 #ifdef HITLS_TLS_FEATURE_SECURITY
     // Setting the security level
     LOG_DEBUG("HiTLS Set SecurityLevel is %d", inCtxCfg->securitylevel);
     ret = HITLS_CFG_SetSecurityLevel(outCfg, inCtxCfg->securitylevel);
-    ASSERT_RETURN(ret == SUCCESS, "HITLS_CFG_SetSecurityLevel ERROR");
+    ASSERT_RETURN(ret == SUCCESS, "HITLS_CFG_SetSecurityLevel HLT_ERROR");
 #endif
 #ifdef HITLS_TLS_CONFIG_MANUAL_DH
     // Indicates whether the DH key length can be followed by the certificate.
     LOG_DEBUG("HiTLS Set Support DHAuto is %d", inCtxCfg->isSupportDhAuto);
     ret = HITLS_CFG_SetDhAutoSupport(outCfg, inCtxCfg->isSupportDhAuto);
-    ASSERT_RETURN(ret == SUCCESS, "HITLS_CFG_SetDhAutoSupport ERROR");
+    ASSERT_RETURN(ret == SUCCESS, "HITLS_CFG_SetDhAutoSupport HLT_ERROR");
 #endif
 #ifdef HITLS_TLS_PROTO_TLS13
     // TLS1.3 key exchange mode
     if (outCfg->maxVersion == HITLS_VERSION_TLS13) {
         LOG_DEBUG("HiTLS Set keyExchMode is %u", inCtxCfg->keyExchMode);
     ret = HITLS_CFG_SetKeyExchMode(outCfg, inCtxCfg->keyExchMode);
-    ASSERT_RETURN(ret == SUCCESS, "HITLS_CFG_SetKeyExchMode ERROR");
+    ASSERT_RETURN(ret == SUCCESS, "HITLS_CFG_SetKeyExchMode HLT_ERROR");
     }
 #endif
 #ifdef HITLS_TLS_FEATURE_CERT_MODE_VERIFY_PEER
     // Set whether to enable isSupportVerifyNone;
     LOG_DEBUG("HiTLS Set Support pha is %d", inCtxCfg->isSupportVerifyNone);
     ret = HITLS_CFG_SetVerifyNoneSupport(outCfg, inCtxCfg->isSupportVerifyNone);
-    ASSERT_RETURN(ret == SUCCESS, "HITLS_CFG_SetVerifyNoneSupport ERROR");
+    ASSERT_RETURN(ret == SUCCESS, "HITLS_CFG_SetVerifyNoneSupport HLT_ERROR");
 #endif
     LOG_DEBUG("HiTLS Set Empty Record Number is %u", inCtxCfg->emptyRecordsNum);
     ret = HITLS_CFG_SetEmptyRecordsNum(outCfg, inCtxCfg->emptyRecordsNum);
-    ASSERT_RETURN(ret == SUCCESS, "HITLS_CFG_SetEmptyRecordsNum ERROR");
+    ASSERT_RETURN(ret == SUCCESS, "HITLS_CFG_SetEmptyRecordsNum HLT_ERROR");
 
 #ifdef HITLS_TLS_FEATURE_MODE
     // HiTLS Set ModeSupport
     LOG_DEBUG("HiTLS Set ModeSupport is %u", inCtxCfg->modeSupport);
     ret = HITLS_CFG_SetModeSupport(outCfg, inCtxCfg->modeSupport);
-    ASSERT_RETURN(ret == SUCCESS, "HITLS_CFG_SetModeSupport ERROR");
+    ASSERT_RETURN(ret == SUCCESS, "HITLS_CFG_SetModeSupport HLT_ERROR");
 #endif
 
 #if defined(HITLS_TLS_PROTO_TLS_BASIC) || defined(HITLS_TLS_PROTO_DTLS12)
     LOG_DEBUG("HiTLS Set allow Legacy Renegotiate is %d", inCtxCfg->allowLegacyRenegotiate);
     ret = HITLS_CFG_SetLegacyRenegotiateSupport(outCfg, inCtxCfg->allowLegacyRenegotiate);
-    ASSERT_RETURN(ret == SUCCESS, "HITLS_CFG_SetLegacyRenegotiateSupport ERROR");
+    ASSERT_RETURN(ret == SUCCESS, "HITLS_CFG_SetLegacyRenegotiateSupport HLT_ERROR");
 
     LOG_DEBUG("HiTLS Set forbid Legacy Client Renegotiate is %d", inCtxCfg->forbidLegacyClientRenegotiate);
     ret = HITLS_CFG_SetForbidLegacyClientRenegotiate(outCfg, inCtxCfg->forbidLegacyClientRenegotiate);
-    ASSERT_RETURN(ret == SUCCESS, "HITLS_CFG_SetForbidLegacyClientRenegotiate ERROR");
+    ASSERT_RETURN(ret == SUCCESS, "HITLS_CFG_SetForbidLegacyClientRenegotiate HLT_ERROR");
 #endif /* defined(HITLS_TLS_PROTO_TLS_BASIC) || defined(HITLS_TLS_PROTO_DTLS12) */
 #ifdef HITLS_TLS_FEATURE_CERTIFICATE_AUTHORITIES
     if (inCtxCfg->caList != NULL) {
@@ -792,12 +792,12 @@ int HitlsSetCtx(HITLS_Config *outCfg, HLT_Ctx_Config *inCtxCfg)
     // Whether to support middlebox compatibility.
     LOG_DEBUG("HiTLS Set Support middlebox compatibility is %d", inCtxCfg->isMiddleBoxCompat);
     ret = HITLS_CFG_SetMiddleBoxCompat(outCfg, (uint32_t)inCtxCfg->isMiddleBoxCompat);
-    ASSERT_RETURN(ret == SUCCESS, "HITLS_CFG_SetMiddleBoxCompat ERROR");
+    ASSERT_RETURN(ret == SUCCESS, "HITLS_CFG_SetMiddleBoxCompat HLT_ERROR");
 #endif
 #if defined(HITLS_TLS_PROTO_DATAGRAM) && defined(HITLS_BSL_UIO_UDP)
     LOG_DEBUG("HiTLS Set Dtls Cookie Support is %d", inCtxCfg->isSupportDtlsCookieExchange);
     ret = HITLS_CFG_SetDtlsCookieExchangeSupport(outCfg, (uint32_t)inCtxCfg->isSupportDtlsCookieExchange);
-    ASSERT_RETURN(ret == SUCCESS, "HITLS_CFG_SetDtlsCookieExchangeSupport ERROR");
+    ASSERT_RETURN(ret == SUCCESS, "HITLS_CFG_SetDtlsCookieExchangeSupport HLT_ERROR");
 #endif
 #ifdef HITLS_TLS_MAINTAIN_KEYLOG
     // Set the keylogcb callback function on the server.
@@ -870,7 +870,7 @@ int HitlsSetSsl(void *ssl, HLT_Ssl_Config *sslConfig)
     if (ret != SUCCESS) {
         LOG_ERROR("BSL_UIO_SET_FD Fail");
         BSL_UIO_Free(uio);
-        return ERROR;
+        return HLT_ERROR;
     }
 
     if (BSL_UIO_GetTransportType(uio) == BSL_UIO_UDP) {
@@ -888,7 +888,7 @@ int HitlsSetSsl(void *ssl, HLT_Ssl_Config *sslConfig)
                 LOG_ERROR("BSL_UIO_SET_PEER_IP_ADDR failed %d\n", addrlen);
                 SAL_SockAddrFree(serverAddr);
                 BSL_UIO_Free(uio);
-                return ERROR;
+                return HLT_ERROR;
             }
         }
         SAL_SockAddrFree(serverAddr);
@@ -900,7 +900,7 @@ int HitlsSetSsl(void *ssl, HLT_Ssl_Config *sslConfig)
     if (ret != SUCCESS) {
         LOG_ERROR("HITLS_SetUio Fail");
         BSL_UIO_Free(uio);
-        return ERROR;
+        return HLT_ERROR;
     }
 
     // Release the UIO to prevent memory leakage.

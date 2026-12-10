@@ -16,7 +16,6 @@
 #include "hitls_build.h"
 #ifdef HITLS_BSL_UIO_TCP
 
-#include <unistd.h>
 #include <string.h>
 #include "bsl_binlog_id.h"
 #include "bsl_err_internal.h"

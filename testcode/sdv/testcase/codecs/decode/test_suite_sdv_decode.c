@@ -39,17 +39,16 @@
 #include "eal_pkey.h"
 /* END_HEADER */
 
-/* ============================================================================
- * Stub Definitions
- * ============================================================================ */
-STUB_DEFINE_RET1(void *, BSL_SAL_Malloc, uint32_t);
+#ifdef HITLS_CRYPTO_PROVIDER
+static bool g_failAllocCalled;
 
-
-void *malloc_fail(uint32_t size)
+static void *FailAlloc(uint32_t size)
 {
     (void)size;
+    g_failAllocCalled = true;
     return NULL;
 }
+#endif
 
 #if defined(HITLS_CRYPTO_KEY_DECODE_CHAIN) && defined(HITLS_CRYPTO_PROVIDER) && defined(HITLS_CRYPTO_RSA)
 STUB_DEFINE_RET4(int32_t, CRYPT_EAL_GetPkeyAlgInfo, CRYPT_EAL_LibCtx *, int32_t, const char *,
@@ -481,6 +480,7 @@ void SDV_CRYPT_DECODE_POOL_NEW_CTX_API_TC001(void)
 #ifndef HITLS_CRYPTO_PROVIDER
     SKIP_TEST();
 #else
+    TestMemInit();
     CRYPT_DECODER_PoolCtx *poolCtx = CRYPT_DECODE_PoolNewCtx(NULL, NULL, CRYPT_PKEY_RSA, "PEM", "PRIKEY_RSA");
     ASSERT_TRUE(poolCtx != NULL);
 
@@ -489,16 +489,22 @@ void SDV_CRYPT_DECODE_POOL_NEW_CTX_API_TC001(void)
 
     CRYPT_DECODE_PoolFreeCtx(NULL);
 
-    /* Test with malloc failed */
-    STUB_REPLACE(BSL_SAL_Malloc, malloc_fail);
-
-    TestMemInit();
+    /* Use the SAL callback to catch allocations across library boundaries. */
+    g_failAllocCalled = false;
+    ASSERT_EQ(BSL_SAL_CallBack_Ctrl(BSL_SAL_MEM_MALLOC, FailAlloc), BSL_SUCCESS);
 
     poolCtx = CRYPT_DECODE_PoolNewCtx(NULL, NULL, CRYPT_PKEY_RSA, "PEM", "PRIKEY_RSA");
     ASSERT_TRUE(poolCtx == NULL);
+    ASSERT_TRUE(g_failAllocCalled);
+
+    ASSERT_EQ(BSL_SAL_CallBack_Ctrl(BSL_SAL_MEM_MALLOC, NULL), BSL_SUCCESS);
+    TestMemInit();
+    poolCtx = CRYPT_DECODE_PoolNewCtx(NULL, NULL, CRYPT_PKEY_RSA, "PEM", "PRIKEY_RSA");
+    ASSERT_TRUE(poolCtx != NULL);
 
 EXIT:
-    STUB_RESTORE(BSL_SAL_Malloc);
+    (void)BSL_SAL_CallBack_Ctrl(BSL_SAL_MEM_MALLOC, NULL);
+    TestMemInit();
     CRYPT_DECODE_PoolFreeCtx(poolCtx);
 #endif
 }

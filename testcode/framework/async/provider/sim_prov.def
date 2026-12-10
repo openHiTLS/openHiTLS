@@ -1,0 +1,6 @@
+; Windows counterpart of sim_prov.map / sim_prov_exports.txt: the simulation
+; provider exposes exactly one entry point, the provider init function, so that
+; none of its internal symbols collide with the executable or the library DLLs.
+LIBRARY async_sim_provider
+EXPORTS
+    CRYPT_EAL_ProviderInit

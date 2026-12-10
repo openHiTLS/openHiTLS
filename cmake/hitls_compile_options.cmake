@@ -75,7 +75,7 @@ if(_HAS_STACK_CLASH_PROTECTION)
 endif()
 
 # -fcf-protection=full: Intel CET (IBT + shadow stack) to defeat ROP/JOP attacks.
-if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|x86|i[3-6]86|amd64")
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|x86|i[3-6]86|amd64|AMD64")
     check_c_compiler_flag(-fcf-protection=full _HAS_CF_PROTECTION)
     if(_HAS_CF_PROTECTION)
         list(APPEND _hitls_compile_options_list -fcf-protection=full)
@@ -98,7 +98,60 @@ execute_process(
     ERROR_VARIABLE  _hitls_linker_version
     OUTPUT_STRIP_TRAILING_WHITESPACE
 )
-if(_hitls_linker_version MATCHES "GNU gold|GNU ld|GNU Binutils")
+if(WIN32)
+    # Do not mark SAL definitions as DLL imports.
+    add_compile_definitions(HITLS_BUILDING_BSL)
+    # Set the Windows SDK target on the compiler command line, preserving caller overrides.
+    get_directory_property(_hitls_defs COMPILE_DEFINITIONS)
+    if(NOT "${_hitls_defs}" MATCHES "(^|;)_WIN32_WINNT(=|;|$)" AND
+       NOT CMAKE_C_FLAGS MATCHES "-D[ ]*_WIN32_WINNT(=| |$)")
+        if(CMAKE_CONFIGURATION_TYPES)
+            foreach(_config IN LISTS CMAKE_CONFIGURATION_TYPES)
+                string(TOUPPER "${_config}" _upper)
+                if(NOT CMAKE_C_FLAGS_${_upper} MATCHES "-D[ ]*_WIN32_WINNT(=| |$)")
+                    add_compile_definitions("$<$<CONFIG:${_config}>:_WIN32_WINNT=0x0601>")
+                endif()
+            endforeach()
+        else()
+            string(TOUPPER "${CMAKE_BUILD_TYPE}" _upper)
+            if(NOT CMAKE_C_FLAGS_${_upper} MATCHES "-D[ ]*_WIN32_WINNT(=| |$)")
+                add_compile_definitions(_WIN32_WINNT=0x0601)
+            endif()
+        endif()
+    endif()
+    add_compile_options("SHELL:-include \"${CMAKE_CURRENT_LIST_DIR}/../config/macro_config/hitls_windows.h\"")
+    # PE/COFF targets (MinGW-w64): the ELF options (-pie, -z relro/now/noexecstack, --build-id)
+    # do not apply. --dynamicbase and --high-entropy-va enable ASLR, --nxcompat enables DEP.
+    # Probe a protected object without passing the protector flag to the linker.
+    # Recent MinGW CRTs supply the symbols themselves. Older ones need the driver's libssp.
+    if(CMAKE_TRY_COMPILE_TARGET_TYPE STREQUAL "STATIC_LIBRARY")
+        # Without a link test we cannot assume the runtime supplies the symbols.
+        set(_hitls_crt_has_ssp FALSE)
+    else()
+        include(CheckCSourceCompiles)
+        include(CMakePushCheckState)
+        cmake_push_check_state(RESET)
+        set(CMAKE_REQUIRED_DEFINITIONS -fstack-protector-strong)
+        check_c_source_compiles("int main(int argc, char **argv) {
+            volatile char buf[32];
+            (void)argv;
+            buf[argc & 31] = 0;
+            return buf[argc & 31];
+        }" _hitls_crt_has_ssp)
+        cmake_pop_check_state()
+    endif()
+    if(NOT _hitls_crt_has_ssp)
+        list(APPEND _hitls_public_link_flags_list -fstack-protector-strong)
+    endif()
+    list(APPEND _hitls_public_link_flags_list
+        -Wl,--dynamicbase
+        -Wl,--nxcompat
+    )
+    if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+        list(APPEND _hitls_public_link_flags_list -Wl,--high-entropy-va)
+    endif()
+    list(APPEND _hitls_shared_link_flags_list -Wl,--no-undefined)
+elseif(_hitls_linker_version MATCHES "GNU gold|GNU ld|GNU Binutils")
     list(APPEND _hitls_exe_link_flags_list -pie)
     list(APPEND _hitls_public_link_flags_list
         -Wl,-z,noexecstack

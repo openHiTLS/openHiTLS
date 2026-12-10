@@ -29,7 +29,7 @@
 #include <string.h>
 
 #define SUCCESS 0
-#define ERROR (-1)
+#define HLT_ERROR (-1)
 
 uint64_t g_cmdIndex = 0;
 pthread_mutex_t g_cmdMutex = PTHREAD_MUTEX_INITIALIZER;
@@ -38,7 +38,7 @@ pthread_mutex_t g_cmdMutex = PTHREAD_MUTEX_INITIALIZER;
     do {                              \
         if (!(condition)) {           \
             LOG_ERROR(log);           \
-            return ERROR;             \
+            return HLT_ERROR;             \
         }                             \
     } while (0)
 
@@ -72,9 +72,9 @@ int HLT_RpcProviderTlsNewCtx(HLT_Process *peerProcess, TLS_VERSION tlsVersion, b
     ControlChannelBuf *dataBuf = (ControlChannelBuf *)malloc(sizeof(ControlChannelBuf));
     if (dataBuf == NULL) {
         LOG_ERROR("Failed to allocate ControlChannelBuf");
-        return ERROR;
+        return HLT_ERROR;
     }
-   int result = ERROR;
+   int result = HLT_ERROR;
     uint32_t offset = 0;
 
     if (!(peerProcess->remoteFlag == 1)) {
@@ -196,10 +196,10 @@ int HLT_RpcTlsNewCtx(HLT_Process *peerProcess, TLS_VERSION tlsVersion, bool isCl
     ControlChannelBuf *dataBuf = (ControlChannelBuf *)malloc(sizeof(ControlChannelBuf));
     if (dataBuf == NULL) {
         LOG_ERROR("Failed to allocate ControlChannelBuf");
-        return ERROR;
+        return HLT_ERROR;
     }
 
-    int result = ERROR;
+    int result = HLT_ERROR;
 
     if (!(peerProcess->remoteFlag == 1)) {
         LOG_ERROR("Only Remote Process Support Call HLT_RpcTlsNewCtx");
@@ -250,10 +250,10 @@ int HLT_RpcTlsSetCtx(HLT_Process *peerProcess, int ctxId, HLT_Ctx_Config *config
     ControlChannelBuf *dataBuf = (ControlChannelBuf *)malloc(sizeof(ControlChannelBuf));
     if (dataBuf == NULL) {
         LOG_ERROR("Failed to allocate ControlChannelBuf");
-        return ERROR;
+        return HLT_ERROR;
     }
 
-    int result = ERROR;
+    int result = HLT_ERROR;
 
     if (!(peerProcess->remoteFlag ==  1)) {
         LOG_ERROR("Only Remote Process Support Call HLT_RpcTlsSetCtx");
@@ -333,10 +333,10 @@ int HLT_RpcTlsNewSsl(HLT_Process *peerProcess, int ctxId)
     ControlChannelBuf *dataBuf = (ControlChannelBuf *)malloc(sizeof(ControlChannelBuf));
     if (dataBuf == NULL) {
         LOG_ERROR("Failed to allocate ControlChannelBuf");
-        return ERROR;
+        return HLT_ERROR;
     }
 
-    int result = ERROR;
+    int result = HLT_ERROR;
 
     if (!(peerProcess->remoteFlag ==  1)) {
         LOG_ERROR("Only Remote Process Support Call HLT_RpcTlsNewSsl");
@@ -389,10 +389,10 @@ int HLT_RpcTlsSetSsl(HLT_Process *peerProcess, int sslId, HLT_Ssl_Config *config
     ControlChannelBuf *dataBuf = (ControlChannelBuf *)malloc(sizeof(ControlChannelBuf));
     if (dataBuf == NULL) {
         LOG_ERROR("Failed to allocate ControlChannelBuf");
-        return ERROR;
+        return HLT_ERROR;
     }
 
-    int result = ERROR;
+    int result = HLT_ERROR;
 
     if (!(peerProcess->remoteFlag ==  1)) {
         LOG_ERROR("Only Remote Process Support Call HLT_RpcTlsSetSsl");
@@ -444,9 +444,9 @@ int HLT_RpcTlsListen(HLT_Process *peerProcess, int sslId)
     ControlChannelBuf *dataBuf = (ControlChannelBuf *)malloc(sizeof(ControlChannelBuf));
     if (dataBuf == NULL) {
         LOG_ERROR("Failed to allocate ControlChannelBuf");
-        return ERROR;
+        return HLT_ERROR;
     }
-    int result = ERROR;
+    int result = HLT_ERROR;
     srcProcess = GetProcess();
 
     if (!(peerProcess->remoteFlag == 1)) {
@@ -489,9 +489,9 @@ int HLT_RpcTlsAccept(HLT_Process *peerProcess, int sslId)
     ControlChannelBuf *dataBuf = (ControlChannelBuf *)malloc(sizeof(ControlChannelBuf));
     if (dataBuf == NULL) {
         LOG_ERROR("Failed to allocate ControlChannelBuf");
-        return ERROR;
+        return HLT_ERROR;
     }
-    int result = ERROR;
+    int result = HLT_ERROR;
     srcProcess = GetProcess();
 
     if (!(peerProcess->remoteFlag ==  1)) {
@@ -529,7 +529,7 @@ static int BytesToHexString(const uint8_t *buf, uint8_t bufLen, char *hex, uint3
 {
     static const char hexTable[] = "0123456789abcdef";
     if ((bufLen > 0 && buf == NULL) || hex == NULL || hexLen < (uint32_t)bufLen * 2u + 1u) {
-        return ERROR;
+        return HLT_ERROR;
     }
     for (uint8_t i = 0; i < bufLen; i++) {
         hex[i * 2u] = hexTable[buf[i] >> 4u];
@@ -549,10 +549,10 @@ int HLT_RpcTlsSetDtlsCid(HLT_Process *peerProcess, int sslId, const uint8_t *cid
     ControlChannelBuf *dataBuf = (ControlChannelBuf *)malloc(sizeof(ControlChannelBuf));
     if (dataBuf == NULL) {
         LOG_ERROR("Failed to allocate ControlChannelBuf");
-        return ERROR;
+        return HLT_ERROR;
     }
 
-    int result = ERROR;
+    int result = HLT_ERROR;
 
     if (!(peerProcess->remoteFlag == 1)) {
         LOG_ERROR("Only Remote Process Support Call HLT_RpcTlsSetDtlsCid");
@@ -607,10 +607,10 @@ int HLT_RpcTlsRequestConnectionId(HLT_Process *peerProcess, int sslId, uint8_t n
     ControlChannelBuf *dataBuf = (ControlChannelBuf *)malloc(sizeof(ControlChannelBuf));
     if (dataBuf == NULL) {
         LOG_ERROR("Failed to allocate ControlChannelBuf");
-        return ERROR;
+        return HLT_ERROR;
     }
 
-    int result = ERROR;
+    int result = HLT_ERROR;
 
     if (!(peerProcess->remoteFlag == 1)) {
         LOG_ERROR("Only Remote Process Support Call HLT_RpcTlsRequestConnectionId");
@@ -679,10 +679,10 @@ int HLT_RpcTlsConnect(HLT_Process *peerProcess, int sslId)
     ControlChannelBuf *dataBuf = (ControlChannelBuf *)malloc(sizeof(ControlChannelBuf));
     if (dataBuf == NULL) {
         LOG_ERROR("Failed to allocate ControlChannelBuf");
-        return ERROR;
+        return HLT_ERROR;
     }
 
-    int result = ERROR;
+    int result = HLT_ERROR;
 
     if (!(peerProcess->remoteFlag ==  1)) {
         LOG_ERROR("Only Remote Process Support Call HLT_RpcTlsConnect");
@@ -732,10 +732,10 @@ int HLT_RpcTlsConnectUnBlock(HLT_Process *peerProcess, int sslId)
     ControlChannelBuf *dataBuf = (ControlChannelBuf *)malloc(sizeof(ControlChannelBuf));
     if (dataBuf == NULL) {
         LOG_ERROR("Failed to allocate ControlChannelBuf");
-        return ERROR;
+        return HLT_ERROR;
     }
 
-    int result = ERROR;
+    int result = HLT_ERROR;
 
     if (!(peerProcess->remoteFlag == 1)) {
         LOG_ERROR("Only Remote Process Support Call HLT_RpcTlsConnect");
@@ -791,10 +791,10 @@ int HLT_RpcTlsRead(HLT_Process *peerProcess, int sslId, uint8_t *data, uint32_t 
     ControlChannelBuf *dataBuf = (ControlChannelBuf *)malloc(sizeof(ControlChannelBuf));
     if (dataBuf == NULL) {
         LOG_ERROR("Failed to allocate ControlChannelBuf");
-        return ERROR;
+        return HLT_ERROR;
     }
 
-    int result = ERROR;
+    int result = HLT_ERROR;
 
     if (!(peerProcess->remoteFlag == 1)) {
         LOG_ERROR("Only Remote Process Support Call HLT_RpcTlsRead");
@@ -857,10 +857,10 @@ int HLT_RpcTlsReadUnBlock(HLT_Process *peerProcess, int sslId, uint8_t *data, ui
     ControlChannelBuf *dataBuf = (ControlChannelBuf *)malloc(sizeof(ControlChannelBuf));
     if (dataBuf == NULL) {
         LOG_ERROR("Failed to allocate ControlChannelBuf");
-        return ERROR;
+        return HLT_ERROR;
     }
 
-    int result = ERROR;
+    int result = HLT_ERROR;
 
     if (!(peerProcess->remoteFlag == 1)) {
         LOG_ERROR("Only Remote Process Support Call HLT_RpcTlsRead");
@@ -925,10 +925,10 @@ int HLT_RpcTlsWrite(HLT_Process *peerProcess, int sslId, uint8_t *data, uint32_t
     ControlChannelBuf *dataBuf = (ControlChannelBuf *)malloc(sizeof(ControlChannelBuf));
     if (dataBuf == NULL) {
         LOG_ERROR("Failed to allocate ControlChannelBuf");
-        return ERROR;
+        return HLT_ERROR;
     }
 
-    int result = ERROR;
+    int result = HLT_ERROR;
 
     if (!(peerProcess->remoteFlag == 1)) {
         LOG_ERROR("Only Remote Process Support Call HLT_RpcTlsWrite");
@@ -979,10 +979,10 @@ int HLT_RpcTlsWriteUnBlock(HLT_Process *peerProcess, int sslId, uint8_t *data, u
     ControlChannelBuf *dataBuf = (ControlChannelBuf *)malloc(sizeof(ControlChannelBuf));
     if (dataBuf == NULL) {
         LOG_ERROR("Failed to allocate ControlChannelBuf");
-        return ERROR;
+        return HLT_ERROR;
     }
 
-    int result = ERROR;
+    int result = HLT_ERROR;
 
     if (!(peerProcess->remoteFlag == 1)) {
         LOG_ERROR("Only Remote Process Support Call HLT_RpcTlsWrite");
@@ -1039,9 +1039,9 @@ int HLT_RpcTlsRenegotiate(HLT_Process *peerProcess, int sslId)
     ControlChannelBuf *dataBuf = (ControlChannelBuf *)malloc(sizeof(ControlChannelBuf));
     if (dataBuf == NULL) {
         LOG_ERROR("Failed to allocate ControlChannelBuf");
-        return ERROR;
+        return HLT_ERROR;
     }
-    int result = ERROR;
+    int result = HLT_ERROR;
     CmdData expectCmdData = {0};
     srcProcess = GetProcess();
 
@@ -1093,9 +1093,9 @@ int HLT_RpcTlsVerifyClientPostHandshake(HLT_Process *peerProcess, int sslId)
     ControlChannelBuf *dataBuf = (ControlChannelBuf *)malloc(sizeof(ControlChannelBuf));
     if (dataBuf == NULL) {
         LOG_ERROR("Failed to allocate ControlChannelBuf");
-        return ERROR;
+        return HLT_ERROR;
     }
-    int result = ERROR;
+    int result = HLT_ERROR;
     CmdData expectCmdData = {0};
     srcProcess = GetProcess();
 
@@ -1146,10 +1146,10 @@ int HLT_RpcDataChannelConnect(HLT_Process *peerProcess, DataChannelParam *channe
     ControlChannelBuf *dataBuf = (ControlChannelBuf *)malloc(sizeof(ControlChannelBuf));
     if (dataBuf == NULL) {
         LOG_ERROR("Failed to allocate ControlChannelBuf");
-        return ERROR;
+        return HLT_ERROR;
     }
 
-    int result = ERROR;
+    int result = HLT_ERROR;
 
     if (!(peerProcess->remoteFlag == 1)) {
         LOG_ERROR("Only Remote Process Support Call HLT_RpcDataChannelConnect");
@@ -1202,9 +1202,9 @@ int HLT_RpcDataChannelBind(HLT_Process *peerProcess, DataChannelParam *channelPa
     ControlChannelBuf *dataBuf = (ControlChannelBuf *)malloc(sizeof(ControlChannelBuf));
     if (dataBuf == NULL) {
         LOG_ERROR("Failed to allocate ControlChannelBuf");
-        return ERROR;
+        return HLT_ERROR;
     }
-    int result = ERROR;
+    int result = HLT_ERROR;
     if (!(peerProcess->remoteFlag ==  1)) {
         LOG_ERROR("Only Remote Process Support Call HLT_RpcDataChannelBind");
         goto cleanup;
@@ -1252,10 +1252,10 @@ int HLT_RpcDataChannelAccept(HLT_Process *peerProcess, DataChannelParam *channel
     ControlChannelBuf *dataBuf = (ControlChannelBuf *)malloc(sizeof(ControlChannelBuf));
     if (dataBuf == NULL) {
         LOG_ERROR("Failed to allocate ControlChannelBuf");
-        return ERROR;
+        return HLT_ERROR;
     }
 
-    int result = ERROR;
+    int result = HLT_ERROR;
 
     if (!(peerProcess->remoteFlag == 1)) {
         LOG_ERROR("Only Remote Process Support Call HLT_RpcDataChannelAccept");
@@ -1311,10 +1311,10 @@ int HLT_RpcTlsRegCallback(HLT_Process *peerProcess, TlsCallbackType type)
     ControlChannelBuf *dataBuf = (ControlChannelBuf *)malloc(sizeof(ControlChannelBuf));
     if (dataBuf == NULL) {
         LOG_ERROR("Failed to allocate ControlChannelBuf");
-        return ERROR;
+        return HLT_ERROR;
     }
 
-    int result = ERROR;
+    int result = HLT_ERROR;
 
     if (!(peerProcess->remoteFlag == 1)) {
         LOG_ERROR("Only Remote Process Support Call HLT_RpcTlsRegCallback");
@@ -1365,9 +1365,9 @@ int HLT_RpcProcessExit(HLT_Process *peerProcess)
     ControlChannelBuf *dataBuf = (ControlChannelBuf *)malloc(sizeof(ControlChannelBuf));
     if (dataBuf == NULL) {
         LOG_ERROR("Failed to allocate ControlChannelBuf");
-        return ERROR;
+        return HLT_ERROR;
     }
-    int result = ERROR;
+    int result = HLT_ERROR;
     srcProcess = GetProcess();
 
     if (!(peerProcess->remoteFlag == 1)) {
@@ -1422,9 +1422,9 @@ int HLT_RpcTlsGetStatus(HLT_Process *peerProcess, int sslId)
     ControlChannelBuf *dataBuf = (ControlChannelBuf *)malloc(sizeof(ControlChannelBuf));
     if (dataBuf == NULL) {
         LOG_ERROR("Failed to allocate ControlChannelBuf");
-        return ERROR;
+        return HLT_ERROR;
     }
-    int result = ERROR;
+    int result = HLT_ERROR;
     srcProcess = GetProcess();
 
     pthread_mutex_lock(&g_cmdMutex);
@@ -1474,9 +1474,9 @@ int HLT_RpcTlsGetAlertFlag(HLT_Process *peerProcess, int sslId)
     ControlChannelBuf *dataBuf = (ControlChannelBuf *)malloc(sizeof(ControlChannelBuf));
     if (dataBuf == NULL) {
         LOG_ERROR("Failed to allocate ControlChannelBuf");
-        return ERROR;
+        return HLT_ERROR;
     }
-    int result = ERROR;
+    int result = HLT_ERROR;
     srcProcess = GetProcess();
 
     pthread_mutex_lock(&g_cmdMutex);
@@ -1526,9 +1526,9 @@ int HLT_RpcTlsGetAlertLevel(HLT_Process *peerProcess, int sslId)
     ControlChannelBuf *dataBuf = (ControlChannelBuf *)malloc(sizeof(ControlChannelBuf));
     if (dataBuf == NULL) {
         LOG_ERROR("Failed to allocate ControlChannelBuf");
-        return ERROR;
+        return HLT_ERROR;
     }
-    int result = ERROR;
+    int result = HLT_ERROR;
     srcProcess = GetProcess();
 
     pthread_mutex_lock(&g_cmdMutex);
@@ -1578,9 +1578,9 @@ int HLT_RpcTlsGetAlertDescription(HLT_Process *peerProcess, int sslId)
     ControlChannelBuf *dataBuf = (ControlChannelBuf *)malloc(sizeof(ControlChannelBuf));
     if (dataBuf == NULL) {
         LOG_ERROR("Failed to allocate ControlChannelBuf");
-        return ERROR;
+        return HLT_ERROR;
     }
-    int result = ERROR;
+    int result = HLT_ERROR;
     srcProcess = GetProcess();
 
     pthread_mutex_lock(&g_cmdMutex);
@@ -1626,9 +1626,9 @@ int HLT_RpcTlsClose(HLT_Process *peerProcess, int sslId)
     ControlChannelBuf *dataBuf = (ControlChannelBuf *)malloc(sizeof(ControlChannelBuf));
     if (dataBuf == NULL) {
         LOG_ERROR("Failed to allocate ControlChannelBuf");
-        return ERROR;
+        return HLT_ERROR;
     }
-    int result = ERROR;
+    int result = HLT_ERROR;
     CmdData expectCmdData = {0};
     srcProcess = GetProcess();
 
@@ -1679,9 +1679,9 @@ int HLT_RpcFreeResFormSsl(HLT_Process *peerProcess, int sslId)
     ControlChannelBuf *dataBuf = (ControlChannelBuf *)malloc(sizeof(ControlChannelBuf));
     if (dataBuf == NULL) {
         LOG_ERROR("Failed to allocate ControlChannelBuf");
-        return ERROR;
+        return HLT_ERROR;
     }
-    int result = ERROR;
+    int result = HLT_ERROR;
     CmdData expectCmdData = {0};
     srcProcess = GetProcess();
 
@@ -1732,9 +1732,9 @@ int HLT_RpcSctpClose(HLT_Process *peerProcess, int fd)
     ControlChannelBuf *dataBuf = (ControlChannelBuf *)malloc(sizeof(ControlChannelBuf));
     if (dataBuf == NULL) {
         LOG_ERROR("Failed to allocate ControlChannelBuf");
-        return ERROR;
+        return HLT_ERROR;
     }
-    int result = ERROR;
+    int result = HLT_ERROR;
     CmdData expectCmdData = {0};
     srcProcess = GetProcess();
 
@@ -1784,9 +1784,9 @@ int HLT_RpcCloseFd(HLT_Process *peerProcess, int fd, int linkType)
     ControlChannelBuf *dataBuf = (ControlChannelBuf *)malloc(sizeof(ControlChannelBuf));
     if (dataBuf == NULL) {
         LOG_ERROR("Failed to allocate ControlChannelBuf");
-        return ERROR;
+        return HLT_ERROR;
     }
-    int result = ERROR;
+    int result = HLT_ERROR;
     srcProcess = GetProcess();
 
     if (!(peerProcess->remoteFlag == 1)) {
@@ -1831,9 +1831,9 @@ int HLT_RpcTlsSetMtu(HLT_Process *peerProcess, int sslId, uint16_t mtu)
     ControlChannelBuf *dataBuf = (ControlChannelBuf *)malloc(sizeof(ControlChannelBuf));
     if (dataBuf == NULL) {
         LOG_ERROR("Failed to allocate ControlChannelBuf");
-        return ERROR;
+        return HLT_ERROR;
     }
-    int result = ERROR;
+    int result = HLT_ERROR;
     CmdData expectCmdData = {0};
     srcProcess = GetProcess();
 
@@ -1888,9 +1888,9 @@ int HLT_RpcTlsGetErrorCode(HLT_Process *peerProcess, int sslId)
     ControlChannelBuf *dataBuf = (ControlChannelBuf *)malloc(sizeof(ControlChannelBuf));
     if (dataBuf == NULL) {
         LOG_ERROR("Failed to allocate ControlChannelBuf");
-        return ERROR;
+        return HLT_ERROR;
     }
-    int result = ERROR;
+    int result = HLT_ERROR;
     srcProcess = GetProcess();
 
     pthread_mutex_lock(&g_cmdMutex);

@@ -45,3 +45,8 @@ set_target_properties(frame_async PROPERTIES
 # runtime.
 target_compile_definitions(frame_async PUBLIC
     HITLS_ASYNC_SIM_PROVIDER_DIR="${openHiTLS_SRC}/testcode/output/async_sim_provider")
+
+if(WIN32)
+    # The notify object is a loopback socket pair on Windows; the final link needs Winsock.
+    target_link_libraries(frame_async PUBLIC ws2_32)
+endif()

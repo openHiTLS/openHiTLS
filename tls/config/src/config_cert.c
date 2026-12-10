@@ -1140,6 +1140,14 @@ int32_t HITLS_CFG_FreeKey(HITLS_Config *config, HITLS_CERT_Key *key)
 }
 #if defined(HITLS_TLS_CALLBACK_CERT) || defined(HITLS_TLS_FEATURE_PROVIDER)
 #ifdef HITLS_TLS_CONFIG_CERT_VERIFY_LOCATION
+/* A drive letter puts a colon into every absolute Windows path, so the directory list is
+ * separated by semicolons there. */
+#ifdef HITLS_BSL_SAL_WINDOWS
+#define VERIFY_DIR_LIST_SEPARATOR ';'
+#else
+#define VERIFY_DIR_LIST_SEPARATOR ':'
+#endif
+
 static int32_t LoadVerifyDirAddPath(HITLS_Config *config, HITLS_CERT_Store *store,
     const char *start, size_t len)
 {
@@ -1169,17 +1177,17 @@ int32_t HITLS_CFG_LoadVerifyDir(HITLS_Config *config, const char *path)
     HITLS_CERT_Store *store = SAL_CERT_GET_CERT_STORE(config->certMgrCtx);
 
     /* Single path without separator */
-    if (strchr(path, ':') == NULL) {
+    if (strchr(path, VERIFY_DIR_LIST_SEPARATOR) == NULL) {
         return LoadVerifyDirAddPath(config, store, path, strlen(path));
     }
 
-    /* Multiple colon-separated paths */
+    /* Multiple paths divided by the list separator */
     int32_t ret = HITLS_SUCCESS;
     const char *start = path;
     const char *p = path;
 
     while (*p != '\0') {
-        if (*p == ':') {
+        if (*p == VERIFY_DIR_LIST_SEPARATOR) {
             uint32_t len = (uint32_t)(p - start);
             ret = LoadVerifyDirAddPath(config, store, start, len);
             if (ret != HITLS_SUCCESS) {

@@ -26,12 +26,12 @@
 #include "handle_cmd.h"
 
 #define SUCCESS 0
-#define ERROR   (-1)
+#define HLT_ERROR   (-1)
 #define ASSERT_RETURN(condition, log) \
     do {                              \
         if (!(condition)) {           \
             LOG_ERROR(log);           \
-            return ERROR;             \
+            return HLT_ERROR;             \
         }                             \
     } while (0)
 
@@ -48,23 +48,23 @@ int ExpectResult(CmdData *expectCmdData)
     // Check whether the corresponding buffer contains content.
     if (strlen(channelRes->rcvBuffer[id]) == 0) {
         OsUnLock(channelRes->rcvBufferLock);
-        return ERROR;
+        return HLT_ERROR;
     }
 
     // Parsing the CMD
     ret = ParseCmdFromStr(channelRes->rcvBuffer[id], &cmdData);
     if (ret != SUCCESS) {
-        LOG_ERROR("ParseCmdFromStr ERROR");
+        LOG_ERROR("ParseCmdFromStr HLT_ERROR");
         OsUnLock(channelRes->rcvBufferLock);
-        return ERROR;
+        return HLT_ERROR;
     }
 
     if ((strncmp(expectCmdData->id, cmdData.id, strlen(cmdData.id)) == 0) &&
         (strncmp(expectCmdData->funcId, cmdData.funcId, strlen(cmdData.funcId)) == 0)) {
         if (sizeof(cmdData.paras) > sizeof(expectCmdData->paras)) {
-            LOG_ERROR("memcpy ERROR");
+            LOG_ERROR("memcpy HLT_ERROR");
             OsUnLock(channelRes->rcvBufferLock);
-            return ERROR;
+            return HLT_ERROR;
         }
         memcpy(expectCmdData->paras, cmdData.paras, sizeof(cmdData.paras));
         memset(channelRes->rcvBuffer[id], 0, CONTROL_CHANNEL_MAX_MSG_LEN);
@@ -72,9 +72,9 @@ int ExpectResult(CmdData *expectCmdData)
         return SUCCESS;
     }
     OsUnLock(channelRes->rcvBufferLock);
-    LOG_ERROR("strncmp ERROR [expectCmdData->id=%s, cmdData.id = %s, expectCmdData->funcId = %s, cmdData.funcId = %s]",
+    LOG_ERROR("strncmp HLT_ERROR [expectCmdData->id=%s, cmdData.id = %s, expectCmdData->funcId = %s, cmdData.funcId = %s]",
               expectCmdData->id, cmdData.id, expectCmdData->funcId, cmdData.funcId);
-    return ERROR;
+    return HLT_ERROR;
 }
 
 int WaitResultFromPeer(CmdData *expectCmdData)
@@ -157,7 +157,7 @@ int ParseCmdFromStr(char *str, CmdData *cmdData)
 
 ERR:
     free(strBuf);
-    return ERROR;
+    return HLT_ERROR;
 }
 
 int ParseCmdFromBuf(ControlChannelBuf *dataBuf, CmdData *cmdData)
@@ -170,7 +170,7 @@ int ExecuteCmd(CmdData *cmdData)
     int ret;
     RpcFunList *rcpFuncList = GetRpcFuncList();
     int funcNum = GetRpcFuncNum();
-    ret = ERROR;
+    ret = HLT_ERROR;
     for (int i = 0; i < funcNum; i++) {
         if (strncmp(rcpFuncList[i].funcId, cmdData->funcId, strlen(cmdData->funcId)) == 0) {
             ret = rcpFuncList[i].hfunc(cmdData);
@@ -179,7 +179,7 @@ int ExecuteCmd(CmdData *cmdData)
     }
     LOG_ERROR("Not Find FuncId");
     memset(cmdData->result, 0, sizeof(cmdData->result));
-    ret = snprintf(cmdData->result, sizeof(cmdData->result), "%s|%s|%d", cmdData->id, cmdData->funcId, ERROR);
+    ret = snprintf(cmdData->result, sizeof(cmdData->result), "%s|%s|%d", cmdData->id, cmdData->funcId, HLT_ERROR);
     ASSERT_RETURN(ret > 0 && (size_t)ret < sizeof(cmdData->result), "snprintf Error");
     return ret;
 }

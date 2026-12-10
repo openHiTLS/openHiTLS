@@ -45,7 +45,6 @@
 
 #ifdef HITLS_CRYPTO_PROVIDER
 STUB_DEFINE_RET1(void *, BSL_SAL_Malloc, uint32_t);
-STUB_DEFINE_RET1(CRYPT_PKEY_AlgId, CRYPT_EAL_PkeyGetId, const CRYPT_EAL_PkeyCtx *);
 #endif
 
 // clang-format off
@@ -1745,32 +1744,23 @@ void SDV_BSL_ASN1_PARSE_BUFF_STUB_TC001(char *formatStr, char *typeStr, char *pa
         }
     }
 EXIT:
-    BSL_SAL_FREE(encode.data);
+    /* Always disarm fault injection, including on assertion failure. */
+    STUB_EnableMallocFail(false);
     STUB_RESTORE(BSL_SAL_Malloc);
+    BSL_SAL_FREE(encode.data);
     CRYPT_EAL_Cleanup(CRYPT_EAL_INIT_CPU|CRYPT_EAL_INIT_PROVIDER|CRYPT_EAL_INIT_PROVIDER_RAND);
     #endif
 }
 /* END_CASE */
 
-#ifdef HITLS_CRYPTO_PROVIDER
-static CRYPT_PKEY_AlgId g_stubPkeyGetIdRetVal = CRYPT_PKEY_RSA;
-
-static CRYPT_PKEY_AlgId STUB_CRYPT_EAL_PkeyGetId(const CRYPT_EAL_PkeyCtx *pkey)
-{
-    (void)pkey;
-    return g_stubPkeyGetIdRetVal;
-}
-#endif
-
 /**
  * @test SDV_CRYPT_EAL_PROVIDER_DECODE_FILE_KEY_STUB_TC001
- * @title Test CRYPT_EAL_ProviderDecodeFileKey with CRYPT_EAL_PkeyGetId stub
+ * @title Reject a key file that contains a different algorithm than requested
  * @precon None
  * @brief
  *    1. Decode a key file with provider, expect success
- *    2. Replace CRYPT_EAL_PkeyGetId with stub that returns mismatched alg ID
- *    3. Decode again with specific pkeyAlgId, expect CRYPT_EAL_ERR_ALGID error
- *    4. Restore stub and verify normal behavior
+ *    2. Decode with a mismatched algorithm and expect CRYPT_EAL_ERR_ALGID.
+ *    3. Retry the same file with the correct algorithm.
  */
 /* BEGIN_CASE */
 void SDV_CRYPT_EAL_PROVIDER_DECODE_FILE_KEY_STUB_TC001(char *path, char *formatStr, char *typeStr, int expectedAlgId)
@@ -1796,24 +1786,18 @@ void SDV_CRYPT_EAL_PROVIDER_DECODE_FILE_KEY_STUB_TC001(char *path, char *formatS
     CRYPT_EAL_PkeyFreeCtx(pkeyCtx);
     pkeyCtx = NULL;
 
-    /* Step 2: Replace CRYPT_EAL_PkeyGetId with stub returning different alg ID */
-    g_stubPkeyGetIdRetVal = CRYPT_PKEY_SM2;  /* Return a different alg ID */
-    STUB_REPLACE(CRYPT_EAL_PkeyGetId, STUB_CRYPT_EAL_PkeyGetId);
-
-    /* Step 3: Decode with specific pkeyAlgId (RSA), stub returns SM2 -> should fail with CRYPT_EAL_ERR_ALGID */
-    ASSERT_EQ(CRYPT_EAL_ProviderDecodeFileKey(NULL, NULL, CRYPT_PKEY_RSA, formatStr, typeStr, path,
+    /* A valid but mismatched algorithm isolates the key type check. */
+    int32_t otherAlgId = expectedAlgId == CRYPT_PKEY_RSA ? CRYPT_PKEY_ECDSA : CRYPT_PKEY_RSA;
+    ASSERT_EQ(CRYPT_EAL_ProviderDecodeFileKey(NULL, NULL, otherAlgId, formatStr, typeStr, path,
         NULL, &pkeyCtx2), CRYPT_EAL_ERR_ALGID);
+    ASSERT_TRUE(pkeyCtx2 == NULL);
 
-    /* Step 4: Restore stub */
-    STUB_RESTORE(CRYPT_EAL_PkeyGetId);
-
-    /* Step 5: Decode again with BSL_CID_UNKNOWN (no alg check), should succeed */
-    ASSERT_EQ(CRYPT_EAL_ProviderDecodeFileKey(NULL, NULL, BSL_CID_UNKNOWN, formatStr, typeStr, path,
+    ASSERT_EQ(CRYPT_EAL_ProviderDecodeFileKey(NULL, NULL, expectedAlgId, formatStr, typeStr, path,
         NULL, &pkeyCtx), CRYPT_SUCCESS);
     ASSERT_TRUE(pkeyCtx != NULL);
+    ASSERT_EQ(CRYPT_EAL_PkeyGetId(pkeyCtx), expectedAlgId);
 
 EXIT:
-    STUB_RESTORE(CRYPT_EAL_PkeyGetId);
     CRYPT_EAL_PkeyFreeCtx(pkeyCtx);
     CRYPT_EAL_PkeyFreeCtx(pkeyCtx2);
     CRYPT_EAL_Cleanup(CRYPT_EAL_INIT_CPU|CRYPT_EAL_INIT_PROVIDER|CRYPT_EAL_INIT_PROVIDER_RAND);
@@ -1823,12 +1807,11 @@ EXIT:
 
 /**
  * @test SDV_CRYPT_EAL_PROVIDER_DECODE_FILE_KEY_STUB_TC002
- * @title Test CRYPT_EAL_ProviderDecodeFileKey with CRYPT_EAL_PkeyGetId stub returning matching alg ID
+ * @title Decode a key file with its matching algorithm
  * @precon None
  * @brief
- *    1. Replace CRYPT_EAL_PkeyGetId with stub returning matching alg ID
- *    2. Decode key file with matching pkeyAlgId, expect success
- *    3. Restore stub
+ *    1. Request the algorithm used in the fixture file.
+ *    2. Check the algorithm of the returned key.
  */
 /* BEGIN_CASE */
 void SDV_CRYPT_EAL_PROVIDER_DECODE_FILE_KEY_STUB_TC002(char *path, char *formatStr, char *typeStr, int pkeyAlgId)
@@ -1845,17 +1828,12 @@ void SDV_CRYPT_EAL_PROVIDER_DECODE_FILE_KEY_STUB_TC002(char *path, char *formatS
     CRYPT_RandRegistEx(RandFuncEx);
     CRYPT_EAL_PkeyCtx *pkeyCtx = NULL;
 
-    /* Replace CRYPT_EAL_PkeyGetId with stub returning same alg ID as requested */
-    g_stubPkeyGetIdRetVal = pkeyAlgId;
-    STUB_REPLACE(CRYPT_EAL_PkeyGetId, STUB_CRYPT_EAL_PkeyGetId);
-
-    /* Decode with specific pkeyAlgId, stub returns matching alg ID -> should succeed */
     ASSERT_EQ(CRYPT_EAL_ProviderDecodeFileKey(NULL, NULL, pkeyAlgId, formatStr, typeStr, path,
         NULL, &pkeyCtx), CRYPT_SUCCESS);
     ASSERT_TRUE(pkeyCtx != NULL);
+    ASSERT_EQ(CRYPT_EAL_PkeyGetId(pkeyCtx), pkeyAlgId);
 
 EXIT:
-    STUB_RESTORE(CRYPT_EAL_PkeyGetId);
     CRYPT_EAL_PkeyFreeCtx(pkeyCtx);
     CRYPT_EAL_Cleanup(CRYPT_EAL_INIT_CPU|CRYPT_EAL_INIT_PROVIDER|CRYPT_EAL_INIT_PROVIDER_RAND);
 #endif
@@ -1912,6 +1890,8 @@ void SDV_BSL_ASN1_DECODE_DSAKEY_BUFF_TC002(char *path, int fileType)
         pkeyCtx = NULL;
     }
 EXIT:
+    STUB_EnableMallocFail(false);
+    STUB_RESTORE(BSL_SAL_Malloc);
     CRYPT_EAL_PkeyFreeCtx(pkeyCtx);
 #else
     (void)path;
@@ -1948,6 +1928,8 @@ void SDV_BSL_ASN1_DECODE_DSAKEY_BUFF_TC003(char *path, int fileType)
         ASSERT_NE(CRYPT_EAL_EncodeBuffKey(pkeyCtx, NULL, BSL_FORMAT_ASN1, fileType, &encodeAsn1), CRYPT_SUCCESS);
     }
 EXIT:
+    STUB_EnableMallocFail(false);
+    STUB_RESTORE(BSL_SAL_Malloc);
     CRYPT_EAL_PkeyFreeCtx(pkeyCtx);
     BSL_SAL_FREE(encodeAsn1.data);
     encodeAsn1.data = NULL;
@@ -2010,6 +1992,8 @@ void SDV_BSL_ASN1_DECODE_DHKEY_BUFF_TC002(char *path, int fileType)
         pkeyCtx = NULL;
     }
 EXIT:
+    STUB_EnableMallocFail(false);
+    STUB_RESTORE(BSL_SAL_Malloc);
     CRYPT_EAL_PkeyFreeCtx(pkeyCtx);
 #else
     (void)path;
@@ -2046,6 +2030,8 @@ void SDV_BSL_ASN1_DECODE_DHKEY_BUFF_TC003(char *path, int fileType)
         ASSERT_NE(CRYPT_EAL_EncodeBuffKey(pkeyCtx, NULL, BSL_FORMAT_ASN1, fileType, &encodeAsn1), CRYPT_SUCCESS);
     }
 EXIT:
+    STUB_EnableMallocFail(false);
+    STUB_RESTORE(BSL_SAL_Malloc);
     CRYPT_EAL_PkeyFreeCtx(pkeyCtx);
     BSL_SAL_FREE(encodeAsn1.data);
     encodeAsn1.data = NULL;

@@ -80,6 +80,8 @@ typedef struct {
         }                    \
     } while (0)
 
+/* Windows SAL owns the locks created during DLL initialization. Keep their backend for the thread tests. */
+#if !defined(HITLS_BSL_SAL_WINDOWS) || !defined(HITLS_BSL_SAL_LOCK)
 static int32_t PthreadRWLockNew(BSL_SAL_ThreadLockHandle *lock)
 {
     if (lock == NULL) {
@@ -152,6 +154,15 @@ static void RegThreadFunc(void)
     BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_LOCK_WRITE_LOCK_CB_FUNC, PthreadRWLockWriteLock);
     BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_LOCK_UNLOCK_CB_FUNC, PthreadRWLockUnlock);
     BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_GET_ID_CB_FUNC, PthreadGetId);
+}
+#endif
+
+static void PrepareThreadTest(void)
+{
+    TestMemInit();
+#if !defined(HITLS_BSL_SAL_WINDOWS) || !defined(HITLS_BSL_SAL_LOCK)
+    RegThreadFunc();
+#endif
 }
 
 static void seedCtxFree(DRBG_Vec_t *seedCtx)
@@ -1387,8 +1398,7 @@ void SDV_CRYPT_DRBG_PTHREAD_FUNC_TC001(int agId)
     CRYPT_RandSeedMethod seedMeth = { 0 };
     DRBG_Vec_t seedCtx = { 0 };
 
-    TestMemInit();
-    RegThreadFunc();
+    PrepareThreadTest();
     regSeedMeth(&seedMeth);
     drbgDataInit(&data, TEST_DRBG_DATA_SIZE);
 
@@ -1769,8 +1779,7 @@ void SDV_CRYPT_DRBG_PTHREAD_FUNC_TC002(int agId)
     CRYPT_RandSeedMethod seedMeth = { 0 };
     DRBG_Vec_t seedCtx = { 0 };
 
-    TestMemInit();
-    RegThreadFunc();
+    PrepareThreadTest();
     regSeedMeth(&seedMeth);
     drbgDataInit(&data, TEST_DRBG_DATA_SIZE);
 
@@ -1811,8 +1820,7 @@ void SDV_CRYPT_DRBG_PTHREAD_FUNC_TC003(int agId)
     CRYPT_RandSeedMethod seedMeth = { 0 };
     DRBG_Vec_t seedCtx = { 0 };
 
-    TestMemInit();
-    RegThreadFunc();
+    PrepareThreadTest();
     regSeedMeth(&seedMeth);
     drbgDataInit(&data, TEST_DRBG_DATA_SIZE);
 

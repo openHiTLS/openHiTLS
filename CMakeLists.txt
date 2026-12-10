@@ -14,7 +14,7 @@
 
 cmake_minimum_required(VERSION 3.16 FATAL_ERROR)
 
-project(openHiTLS)
+project(openHiTLS C)
 include(GNUInstallDirs)
 
 # Global definitions
@@ -68,14 +68,32 @@ include(hitls_config_check)
 
 # Apply all enabled macros as global compile definitions
 add_compile_definitions(${_HITLS_ALL_FEATURE_MACROS})
-# Define OPENHITLSDIR macro for runtime use (e.g. cert lookup paths)
-add_compile_definitions(OPENHITLSDIR="${CMAKE_INSTALL_PREFIX}/")
+include(helpers/hitls_ca_dir)
+hitls_resolve_ca_dir(_hitls_ca_dir "${HITLS_DEFAULT_CA_DIR}" "${HITLS_WINDOWS_CA_DIR}")
+# The POSIX default CA path is relative to the install prefix.
+if(NOT HITLS_BSL_SAL_WINDOWS)
+    add_compile_definitions(OPENHITLSDIR="${CMAKE_INSTALL_PREFIX}/")
+endif()
 set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -DCMVP_INTEGRITYKEY='\"${CMVP_INTEGRITYKEY}\"'")
 # Define common include directories for all targets
 include_directories(${PROJECT_SOURCE_DIR}/config/macro_config)
 
+option(SDV_WINDOWS_TEST_DLL "Build test-only DLLs for Windows SDV fault injection" OFF)
+if(SDV_WINDOWS_TEST_DLL)
+    # Keep the guard before all install rules, including headers and import libraries.
+    if(CMAKE_VERSION VERSION_LESS 3.21)
+        install(CODE [[message(FATAL_ERROR "Cannot install the instrumented SDV SDK")]])
+    else()
+        install(CODE [[message(FATAL_ERROR "Cannot install the instrumented SDV SDK")]] ALL_COMPONENTS)
+    endif()
+endif()
+
 # Build all targets
 include(hitls_build_targets)
+
+if(SDV_WINDOWS_TEST_DLL)
+    include(testcode/framework/stub/win_stubs.cmake)
+endif()
 
 if(HITLS_BUILD_BENCHMARK)
     add_subdirectory(testcode/benchmark)

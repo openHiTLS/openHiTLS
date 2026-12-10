@@ -19,7 +19,7 @@
 #include <stdlib.h>
 #include <unistd.h>
 #include <sys/time.h>
-#include <sys/syscall.h>
+
 #include <libgen.h>
 #include "lock.h"
 #include "hlt.h"
@@ -33,7 +33,8 @@
 #include "process.h"
 
 #define SUCCESS 0
-#define ERROR (-1)
+/* Avoid the Windows ERROR macro, which equals SUCCESS. */
+#define HLT_ERROR (-1)
 #define CMD_MAX_LEN (512)
 #define DOMAIN_PATH_LEN (128)
 #define START_PROCESS_CMD "./process %d ./%s_%d ./%s %d > ./%s_%d.log &"
@@ -42,7 +43,7 @@
     do {                              \
         if (!(condition)) {           \
             LOG_ERROR(log);           \
-            return ERROR;             \
+            return HLT_ERROR;             \
         }                             \
     } while (0)
 
@@ -96,25 +97,20 @@ int InsertProcessToList(Process *tmpProcess)
 
 Process *GetProcessFromList(void)
 {
-    ProcessRes *headProcessRes = g_processList.processRes;
-    ProcessRes *firstProcessRes, *nextProcessRes;
-    Process* resultProcess;
-
     if (g_processList.num == 0) {
         return NULL;
     }
-
-    // Find the last element
-    firstProcessRes = headProcessRes->next;
-    nextProcessRes = firstProcessRes;
-    while ((nextProcessRes != NULL) && (nextProcessRes->next != NULL)) {
-        firstProcessRes = nextProcessRes;
-        nextProcessRes = firstProcessRes->next;
+    /* Update the predecessor's link even when the list has just one child. */
+    ProcessRes **link = &g_processList.processRes->next;
+    while ((*link)->next != NULL) {
+        link = &(*link)->next;
     }
-    resultProcess = firstProcessRes->process;
-    firstProcessRes->next = NULL;
+    ProcessRes *last = *link;
+    Process *process = last->process;
+    *link = NULL;
+    free(last);
     g_processList.num--;
-    return resultProcess;
+    return process;
 }
 
 void FreeProcessResList(void)
@@ -157,23 +153,35 @@ void FreeProcess(void)
     return;
 }
 
-void MonitorControlChannel(void)
+static void *MonitorControlChannel(void *unused)
 {
+    (void)unused;
+#ifndef _WIN32
     fd_set fdSet;
+#endif
     char *endPtr = NULL;
-    int ret, fdMax, index;
+    int ret;
     /* Allocate buffer on heap to avoid stack overflow (20KB is too large for stack) */
     ControlChannelBuf *dataBuf = (ControlChannelBuf *)malloc(sizeof(ControlChannelBuf));
     if (dataBuf == NULL) {
         LOG_ERROR("Failed to allocate ControlChannelBuf");
-        return;
+        return NULL;
     }
     ControlChannelRes *channelInfo;
     channelInfo = GetControlChannelRes();
     int32_t fd = channelInfo->sockFd;
-    fdMax = fd + 1;
+#ifndef _WIN32
+    int fdMax = fd + 1;
     struct timeval stTimeOut = {0};
-    while (!channelInfo->isExit) {
+#endif
+    for (;;) {
+        OsLock(channelInfo->rcvBufferLock);
+        bool done = channelInfo->isExit;
+        OsUnLock(channelInfo->rcvBufferLock);
+        if (done) {
+            break;
+        }
+#ifndef _WIN32
         stTimeOut.tv_sec = 1;
         stTimeOut.tv_usec = 0;
         FD_ZERO(&fdSet);
@@ -184,34 +192,24 @@ void MonitorControlChannel(void)
             continue;
         }
 
-        if (FD_ISSET(fd, &fdSet)) {
-            ret = ControlChannelRead(fd, dataBuf);
-            if (ret != SUCCESS) {
-                LOG_ERROR("ControlChannelRead Error");
-                continue;
-            }
-            /* Allocate CmdData on heap to avoid stack overflow (2MB is too large for stack) */
-            CmdData *cmdData = (CmdData *)calloc(1, sizeof(CmdData));
-            if (cmdData == NULL) {
-                LOG_ERROR("Failed to allocate CmdData");
-                free(dataBuf);
-                return;
-            }
-            ret = ParseCmdFromStr(dataBuf->data, cmdData);
-            index = (int)strtol(cmdData->id, &endPtr, 0) % MAX_RCV_BUFFER_NUM;
-            ret = PushResultToChannelIdBuffer(channelInfo, dataBuf->data, index);
-            free(cmdData);
-            if (ret != SUCCESS) {
-                LOG_ERROR("PushResultToChannelRcvBuffer Error");
-                free(dataBuf);
-                return;
-            }
-            LOG_DEBUG("Local Process Rcv is %s", dataBuf->data);
-        } else {
-            LOG_ERROR("FD_ISSET Error");
+        if (!FD_ISSET(fd, &fdSet)) {
+            continue;
+        }
+#endif
+        ret = ControlChannelRead(fd, dataBuf);
+        if (ret != SUCCESS) {
+            continue;
+        }
+        /* Replies are indexed by the numeric prefix in "id|function|result". */
+        long id = strtol(dataBuf->data, &endPtr, 10);
+        if (endPtr == dataBuf->data || *endPtr != '|' || id < 0 ||
+            PushResultToChannelIdBuffer(channelInfo, dataBuf->data, (int)(id % MAX_RCV_BUFFER_NUM)) != SUCCESS) {
+            LOG_ERROR("Invalid control channel reply");
+            break;
         }
     }
     free(dataBuf);
+    return NULL;
 }
 
 HLT_Process *InitSrcProcess(TLS_TYPE tlsType, char *srcDomainPath)
@@ -243,7 +241,11 @@ HLT_Process *InitSrcProcess(TLS_TYPE tlsType, char *srcDomainPath)
         return NULL;
     }
 
+#ifdef _WIN32
+    ret = snprintf(srcControlDomainPath, DOMAIN_PATH_LEN, "sdv-%lu", (unsigned long)GetCurrentProcessId());
+#else
     ret = snprintf(srcControlDomainPath, DOMAIN_PATH_LEN, "%s.%u.sock", basename(srcDomainPath), getpid());
+#endif
     if (ret < 0 || (size_t)ret >= DOMAIN_PATH_LEN) {
         LOG_ERROR("sprintf Error");
         return NULL;
@@ -257,14 +259,14 @@ HLT_Process *InitSrcProcess(TLS_TYPE tlsType, char *srcDomainPath)
     process = GetProcess();
 
     if (HLT_LibraryInit(tlsType) != SUCCESS) {
-        LOG_ERROR("HLT_TlsRegCallback ERROR is %d", ret);
+        LOG_ERROR("HLT_TlsRegCallback HLT_ERROR is %d", ret);
         goto ERR;
     }
 
     // Initialize the process resource linked list, which is used to store remote process resources.
     ret = InitProcessList();
     if (ret != SUCCESS) {
-        LOG_ERROR("InitProcessList ERROR");
+        LOG_ERROR("InitProcessList HLT_ERROR");
         goto ERR;
     }
     processListInited = true;
@@ -272,7 +274,7 @@ HLT_Process *InitSrcProcess(TLS_TYPE tlsType, char *srcDomainPath)
     // Initializes the CTX SSL resource linked list.
     ret = InitTlsResList();
     if (ret != SUCCESS) {
-        LOG_ERROR("InitTlsResList ERROR");
+        LOG_ERROR("InitTlsResList HLT_ERROR");
         goto ERR;
     }
     tlsResListInited = true;
@@ -280,7 +282,7 @@ HLT_Process *InitSrcProcess(TLS_TYPE tlsType, char *srcDomainPath)
     // Initialize the control link.
     ret = InitControlChannelRes(srcControlDomainPath, strlen(srcControlDomainPath), NULL, 0);
     if (ret != SUCCESS) {
-        LOG_ERROR("InitControlChannelRes ERROR");
+        LOG_ERROR("InitControlChannelRes HLT_ERROR");
         goto ERR;
     }
     controlChannelResInited = true;
@@ -290,14 +292,14 @@ HLT_Process *InitSrcProcess(TLS_TYPE tlsType, char *srcDomainPath)
     // Create control link UDP domain socket
     ret = ControlChannelInit(channelInfo);
     if (ret != SUCCESS) {
-        LOG_ERROR("ControlChannelInit ERROR");
+        LOG_ERROR("ControlChannelInit HLT_ERROR");
         goto ERR;
     }
 
     // Start a thread to listen to the control link. The link is used to receive the results returned by other processes
     pthread_t tId;
     channelInfo->isExit = false;
-    if (pthread_create(&tId, NULL, (void*)MonitorControlChannel, NULL) != 0) {
+    if (pthread_create(&tId, NULL, MonitorControlChannel, NULL) != 0) {
         LOG_ERROR("Create MonitorControlChannel Thread Error ...");
         goto ERR;
     }
@@ -312,7 +314,7 @@ HLT_Process *InitSrcProcess(TLS_TYPE tlsType, char *srcDomainPath)
     process->connType = NONE_TYPE;
     process->connFd = 0;
     if (strlen(srcControlDomainPath) >= DOMAIN_PATH_LEN) {
-        LOG_ERROR("memcpy process->srcDomainPath ERROR");
+        LOG_ERROR("memcpy process->srcDomainPath HLT_ERROR");
         goto ERR;
     }
     memcpy(process->srcDomainPath, srcControlDomainPath, strlen(srcControlDomainPath) + 1);
@@ -338,7 +340,9 @@ HLT_Process *InitPeerProcess(TLS_TYPE tlsType, HILT_TransportType connType, int 
     // peerDomainPath address, which is the IP address of the monitoring process.
     // Creating a Process
     int ret, peerPathLen, tryNum;
+#ifndef _WIN32
     char startCmd[CMD_MAX_LEN] = {0};
+#endif
     HLT_Process *localProcess;
     HLT_Process *process = NULL;
 
@@ -360,6 +364,13 @@ HLT_Process *InitPeerProcess(TLS_TYPE tlsType, HILT_TransportType connType, int 
         return NULL;
     }
     memset(process, 0, sizeof(HLT_Process));
+#ifdef _WIN32
+    ret = snprintf(process->srcDomainPath, DOMAIN_PATH_LEN, "%s_%d", localProcess->srcDomainPath, g_processIndex);
+    if (ret < 0 || ret >= DOMAIN_PATH_LEN || WinControlStart(tlsType, localProcess->srcDomainPath, process->srcDomainPath) != 0) {
+        free(process);
+        return NULL;
+    }
+#else
     pid_t localpid = getpid();
     ret = snprintf(startCmd, CMD_MAX_LEN, START_PROCESS_CMD,
         tlsType,
@@ -377,12 +388,13 @@ HLT_Process *InitPeerProcess(TLS_TYPE tlsType, HILT_TransportType connType, int 
 
     LOG_DEBUG("Exect Cmd is %s", startCmd);
     ret = system(startCmd);
-    if (ret == ERROR) {
+    if (ret == HLT_ERROR) {
         LOG_ERROR("System Error");
         free(process);
         return NULL;
     }
 
+#endif
     // After the remote process is started successfully, the remote process is stored in the linked list.
     InsertProcessToList(process);
 
@@ -394,9 +406,9 @@ HLT_Process *InitPeerProcess(TLS_TYPE tlsType, HILT_TransportType connType, int 
     do {
         ret = WaitResultFromPeer(&expectCmdData);
         tryNum++;
-    } while ((ret == ERROR) && (tryNum < 2)); // Retry once
+    } while ((ret == HLT_ERROR) && (tryNum < 2)); // Retry once
 
-    if (ret == ERROR) {
+    if (ret == HLT_ERROR) {
         LOG_ERROR("WaitResultFromPeer Error");
         goto ERR;
     }
@@ -426,7 +438,7 @@ HLT_Process *InitPeerProcess(TLS_TYPE tlsType, HILT_TransportType connType, int 
         process->connFd = sockFd.srcFd;
         process->connPort = sockFd.connPort;
         if ((sockFd.srcFd <= 0) || (sockFd.peerFd <= 0)) {
-            LOG_ERROR("Create CHANNEL ERROR");
+            LOG_ERROR("Create CHANNEL HLT_ERROR");
             goto ERR;
         }
     }

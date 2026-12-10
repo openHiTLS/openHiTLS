@@ -44,12 +44,7 @@
 STUB_DEFINE_RET1(void *, BSL_SAL_Malloc, uint32_t);
 #endif
 
-/* Platform-specific dynamic library extension for testing */
-#ifdef __APPLE__
-#define BSL_SAL_DL_EXT "dylib"
-#else
-#define BSL_SAL_DL_EXT "so"
-#endif
+/* BSL_SAL_DL_EXT is supplied by the shared test header. */
 
 /* ============================================================================
  * Stub Definitions

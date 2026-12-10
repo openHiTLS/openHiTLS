@@ -79,6 +79,7 @@ git clone https://gitcode.com/"your gitcode name"/openhitls.git
 ## 构建与安装
 
 在Linux系统中进行构建与安装时，可参考[构建安装指导](docs/zh/4_使用指南/1_构建及安装指导.md)
+Windows（x86_64）平台支持使用 MinGW-w64 GCC 工具链构建，构建步骤和限制详见上述构建安装指导。
 Linux系统中的主要步骤有：
 
 1. 准备构建目录:

@@ -61,6 +61,7 @@ static long EntropySysconfStub(int name)
 STUB_DEFINE_VOID2(BSL_SAL_CleanseData, void *, uint32_t);
 
 static uint8_t *g_ecfWipePtr;
+#if defined(HITLS_CRYPTO_ENTROPY_SYS)
 static uint32_t g_ecfWipeLen;
 static uint32_t g_ecfWipeSeen;
 static uint32_t g_ecfWipeNonZero;
@@ -82,6 +83,7 @@ static void EntropyCleanseProbe(void *ptr, uint32_t size)
         real(ptr, size);
     }
 }
+#endif /* HITLS_CRYPTO_ENTROPY_SYS */
 #endif
 
 /* Detect if running on WSL by checking /proc/version */
@@ -628,12 +630,14 @@ static uint32_t EntropyGetOversize(void *ctx, uint8_t *buf, uint32_t bufLen)
     return bufLen + 1;
 }
 
+#if defined(__unix__) || defined(__APPLE__)
 static uint32_t EntropyGetReportedLen(void *ctx, uint8_t *buf, uint32_t bufLen)
 {
     (void)ctx;
     (void)buf;
     return bufLen;
 }
+#endif
 
 static void *DrbgSeedTest(void *ctx)
 {
@@ -719,6 +723,9 @@ static void EntropyMeasureAptTrip(void *srcCtx)
 }
 #endif
 
+/* The noise-source fixtures below drive ES cases that exist only when the
+ * system entropy source is built in. */
+#if defined(HITLS_CRYPTO_ENTROPY_SYS)
 /* Global stream for the half-open APT window regression. Cycle 1 (bytes
    0..1023): window 2 opens at byte 512 on base 0xFF, the base repeats to
    count = aptCutoff - 1 = 7, then a 5-byte 0xFE run trips the RCT mid-window,
@@ -798,20 +805,6 @@ static int32_t EntropyInitAtAlwaysSucceed(void *para, uint32_t startOsr, void **
     (void)startOsr;
     static int dummy;
     *usrdata = &dummy;
-    return CRYPT_SUCCESS;
-}
-
-/* Varied bytes through the 1024-byte startup window, then a constant value so
-   the first runtime reads trip the RCT. */
-static uint32_t g_entropyRunFailPos = 0;
-
-static int32_t EntropyReadRunThenStuck(void *ctx, uint32_t timeout, uint8_t *buf, uint32_t bufLen)
-{
-    (void)ctx;
-    (void)timeout;
-    for (uint32_t i = 0; i < bufLen; i++, g_entropyRunFailPos++) {
-        buf[i] = (g_entropyRunFailPos < 1024) ? (uint8_t)(1 + (g_entropyRunFailPos % 251)) : 0xAA;
-    }
     return CRYPT_SUCCESS;
 }
 
@@ -1000,7 +993,9 @@ static int32_t EntropyReadFastPoll(void *ctx, uint32_t timeout, uint8_t *buf, ui
     }
     return EntropyReadVaried(ctx, timeout, buf, bufLen);
 }
+#endif
 
+#if defined(HITLS_CRYPTO_ENTROPY_SYS)
 static int32_t EntropyRemoveBuiltInNs(CRYPT_EAL_Es *es)
 {
     int32_t ret = CRYPT_SUCCESS;
@@ -1019,7 +1014,9 @@ static int32_t EntropyRemoveBuiltInNs(CRYPT_EAL_Es *es)
 #endif
     return ret;
 }
+#endif
 
+#if defined(HITLS_CRYPTO_ENTROPY_SYS)
 static uint32_t g_entropyMaxMallocSize = 0;
 
 static void *EntropyMallocTrack(uint32_t size)
@@ -1029,7 +1026,9 @@ static void *EntropyMallocTrack(uint32_t size)
     }
     return malloc(size);
 }
+#endif
 
+#if defined(HITLS_CRYPTO_ENTROPY_SYS)
 static bool g_entropyFailOutputAlloc = false;
 
 static void *EntropyMallocFailOutput(uint32_t size)
@@ -1040,6 +1039,7 @@ static void *EntropyMallocFailOutput(uint32_t size)
     }
     return malloc(size);
 }
+#endif
 
 static int g_entropyFailNthK = 0;
 static int g_entropyMallocSeq = 0;
@@ -1052,6 +1052,7 @@ static void *EntropyMallocFailNth(uint32_t size)
     return malloc(size);
 }
 
+#if defined(HITLS_CRYPTO_ENTROPY_SYS) && defined(HITLS_BSL_SAL_MEM)
 /* Allocation-failure sweep with balance accounting: the same stub counts
    live blocks and fails the k-th request, so an error path that forgets a
    free shows up as a non-zero balance instead of passing silently. */
@@ -1071,7 +1072,9 @@ static void *EntropyMallocSweep(uint32_t size)
     }
     return p;
 }
+#endif
 
+#if defined(HITLS_CRYPTO_ENTROPY_SYS) && defined(HITLS_BSL_SAL_MEM)
 static void EntropyFreeSweep(void *p)
 {
     if (p != NULL) {
@@ -1079,7 +1082,10 @@ static void EntropyFreeSweep(void *p)
         free(p);
     }
 }
+#endif
 
+#if defined(HITLS_CRYPTO_ENTROPY_SYS) && defined(HITLS_CRYPTO_ENTROPY_NS_CPUJITTER) && \
+    defined(HITLS_CRYPTO_ENTROPY_NS_HASHLOOP)
 /* Byte-accurate allocation accounting for the dual-source ES: every SAL
    allocation is tagged with its size so live bytes and the peak can be read
    back at each lifecycle stage. */
@@ -1128,6 +1134,7 @@ static void EntropyMemProbeReset(void)
     g_memPeak = 0;
     g_memTotal = 0;
 }
+#endif
 
 /* Full-entropy-input helpers: a conditioning function that can be made to
    fail, and a source that under-delivers so the pool cannot meet a request. */
@@ -1171,6 +1178,7 @@ static uint32_t EntropyGetShort(void *ctx, uint8_t *buf, uint32_t bufLen)
     return 1;
 }
 
+#if defined(HITLS_CRYPTO_ENTROPY_SYS)
 static uint32_t g_entropyStreamPos = 0;
 
 static int32_t EntropyReadStream(void *ctx, uint32_t timeout, uint8_t *buf, uint32_t bufLen)
@@ -1182,7 +1190,9 @@ static int32_t EntropyReadStream(void *ctx, uint32_t timeout, uint8_t *buf, uint
     }
     return CRYPT_SUCCESS;
 }
+#endif
 
+#if defined(HITLS_CRYPTO_ENTROPY_SYS)
 /* Two alternating symbols: runs never reach an RCT cutoff, while the base
    symbol recurs often enough to trip APT inside one window. */
 static int32_t EntropyReadAlternate(void *ctx, uint32_t timeout, uint8_t *buf, uint32_t bufLen)
@@ -1195,6 +1205,7 @@ static int32_t EntropyReadAlternate(void *ctx, uint32_t timeout, uint8_t *buf, u
     }
     return CRYPT_SUCCESS;
 }
+#endif
 
 static void EntropyRestoreMalloc(void)
 {
@@ -1205,6 +1216,7 @@ static void EntropyRestoreMalloc(void)
 #endif
 }
 
+#if defined(HITLS_CRYPTO_ENTROPY_SYS)
 static int32_t EntropyWriteLockFail(BSL_SAL_ThreadLockHandle lock)
 {
     (void)lock;
@@ -1320,6 +1332,7 @@ static int32_t EntropyReadCreditArmed(void *ctx, uint32_t timeout, uint8_t *buf,
     }
     return CRYPT_SUCCESS;
 }
+#endif
 
 #ifdef HITLS_CRYPTO_ENTROPY_SYS
 static ENTROPY_CFPara EsMakeCfPara(void)
@@ -3089,7 +3102,9 @@ EXIT:
     return;
 }
 /* END_CASE */
-#if defined(HITLS_CRYPTO_ENTROPY_GETENTROPY) || defined(HITLS_CRYPTO_ENTROPY_DEVRANDOM)
+#if defined(HITLS_CRYPTO_ENTROPY_GETENTROPY) || defined(HITLS_CRYPTO_ENTROPY_DEVRANDOM) || \
+    defined(HITLS_CRYPTO_ENTROPY_BCRYPT)
+#define TEST_HAS_SYSTEM_ENTROPY
 #include "entropy_seed_pool.h"
 typedef struct EntCtx {
     uint32_t entSum;
@@ -3107,8 +3122,7 @@ static uint32_t EntropyGetSum(void *ctx, uint8_t *buf, uint32_t bufLen)
 /* BEGIN_CASE */
 void SDV_CRYPTO_ENTROPY_SYS_CALLBACK_STACK_TC001(void)
 {
-#if defined(HITLS_CRYPTO_ENTROPY_SYS) && \
-    (defined(HITLS_CRYPTO_ENTROPY_GETENTROPY) || defined(HITLS_CRYPTO_ENTROPY_DEVRANDOM))
+#if defined(HITLS_CRYPTO_ENTROPY_SYS) && defined(TEST_HAS_SYSTEM_ENTROPY)
     uint8_t sentinel[1];
     (void)TestErrClear();
     ASSERT_EQ(ENTROPY_EsEntropyGet(NULL, sentinel, sizeof(sentinel)), 0);
@@ -3131,7 +3145,7 @@ EXIT:
 /* BEGIN_CASE */
 void SDV_CRYPTO_EAL_SEEDPOOL_EntropySumTest(int minEntropy1, int minEntropy2, int min, int entropy, int exp)
 {
-#if defined(HITLS_CRYPTO_ENTROPY_GETENTROPY) || defined(HITLS_CRYPTO_ENTROPY_DEVRANDOM)
+#ifdef TEST_HAS_SYSTEM_ENTROPY
     uint8_t *buf = NULL;
     EAL_EntropyCtx *ctx = NULL;
     EntCtx enctx = {0};
@@ -6546,6 +6560,7 @@ EXIT:
 }
 /* END_CASE */
 
+#if defined(HITLS_CRYPTO_ENTROPY_SYS)
 static uint32_t g_recArmed = 0;
 static uint32_t g_recPersistArmed = 0;
 static uint32_t g_auxRecArmed = 0;
@@ -6604,6 +6619,7 @@ static int32_t EntropyRecoverCb(void *usrdata)
     g_recCalls++;
     return g_recRet;
 }
+#endif
 
 #if defined(HITLS_CRYPTO_ENTROPY_SYS)
 static ES_NoiseSource *EntropyFindNs(CRYPT_EAL_Es *es, const char *name)
@@ -7331,12 +7347,14 @@ EXIT:
 }
 /* END_CASE */
 
+#if defined(HITLS_CRYPTO_ENTROPY_SYS)
 static int32_t g_lastLogVerdict = CRYPT_SUCCESS;
 
 static void EntropyVerdictLog(int32_t ret)
 {
     g_lastLogVerdict = ret;
 }
+#endif
 
 /* BEGIN_CASE */
 void SDV_CRYPTO_ENTROPY_ES_RUNLOG_RAW_VERDICT_TC001(void)

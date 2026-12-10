@@ -71,6 +71,22 @@ int32_t FRAME_TrasferMsgBetweenLink(FRAME_LinkObj *linkA, FRAME_LinkObj *linkB)
     return HITLS_SUCCESS;
 }
 
+void FRAME_SetChangeStateStub(int32_t (*callback)(HITLS_Ctx *, uint32_t))
+{
+    if (callback == NULL) {
+        STUB_RESTORE(HS_ChangeState);
+    } else {
+        STUB_REPLACE(HS_ChangeState, callback);
+    }
+}
+
+int32_t FRAME_RealChangeState(HITLS_Ctx *ctx, uint32_t nextState)
+{
+    /* Call the original handler to avoid re-entering the observer. */
+    real_HS_ChangeState_func_t real = get_real_HS_ChangeState();
+    return real != NULL ? real(ctx, nextState) : HITLS_INTERNAL_EXCEPTION;
+}
+
 static int32_t STUB_ChangeState(TLS_Ctx *ctx, uint32_t nextState)
 {
     real_HS_ChangeState_func_t realFunc = get_real_HS_ChangeState();

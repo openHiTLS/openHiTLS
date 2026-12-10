@@ -146,6 +146,11 @@ for source in "${sources[@]}"; do
         example_tls13_rfc9973_server)
             run_pair "${name}" example_tls13_rfc9973_client "${BUILD_DIR}"
             ;;
+        example_default_ca_path)
+            # Exercise verification without installing test roots in the system trust store.
+            certs="${HITLS_ROOT_DIR}/testcode/testdata/tls/certificate/pem/rsa_sha256"
+            run_demo "${name}" "${WORK_DIR}" "${BUILD_DIR}/${name}" "${certs}/server.pem" "${certs}"
+            ;;
         example_es_raw_dump)
             noise_sources=()
             if grep -qx -- '-DHITLS_CRYPTO_ENTROPY_NS_CPUJITTER' "${HITLS_ROOT_DIR}/build/macros.txt"; then

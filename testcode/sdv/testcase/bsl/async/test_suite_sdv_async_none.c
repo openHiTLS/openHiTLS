@@ -16,7 +16,9 @@
 /* INCLUDE_BASE test_suite_sdv_async */
 
 /* BEGIN_HEADER */
-#if !defined(HITLS_BSL_ASYNC_UCONTEXT) || (!defined(HITLS_BSL_SAL_LINUX) && !defined(HITLS_BSL_SAL_DARWIN))
+/* Run these tests only when neither ucontext nor fibers are available. */
+#if (!defined(HITLS_BSL_ASYNC_UCONTEXT) || (!defined(HITLS_BSL_SAL_LINUX) && !defined(HITLS_BSL_SAL_DARWIN))) && \
+    (!defined(HITLS_BSL_ASYNC_FIBER) || !defined(HITLS_BSL_SAL_WINDOWS))
 #define ASYNC_NO_BACKEND_TEST
 
 static uint32_t g_freeCount;

@@ -415,11 +415,12 @@ static void SM9_Fp2_Neg(SM9_Fp2 *result, SM9_Fp2 *value)
     SM9_Fp_Neg(result->coef1, value->coef1);
 }
 
+/* Zero scratch limbs to avoid uninitialized-value warnings at -O3. */
 static void SM9_Fp2_Mul(SM9_Fp2 *result, SM9_Fp2 *left, SM9_Fp2 *right)
 {
-    uint32_t tmp0[SM9_BN_WORDS];
-    uint32_t tmp1[SM9_BN_WORDS];
-    uint32_t tmp2[SM9_BN_WORDS];
+    uint32_t tmp0[SM9_BN_WORDS] = {0};
+    uint32_t tmp1[SM9_BN_WORDS] = {0};
+    uint32_t tmp2[SM9_BN_WORDS] = {0};
 
     SM9_Fp_Add(tmp0, left->coef0, left->coef1); // T0 = a0 + a1
     SM9_Fp_Add(tmp1, right->coef0, right->coef1); // T1 = b0 + b1
@@ -434,8 +435,8 @@ static void SM9_Fp2_Mul(SM9_Fp2 *result, SM9_Fp2 *left, SM9_Fp2 *right)
 
 static void SM9_Fp2_Squ(SM9_Fp2 *result, SM9_Fp2 *value)
 {
-    uint32_t tmp0[SM9_BN_WORDS];
-    uint32_t tmp1[SM9_BN_WORDS];
+    uint32_t tmp0[SM9_BN_WORDS] = {0};
+    uint32_t tmp1[SM9_BN_WORDS] = {0};
 
     SM9_Fp_Sub(tmp0, value->coef0, value->coef1); // v0=a0-a1
     SM9_Fp_Add(tmp1, value->coef0, value->coef1); // v1=a0+a1

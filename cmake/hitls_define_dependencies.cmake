@@ -57,6 +57,7 @@ hitls_define_dependency(HITLS_BSL_SAL_PID           DEPS HITLS_BSL)
 hitls_define_dependency(HITLS_BSL_SAL_IP            DEPS HITLS_BSL)
 hitls_define_dependency(HITLS_BSL_ASYNC             DEPS HITLS_BSL HITLS_BSL_SAL HITLS_BSL_SAL_LOCK HITLS_BSL_LIST)
 hitls_define_dependency(HITLS_BSL_ASYNC_UCONTEXT    DEPS HITLS_BSL_ASYNC)
+hitls_define_dependency(HITLS_BSL_ASYNC_FIBER       DEPS HITLS_BSL_ASYNC)
 hitls_define_dependency(HITLS_BSL_ASN1              DEPS HITLS_BSL HITLS_BSL_SAL HITLS_BSL_SAL_TIME)
 hitls_define_dependency(HITLS_BSL_BASE64            DEPS HITLS_BSL HITLS_BSL_SAL)
 hitls_define_dependency(HITLS_BSL_BUFFER            DEPS HITLS_BSL HITLS_BSL_SAL)
@@ -147,6 +148,7 @@ hitls_define_dependency(HITLS_CRYPTO_ENTROPY_HARDWARE
 )
 hitls_define_dependency(HITLS_CRYPTO_ENTROPY_DEVRANDOM  DEPS HITLS_CRYPTO_ENTROPY)
 hitls_define_dependency(HITLS_CRYPTO_ENTROPY_GETENTROPY DEPS HITLS_CRYPTO_ENTROPY)
+hitls_define_dependency(HITLS_CRYPTO_ENTROPY_BCRYPT     DEPS HITLS_CRYPTO_ENTROPY)
 hitls_define_dependency(HITLS_CRYPTO_ENTROPY_SYS        DEPS HITLS_CRYPTO_ENTROPY HITLS_BSL_SAL_TIME)
 hitls_define_dependency(HITLS_CRYPTO_ENTROPY_NS_CPUJITTER DEPS HITLS_CRYPTO_ENTROPY_SYS)
 hitls_define_dependency(HITLS_CRYPTO_ENTROPY_NS_HASHLOOP DEPS HITLS_CRYPTO_ENTROPY_SYS HITLS_CRYPTO_SHA3)
@@ -1728,11 +1730,21 @@ macro(hitls_special_depends_handle)
     endif()
 
     if(HITLS_CRYPTO_ENTROPY)
-        # if no entropy source is selected, default to getentropy and /dev/random if available.
+        # if no entropy source is selected, default to the system one: getentropy and /dev/random
+        # if available, BCryptGenRandom on Windows.
         if(NOT HITLS_CRYPTO_ENTROPY_GETENTROPY AND NOT HITLS_CRYPTO_ENTROPY_DEVRANDOM AND
+            NOT HITLS_CRYPTO_ENTROPY_BCRYPT AND
             NOT HITLS_CRYPTO_ENTROPY_SYS AND NOT HITLS_CRYPTO_ENTROPY_HARDWARE)
-            hitls_feature_local_enable(HITLS_CRYPTO_ENTROPY_DEVRANDOM)
-            hitls_feature_local_enable(HITLS_CRYPTO_ENTROPY_GETENTROPY)
+            if(HITLS_BSL_SAL_WINDOWS)
+                if(NOT "${HITLS_CRYPTO_ENTROPY_BCRYPT}" STREQUAL "")
+                    message(FATAL_ERROR "HITLS_CRYPTO_ENTROPY_BCRYPT=OFF leaves no entropy source on Windows. "
+                        "Select another source or use -UHITLS_CRYPTO_ENTROPY_BCRYPT to restore the default.")
+                endif()
+                hitls_feature_local_enable(HITLS_CRYPTO_ENTROPY_BCRYPT)
+            else()
+                hitls_feature_local_enable(HITLS_CRYPTO_ENTROPY_DEVRANDOM)
+                hitls_feature_local_enable(HITLS_CRYPTO_ENTROPY_GETENTROPY)
+            endif()
         endif()
     endif()
 

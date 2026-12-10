@@ -18,11 +18,19 @@
 /* BEGIN_HEADER */
 #include <signal.h>
 #include <stdlib.h>
+#ifdef _WIN32
+#include <windows.h>
+#else
 #include <sys/wait.h>
 #include <unistd.h>
+#endif
 #include "bsl_errno.h"
 #include "bsl_sal.h"
 #include "sal_coroutineimpl.h"
+#ifdef HITLS_BSL_SAL_WINDOWS
+#include "stub_utils.h"
+#include "sal_threadlocalimpl.h"
+#endif
 #if defined(__APPLE__) && defined(__MACH__) && !defined(_XOPEN_SOURCE)
 #define _XOPEN_SOURCE /* Otherwise incomplete ucontext_t structure */
 #endif
@@ -30,6 +38,23 @@
 #include <errno.h>
 #include <pthread.h>
 #include <ucontext.h>
+#endif
+
+/* Size of one page, which the stack-size cases use to build non-page-aligned
+ * requests. */
+#ifdef _WIN32
+static long SalPageSize(void)
+{
+    SYSTEM_INFO systemInfo;
+    (void)memset(&systemInfo, 0, sizeof(systemInfo));
+    GetSystemInfo(&systemInfo);
+    return (long)systemInfo.dwPageSize;
+}
+#else
+static long SalPageSize(void)
+{
+    return sysconf(_SC_PAGESIZE);
+}
 #endif
 
 static uint32_t g_tlCleanupCount = 0;
@@ -62,12 +87,28 @@ static void salEntry(void *arg)
     }
 }
 
-/* Guard-page probe entry (TC059): walks down its own stack until it crosses
- * the low PROT_NONE page; the access must kill the process by signal. */
+#ifdef _WIN32
+/* Report only a real stack overflow before a crash debugger can block the child. */
+static LONG CALLBACK SalReportStackOverflow(EXCEPTION_POINTERS *info)
+{
+    DWORD code = info->ExceptionRecord->ExceptionCode;
+    if (code == (DWORD)STATUS_STACK_OVERFLOW) {
+        (void)TerminateProcess(GetCurrentProcess(), code);
+    }
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+#endif
+
+/* TC059 runs this probe only in the disposable child. */
 static void salOverflowEntry(void *arg)
 {
     (void)arg;
-    char *probe = (char *)__builtin_frame_address(0);
+#ifdef _WIN32
+    if (AddVectoredExceptionHandler(1, SalReportStackOverflow) == NULL) {
+        ExitProcess(1);
+    }
+#endif
+    volatile char *probe = (char *)__builtin_frame_address(0);
     while (true) {
         probe -= 256;
         *probe = 1;
@@ -213,14 +254,48 @@ static void TlRecorderRegister(int clear)
     (void)BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_LOCAL_SET_CB_FUNC, clear ? NULL : (void *)TlCbSet);
 }
 
-#if defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN)
-/* Real callback backend of the framework test (TC063): native pthread keys,
- * proving the callback interface alone can carry the whole async framework. */
+#if defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN) || defined(_WIN32)
+/* Real callback backend of the framework test (TC063): native thread local
+ * storage (pthread keys, TlsAlloc slots on Windows), proving the callback
+ * interface alone can carry the whole async framework. */
 static uint32_t g_tlRealCreateCalls;
 static uint32_t g_tlRealDeleteCalls;
 static uint32_t g_tlRealGetCalls;
 static uint32_t g_tlRealSetCalls;
 
+#ifdef _WIN32
+static int32_t TlRealKeyCreate(BSL_SAL_ThreadLocalKey *key, BSL_SAL_ThreadLocalCleanup cleanup)
+{
+    /* TlsAlloc has no destructor: the cleanup callback is kept for parity with
+     * the POSIX signature, and the slot is released by TlRealKeyDelete. */
+    (void)cleanup;
+    DWORD index = TlsAlloc();
+    if (index == TLS_OUT_OF_INDEXES) {
+        return BSL_SAL_ERR_NO_MEMORY;
+    }
+    *key = (BSL_SAL_ThreadLocalKey)index;
+    g_tlRealCreateCalls++;
+    return BSL_SUCCESS;
+}
+
+static int32_t TlRealKeyDelete(BSL_SAL_ThreadLocalKey key)
+{
+    g_tlRealDeleteCalls++;
+    return TlsFree((DWORD)key) ? BSL_SUCCESS : BSL_INVALID_ARG;
+}
+
+static void *TlRealGet(BSL_SAL_ThreadLocalKey key)
+{
+    g_tlRealGetCalls++;
+    return TlsGetValue((DWORD)key);
+}
+
+static int32_t TlRealSet(BSL_SAL_ThreadLocalKey key, void *value)
+{
+    g_tlRealSetCalls++;
+    return TlsSetValue((DWORD)key, value) ? BSL_SUCCESS : BSL_SAL_ERR_NO_MEMORY;
+}
+#else
 static int32_t TlRealKeyCreate(BSL_SAL_ThreadLocalKey *key, BSL_SAL_ThreadLocalCleanup cleanup)
 {
     pthread_key_t posixKey;
@@ -256,6 +331,7 @@ static int32_t TlRealSet(BSL_SAL_ThreadLocalKey key, void *value)
     }
     return BSL_SUCCESS;
 }
+#endif /* _WIN32 */
 
 /* Registers the real callback backend, or clears it again when clear is
  * non-zero. */
@@ -267,6 +343,133 @@ static void TlRealRegister(int clear)
     (void)BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_LOCAL_SET_CB_FUNC, clear ? NULL : (void *)TlRealSet);
 }
 #endif
+
+#ifdef _WIN32
+/* Real callback backend of the framework test (TC061) on Windows: fibers, the
+ * same scheme as the built-in backend, with the stacks taken from malloc'ed
+ * contexts instead of the backend's own bookkeeping, proving the callback
+ * interface alone can carry the whole async framework. It is written on the
+ * fiber API directly and shares no state with the built-in backend. */
+typedef struct {
+    LPVOID fiber;
+    bool isHost; /* wraps the calling thread, owns no stack */
+    LPVOID convertedFiber; /* set when this backend turned the thread into a fiber */
+    BSL_SAL_CoroutineEntry entry;
+    void *arg;
+} CbRealCtx;
+
+static uint32_t g_realInitCalls;
+static uint32_t g_realCreateCalls;
+static uint32_t g_realSwitchCalls;
+static uint32_t g_realDestroyCalls;
+
+static VOID CALLBACK CbRealShim(LPVOID param)
+{
+    CbRealCtx *impl = (CbRealCtx *)param;
+    impl->entry(impl->arg);
+    /* A resident entry must never return. */
+    abort();
+}
+
+static bool CbRealIsSupported(void)
+{
+    return true;
+}
+
+static int32_t CbRealInitCurrent(BSL_ASYNC_Coroutine **co)
+{
+    CbRealCtx *impl = malloc(sizeof(CbRealCtx));
+    if (impl == NULL) {
+        return BSL_MALLOC_FAIL;
+    }
+    (void)memset(impl, 0, sizeof(*impl));
+    impl->isHost = true;
+    if (IsThreadAFiber()) {
+        /* The thread already runs as a fiber: reuse it and leave it converted. */
+        impl->fiber = GetCurrentFiber();
+    } else {
+        impl->fiber = ConvertThreadToFiberEx(NULL, FIBER_FLAG_FLOAT_SWITCH);
+        impl->convertedFiber = impl->fiber;
+    }
+    if (impl->fiber == NULL) {
+        free(impl);
+        return BSL_SAL_ERR_NO_MEMORY;
+    }
+    g_realInitCalls++;
+    *co = (BSL_ASYNC_Coroutine *)impl;
+    return BSL_SUCCESS;
+}
+
+static int32_t CbRealCreate(BSL_ASYNC_Coroutine **co, uint32_t stackSize, BSL_SAL_CoroutineEntry entry, void *arg)
+{
+    uint32_t finalStackSize = stackSize;
+    if (finalStackSize == 0) {
+        finalStackSize = 64 * 1024;
+    }
+    CbRealCtx *impl = malloc(sizeof(CbRealCtx));
+    if (impl == NULL) {
+        return BSL_MALLOC_FAIL;
+    }
+    (void)memset(impl, 0, sizeof(*impl));
+    impl->entry = entry;
+    impl->arg = arg;
+    /* Commit size 0 takes the executable default: the stack is committed on demand. */
+    impl->fiber = CreateFiberEx(0, finalStackSize, FIBER_FLAG_FLOAT_SWITCH, CbRealShim, impl);
+    if (impl->fiber == NULL) {
+        free(impl);
+        return BSL_SAL_ERR_NO_MEMORY;
+    }
+    g_realCreateCalls++;
+    *co = (BSL_ASYNC_Coroutine *)impl;
+    return BSL_SUCCESS;
+}
+
+static int32_t CbRealSwitch(BSL_ASYNC_Coroutine *from, BSL_ASYNC_Coroutine *to)
+{
+    CbRealCtx *src = (CbRealCtx *)from;
+    CbRealCtx *dst = (CbRealCtx *)to;
+
+    g_realSwitchCalls++;
+    if (src == dst) {
+        return BSL_ASYNC_ERR_STATE_CONFLICT;
+    }
+    if (src->isHost) {
+        /* The host is resumed on the fiber that issued this switch, as swapcontext
+         * resumes the saved context on POSIX. */
+        src->fiber = GetCurrentFiber();
+    }
+    SwitchToFiber(dst->fiber);
+    return BSL_SUCCESS;
+}
+
+static void CbRealDestroy(BSL_ASYNC_Coroutine *co)
+{
+    CbRealCtx *impl = (CbRealCtx *)co;
+
+    if (impl == NULL) {
+        return;
+    }
+    if (!impl->isHost) {
+        DeleteFiber(impl->fiber);
+    } else if (impl->convertedFiber != NULL && impl->convertedFiber == GetCurrentFiber()) {
+        /* The thread stays a fiber if it was moved to another fiber in the meantime. */
+        (void)ConvertFiberToThread();
+    }
+    free(impl);
+    g_realDestroyCalls++;
+}
+
+/* Registers the real callback backend, or clears it again when clear is
+ * non-zero. */
+static void CbRealRegister(int clear)
+{
+    (void)BSL_SAL_CallBack_Ctrl(BSL_SAL_COROUTINE_IS_SUPPORTED_CB_FUNC, clear ? NULL : (void *)CbRealIsSupported);
+    (void)BSL_SAL_CallBack_Ctrl(BSL_SAL_COROUTINE_INIT_CURRENT_CB_FUNC, clear ? NULL : (void *)CbRealInitCurrent);
+    (void)BSL_SAL_CallBack_Ctrl(BSL_SAL_COROUTINE_CREATE_CB_FUNC, clear ? NULL : (void *)CbRealCreate);
+    (void)BSL_SAL_CallBack_Ctrl(BSL_SAL_COROUTINE_SWITCH_CB_FUNC, clear ? NULL : (void *)CbRealSwitch);
+    (void)BSL_SAL_CallBack_Ctrl(BSL_SAL_COROUTINE_DESTROY_CB_FUNC, clear ? NULL : (void *)CbRealDestroy);
+}
+#endif /* _WIN32 */
 
 #if defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN)
 /* Real callback backend of the framework test (TC061): the same ucontext
@@ -629,7 +832,7 @@ void SDV_BSL_ASYNC_SAL_CORO_TC051(int sizeCode)
     BSL_ASYNC_Coroutine *co = (BSL_ASYNC_Coroutine *)0x5A5A;
     SalEntryArgs a = {0};
     uint32_t stackSize = 0;
-    long pageSize = sysconf(_SC_PAGESIZE);
+    long pageSize = SalPageSize();
     int32_t expected = BSL_SUCCESS;
 
     if (!ASYNC_BACKEND_READY()) {
@@ -972,7 +1175,7 @@ EXIT:
  * @expect
  *    1. The new coroutine is non-NULL, switches and receives its own
  *       argument; all destroys complete (no return value).
- *    2. host2 is non-NULL and differs from host; the co3 round trip succeeds
+ *    2. host2 is non-NULL and distinct from the live co3; the co3 round trip succeeds
  *       and both destroys complete.
  */
 /* BEGIN_CASE */
@@ -1005,14 +1208,11 @@ void SDV_BSL_ASYNC_SAL_CORO_TC058(void)
     ASSERT_TRUE(a2.argSeen == &a2);
     BSL_SAL_CoroutineDestroy(co2);
     BSL_SAL_CoroutineDestroy(host);
-    /* Host rebuild after the wrapper was destroyed (steps 6-7). Creating
-     * co3 first keeps the allocator from handing the destroyed wrapper's
-     * block back to the rebuilt host, so the two host handles stay distinct
-     * objects regardless of the allocator's recycling behavior. */
+    /* The allocator is free to reuse the address of the destroyed host. */
     ASSERT_EQ(BSL_SAL_CoroutineCreate(&co3, 0, salEntry, &a3), BSL_SUCCESS);
     ASSERT_EQ(BSL_SAL_CoroutineInitCurrent(&host2), BSL_SUCCESS);
     ASSERT_TRUE(host2 != NULL);
-    ASSERT_TRUE(host2 != host);
+    ASSERT_TRUE(host2 != co3);
     a3.host = host2;
     a3.self = co3;
     ASSERT_EQ(BSL_SAL_CoroutineSwitch(host2, co3), BSL_SUCCESS);
@@ -1032,12 +1232,10 @@ EXIT:
  * @brief
  *    1. Create a coroutine with a non-page-aligned stack size (page size + 1)
  *       and run one round trip: the request is accepted and the stack works.
- *    2. In a forked child, enter a coroutine whose entry walks down its own
- *       stack past the low guard page; the child must die from a signal
- *       instead of corrupting adjacent memory.
+ *    2. In a child process, walk down the coroutine stack until it crosses the guard page.
  * @expect
  *    1. Create and Switch return BSL_SUCCESS; Destroy completes (no return value).
- *    2. The child is terminated by SIGSEGV or SIGBUS.
+ *    2. The child reports STATUS_STACK_OVERFLOW on Windows or dies from SIGSEGV or SIGBUS on POSIX.
  */
 /* BEGIN_CASE */
 void SDV_BSL_ASYNC_SAL_CORO_TC059(void)
@@ -1045,9 +1243,11 @@ void SDV_BSL_ASYNC_SAL_CORO_TC059(void)
     BSL_ASYNC_Coroutine *host = NULL;
     BSL_ASYNC_Coroutine *co = NULL;
     SalEntryArgs a = {0};
-    long pageSize = sysconf(_SC_PAGESIZE);
+    long pageSize = SalPageSize();
+#ifndef _WIN32
     pid_t pid;
     int status = 0;
+#endif
 
     if (!ASYNC_BACKEND_READY()) {
         SKIP_TEST();
@@ -1061,6 +1261,28 @@ void SDV_BSL_ASYNC_SAL_CORO_TC059(void)
     BSL_SAL_CoroutineDestroy(co);
     BSL_SAL_CoroutineDestroy(host);
 
+#ifdef _WIN32
+    /* The child runs this case in a second copy of the program. In the child the
+     * environment marker is set, so the control flow comes back here. */
+    if (!AsyncTestIsChild()) {
+        unsigned long exitCode = (unsigned long)-1;
+        ASSERT_EQ(AsyncTestRunChild("SDV_BSL_ASYNC_SAL_CORO_TC059", &exitCode), 0);
+        /* A timeout, an access violation or an ordinary test failure must not count as a guard hit. */
+        ASSERT_EQ(exitCode, (unsigned long)STATUS_STACK_OVERFLOW);
+        return;
+    }
+    /* Child: own host context, own coroutine, overflow the guard page. The
+     * process is expected to die; nothing below the switch may run. */
+    {
+        BSL_ASYNC_Coroutine *chost = NULL;
+        BSL_ASYNC_Coroutine *cco = NULL;
+        ASSERT_EQ(BSL_SAL_CoroutineInitCurrent(&chost), BSL_SUCCESS);
+        ASSERT_EQ(BSL_SAL_CoroutineCreate(&cco, (uint32_t)pageSize + 1, salOverflowEntry, NULL), BSL_SUCCESS);
+        (void)BSL_SAL_CoroutineSwitch(chost, cco);
+        /* Returning from the switch means the overflow did not stop at the guard. */
+        ASSERT_TRUE(0);
+    }
+#else
     pid = fork();
     if (pid == 0) {
         (void)signal(SIGSEGV, SIG_DFL);
@@ -1079,6 +1301,7 @@ void SDV_BSL_ASYNC_SAL_CORO_TC059(void)
     ASSERT_TRUE(waitpid(pid, &status, 0) == pid);
     ASSERT_TRUE(WIFSIGNALED(status));
     ASSERT_TRUE(WTERMSIG(status) == SIGSEGV || WTERMSIG(status) == SIGBUS);
+#endif
 EXIT:
     return;
 }
@@ -1249,7 +1472,7 @@ EXIT:
 }
 /* END_CASE */
 
-#if defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN)
+#if defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN) || defined(_WIN32)
 /**
  * @test   SDV_BSL_ASYNC_SAL_CORO_TC061
  * @title  A callback backend drives the whole async framework
@@ -1512,7 +1735,9 @@ EXIT:
 }
 /* END_CASE */
 
-#if defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN)
+/* The case needs only the thread local callback backend above, which exists
+ * on Windows as well. */
+#if defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN) || defined(_WIN32)
 /**
  * @test   SDV_BSL_ASYNC_SAL_TLS_TC063
  * @title  A pthread callback backend drives the whole async framework
@@ -1621,3 +1846,511 @@ EXIT:
 }
 /* END_CASE */
 #endif
+
+#if defined(HITLS_BSL_SAL_WINDOWS) && defined(HITLS_BSL_SAL_THREAD) && defined(HITLS_BSL_ASYNC)
+typedef struct {
+    BSL_SAL_ThreadLocalKey key;
+    volatile LONG calls;
+    volatile LONG callbackTid;
+    volatile LONG expectedTid;
+    volatile LONG badGet;
+} SalCoroTlsRecord;
+
+static void SalCoroTlsCleanup(void *arg)
+{
+    SalCoroTlsRecord *record = (SalCoroTlsRecord *)arg;
+    (void)InterlockedIncrement(&record->calls);
+    record->callbackTid = (LONG)GetCurrentThreadId();
+    if (BSL_SAL_ThreadLocalGet(record->key) != NULL) {
+        (void)InterlockedIncrement(&record->badGet);
+    }
+}
+
+typedef struct {
+    SalCoroTlsRecord *record;
+    BSL_ASYNC_Coroutine *host;
+    BSL_ASYNC_Coroutine *task;
+    LONG initRet;
+    LONG createRet;
+    LONG switchRet;
+    LONG setRet;
+    LONG sawValue;
+    LONG hostSawValue;
+    LONG callsBeforeReturn;
+    LONG callsAfterHostDestroy;
+} SalCoroTlsCtx;
+
+static void SalCoroTlsEntry(void *arg)
+{
+    SalCoroTlsCtx *ctx = (SalCoroTlsCtx *)arg;
+    ctx->setRet = BSL_SAL_ThreadLocalSet(ctx->record->key, ctx->record);
+    ctx->sawValue = (BSL_SAL_ThreadLocalGet(ctx->record->key) == ctx->record);
+    for (;;) {
+        (void)BSL_SAL_CoroutineSwitch(ctx->task, ctx->host);
+    }
+}
+
+static DWORD WINAPI SalCoroTlsWorker(LPVOID arg)
+{
+    SalCoroTlsCtx *ctx = (SalCoroTlsCtx *)arg;
+    ctx->record->expectedTid = (LONG)GetCurrentThreadId();
+    ctx->initRet = BSL_SAL_CoroutineInitCurrent(&ctx->host);
+    if (ctx->initRet == BSL_SUCCESS) {
+        ctx->createRet = BSL_SAL_CoroutineCreate(&ctx->task, 0, SalCoroTlsEntry, ctx);
+        if (ctx->createRet == BSL_SUCCESS) {
+            ctx->switchRet = BSL_SAL_CoroutineSwitch(ctx->host, ctx->task);
+            ctx->hostSawValue = (BSL_SAL_ThreadLocalGet(ctx->record->key) == ctx->record);
+            BSL_SAL_CoroutineDestroy(ctx->task);
+            ctx->task = NULL;
+        }
+    }
+    ctx->callsBeforeReturn = ctx->record->calls;
+    if (ctx->host != NULL) {
+        BSL_SAL_CoroutineDestroy(ctx->host);
+        ctx->host = NULL;
+    }
+    ctx->callsAfterHostDestroy = ctx->record->calls;
+    return 0;
+}
+
+typedef struct {
+    BSL_SAL_ThreadLocalKey key;
+    void *lastArg;
+    volatile LONG calls;
+    volatile LONG badGet;
+} SalSimpleTlsRecord;
+
+static SalSimpleTlsRecord g_salSimpleTls;
+
+static void SalSimpleTlsCleanup(void *arg)
+{
+    g_salSimpleTls.lastArg = arg;
+    (void)InterlockedIncrement(&g_salSimpleTls.calls);
+    if (BSL_SAL_ThreadLocalGet(g_salSimpleTls.key) != NULL) {
+        (void)InterlockedIncrement(&g_salSimpleTls.badGet);
+    }
+}
+
+typedef DWORD (WINAPI *SalFlsAllocRealFn)(PFLS_CALLBACK_FUNCTION);
+typedef BOOL (WINAPI *SalFlsSetValueRealFn)(DWORD, PVOID);
+static SalFlsAllocRealFn g_salFlsAllocReal;
+static SalFlsSetValueRealFn g_salFlsSetValueReal;
+static volatile LONG g_salFlsAllocCalls;
+static volatile LONG g_salFlsAllocFails;
+static volatile LONG g_salFlsAllocFailAt;
+static volatile LONG g_salFlsSetValueCalls;
+static volatile LONG g_salFlsSetValueFails;
+static volatile LONG g_salFlsSetValueFailAt;
+
+static DWORD WINAPI SalFlsAllocHook(PFLS_CALLBACK_FUNCTION callback)
+{
+    LONG call = InterlockedIncrement(&g_salFlsAllocCalls);
+    LONG failAt = InterlockedCompareExchange(&g_salFlsAllocFailAt, 0, 0);
+    if (failAt > 0 && call == failAt) {
+        (void)InterlockedIncrement(&g_salFlsAllocFails);
+        return FLS_OUT_OF_INDEXES;
+    }
+    return g_salFlsAllocReal(callback);
+}
+
+static BOOL WINAPI SalFlsSetValueHook(DWORD index, PVOID value)
+{
+    LONG call = InterlockedIncrement(&g_salFlsSetValueCalls);
+    LONG failAt = InterlockedCompareExchange(&g_salFlsSetValueFailAt, 0, 0);
+    if (failAt > 0 && call == failAt) {
+        (void)InterlockedIncrement(&g_salFlsSetValueFails);
+        return FALSE;
+    }
+    return g_salFlsSetValueReal(index, value);
+}
+
+static void SalFlsHooksInstall(void)
+{
+    g_salFlsAllocReal = (SalFlsAllocRealFn)SdvLookupReal("FlsAlloc");
+    g_salFlsSetValueReal = (SalFlsSetValueRealFn)SdvLookupReal("FlsSetValue");
+    (void)InterlockedExchange(&g_salFlsAllocCalls, 0);
+    (void)InterlockedExchange(&g_salFlsAllocFails, 0);
+    (void)InterlockedExchange(&g_salFlsAllocFailAt, 0);
+    (void)InterlockedExchange(&g_salFlsSetValueCalls, 0);
+    (void)InterlockedExchange(&g_salFlsSetValueFails, 0);
+    (void)InterlockedExchange(&g_salFlsSetValueFailAt, 0);
+    SdvSetHook("FlsAlloc", (SdvRealProc)SalFlsAllocHook);
+    SdvSetHook("FlsSetValue", (SdvRealProc)SalFlsSetValueHook);
+}
+
+static void SalFlsHooksClear(void)
+{
+    (void)InterlockedExchange(&g_salFlsAllocFailAt, 0);
+    (void)InterlockedExchange(&g_salFlsSetValueFailAt, 0);
+    SdvSetHook("FlsAlloc", NULL);
+    SdvSetHook("FlsSetValue", NULL);
+}
+
+#define SAL_WIN_FLS_TEST_MAX 65536
+static DWORD g_salFlsSlots[SAL_WIN_FLS_TEST_MAX];
+static size_t g_salFlsSlotCount;
+
+static bool SalFlsExhaust(void)
+{
+    g_salFlsSlotCount = 0;
+    while (g_salFlsSlotCount < SAL_WIN_FLS_TEST_MAX) {
+        DWORD slot = FlsAlloc(NULL);
+        if (slot == FLS_OUT_OF_INDEXES) {
+            return g_salFlsSlotCount > 0;
+        }
+        g_salFlsSlots[g_salFlsSlotCount++] = slot;
+    }
+    return false;
+}
+
+static bool SalFlsReleaseOne(void)
+{
+    if (g_salFlsSlotCount == 0) {
+        return false;
+    }
+    g_salFlsSlotCount--;
+    return FlsFree(g_salFlsSlots[g_salFlsSlotCount]) != FALSE;
+}
+
+static void SalFlsReleaseAll(void)
+{
+    while (g_salFlsSlotCount > 0) {
+        g_salFlsSlotCount--;
+        (void)FlsFree(g_salFlsSlots[g_salFlsSlotCount]);
+    }
+}
+
+static LONG SalFlsCounter(const volatile LONG *counter)
+{
+    return InterlockedCompareExchange((volatile LONG *)counter, 0, 0);
+}
+
+static void SalTlRealReset(void)
+{
+    g_tlRealCreateCalls = 0;
+    g_tlRealDeleteCalls = 0;
+    g_tlRealGetCalls = 0;
+    g_tlRealSetCalls = 0;
+}
+
+/* Reproduce first-use failures even when the suite runs without --vector. */
+static void SalRunColdChild(const char *caseName)
+{
+    unsigned long exitCode = (unsigned long)-1;
+    ASSERT_EQ(AsyncTestRunChild(caseName, &exitCode), 0);
+    ASSERT_EQ(exitCode, 0);
+EXIT:
+    return;
+}
+
+static void SalCheckCustomTls(const char *caseName, bool exhaust)
+{
+    BSL_ASYNC_Coroutine *host = NULL;
+    BSL_ASYNC_Task *task = NULL;
+    BSL_ASYNC_TaskParam param = {.func = jobSync};
+    int32_t ret = 0;
+    bool domainActive = false;
+    if (!ASYNC_BACKEND_READY()) {
+        SKIP_TEST();
+    }
+    if (!AsyncTestIsChild()) {
+        SalRunColdChild(caseName);
+        return;
+    }
+    SalFlsHooksInstall();
+    if (exhaust) {
+        ASSERT_TRUE(SalFlsExhaust());
+    } else {
+        ASSERT_EQ(BSL_SAL_CoroutineInitCurrent(&host), BSL_SUCCESS);
+        ASSERT_TRUE(host != NULL);
+        BSL_SAL_CoroutineDestroy(host);
+        host = NULL;
+        ASSERT_EQ(SalFlsCounter(&g_salFlsAllocCalls), 0);
+        ASSERT_EQ(SalFlsCounter(&g_salFlsSetValueCalls), 0);
+    }
+
+    SalTlRealReset();
+    TlRealRegister(0);
+    ASSERT_EQ(BSL_SAL_CoroutineInitCurrent(&host), BSL_SUCCESS);
+    ASSERT_TRUE(host != NULL);
+    BSL_SAL_CoroutineDestroy(host);
+    host = NULL;
+    ASSERT_EQ(SalFlsCounter(&g_salFlsAllocCalls), 0);
+    ASSERT_EQ(SalFlsCounter(&g_salFlsSetValueCalls), 0);
+    ASSERT_EQ(BSL_ASYNC_InitThread(2, 0, 0), BSL_SUCCESS);
+    domainActive = true;
+    ASSERT_EQ(BSL_ASYNC_StartTask(&task, &ret, &param), BSL_ASYNC_FINISH);
+    ASSERT_EQ(ret, JOB_SYNC_RET);
+    ASSERT_TRUE(task == NULL);
+    BSL_ASYNC_CleanupThread();
+    domainActive = false;
+    ASSERT_EQ(SalFlsCounter(&g_salFlsAllocCalls), 0);
+    ASSERT_EQ(SalFlsCounter(&g_salFlsSetValueCalls), 0);
+    ASSERT_TRUE(g_tlRealCreateCalls >= 1);
+    ASSERT_EQ(g_tlRealCreateCalls, g_tlRealDeleteCalls);
+    ASSERT_TRUE(g_tlRealSetCalls >= 2);
+    ASSERT_TRUE(g_tlRealGetCalls >= 1);
+EXIT:
+    if (domainActive) {
+        BSL_ASYNC_CleanupThread();
+    }
+    if (host != NULL) {
+        BSL_SAL_CoroutineDestroy(host);
+    }
+    TlRealRegister(1);
+    SalFlsHooksClear();
+    SalFlsReleaseAll();
+}
+
+typedef enum {
+    FAIL_FLS_ALLOC,
+    FAIL_FLS_SET
+} SalFlsFailure;
+
+static void SalCheckPartialTls(const char *caseName, SalFlsFailure fault)
+{
+    BSL_SAL_ThreadLocalKey key = UINTPTR_MAX;
+    int oldValue = 1;
+    int newValue = 2;
+    bool failAlloc = (fault == FAIL_FLS_ALLOC);
+    volatile LONG *failAt = failAlloc ? &g_salFlsAllocFailAt : &g_salFlsSetValueFailAt;
+    if (!ASYNC_BACKEND_READY()) {
+        SKIP_TEST();
+    }
+    if (!AsyncTestIsChild()) {
+        SalRunColdChild(caseName);
+        return;
+    }
+    SalFlsHooksInstall();
+    SalTlRealReset();
+    ASSERT_EQ(BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_LOCAL_KEY_CREATE_CB_FUNC, (void *)TlRealKeyCreate), BSL_SUCCESS);
+    ASSERT_EQ(BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_LOCAL_KEY_DELETE_CB_FUNC, (void *)TlRealKeyDelete), BSL_SUCCESS);
+    ASSERT_EQ(BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_LOCAL_GET_CB_FUNC, (void *)TlRealGet), BSL_SUCCESS);
+    (void)memset(&g_salSimpleTls, 0, sizeof(g_salSimpleTls));
+    ASSERT_EQ(BSL_SAL_ThreadLocalKeyCreate(&key, SalSimpleTlsCleanup), BSL_SUCCESS);
+    g_salSimpleTls.key = key;
+    ASSERT_EQ(g_tlRealCreateCalls + g_tlRealDeleteCalls + g_tlRealGetCalls + g_tlRealSetCalls, 0);
+
+    /* Seed TLS directly so the first SAL write still needs to arm FLS. */
+    ASSERT_TRUE(TlsSetValue((DWORD)key, &oldValue));
+    (void)InterlockedExchange(failAt, 1);
+    BSL_ERR_ClearError();
+    ASSERT_EQ(BSL_SAL_ThreadLocalSet(key, &newValue), BSL_SAL_ERR_NO_MEMORY);
+    ASSERT_EQ(BSL_ERR_GetLastError(), BSL_SAL_ERR_NO_MEMORY);
+    ASSERT_EQ(BSL_ERR_GetLastError(), BSL_SUCCESS);
+    ASSERT_TRUE(TlsGetValue((DWORD)key) == &oldValue);
+    ASSERT_TRUE(BSL_SAL_ThreadLocalGet(key) == &oldValue);
+    ASSERT_EQ(SalFlsCounter(&g_salFlsAllocCalls), 1);
+    ASSERT_EQ(SalFlsCounter(&g_salFlsAllocFails), failAlloc ? 1 : 0);
+    ASSERT_EQ(SalFlsCounter(&g_salFlsSetValueCalls), failAlloc ? 0 : 1);
+    ASSERT_EQ(SalFlsCounter(&g_salFlsSetValueFails), failAlloc ? 0 : 1);
+
+    (void)InterlockedExchange(failAt, 0);
+    ASSERT_EQ(BSL_SAL_ThreadLocalSet(key, &newValue), BSL_SUCCESS);
+    ASSERT_TRUE(TlsGetValue((DWORD)key) == &newValue);
+    ASSERT_TRUE(BSL_SAL_ThreadLocalGet(key) == &newValue);
+    ASSERT_EQ(SalFlsCounter(&g_salFlsAllocCalls), failAlloc ? 2 : 1);
+    ASSERT_EQ(SalFlsCounter(&g_salFlsAllocFails), failAlloc ? 1 : 0);
+    ASSERT_EQ(SalFlsCounter(&g_salFlsSetValueCalls), failAlloc ? 1 : 2);
+    ASSERT_EQ(SalFlsCounter(&g_salFlsSetValueFails), failAlloc ? 0 : 1);
+    SAL_ThreadLocalRunCleanups();
+    ASSERT_EQ(g_salSimpleTls.calls, 1);
+    ASSERT_TRUE(g_salSimpleTls.lastArg == &newValue);
+    ASSERT_EQ(g_salSimpleTls.badGet, 0);
+    ASSERT_TRUE(BSL_SAL_ThreadLocalGet(key) == NULL);
+    ASSERT_EQ(BSL_SAL_ThreadLocalKeyDelete(key), BSL_SUCCESS);
+    key = UINTPTR_MAX;
+    ASSERT_EQ(g_tlRealCreateCalls + g_tlRealDeleteCalls + g_tlRealGetCalls + g_tlRealSetCalls, 0);
+EXIT:
+    if (key != UINTPTR_MAX) {
+        (void)BSL_SAL_ThreadLocalKeyDelete(key);
+    }
+    TlRealRegister(1);
+    SalFlsHooksClear();
+}
+#endif
+
+/**
+ * @test   SDV_BSL_ASYNC_SAL_TLS_TC064
+ * @title  Low-level SAL coroutine task first binding cleans on host thread exit
+ * @precon Windows fiber backend, thread support and async build
+ * @brief  A native worker creates a low-level SAL coroutine, the task binds a cleanup key,
+ *         the host destroys the task and its own host context, then returns.
+ * @expect The binding is destroyed once with Get NULL at thread exit on the worker thread; the host sees it before exit.
+ */
+/* BEGIN_CASE */
+void SDV_BSL_ASYNC_SAL_TLS_TC064(void)
+{
+#if defined(HITLS_BSL_SAL_WINDOWS) && defined(HITLS_BSL_SAL_THREAD) && defined(HITLS_BSL_ASYNC)
+    SalCoroTlsRecord record = {.key = UINTPTR_MAX};
+    SalCoroTlsCtx ctx = {.record = &record, .initRet = -1, .createRet = -1, .switchRet = -1, .setRet = -1};
+    if (!ASYNC_BACKEND_READY()) {
+        SKIP_TEST();
+    }
+    ASSERT_EQ(BSL_SAL_ThreadLocalKeyCreate(&record.key, SalCoroTlsCleanup), BSL_SUCCESS);
+    ASSERT_TRUE(AsyncTestRunNativeWorker(SalCoroTlsWorker, &ctx));
+    ASSERT_EQ(ctx.initRet, BSL_SUCCESS);
+    ASSERT_EQ(ctx.createRet, BSL_SUCCESS);
+    ASSERT_EQ(ctx.switchRet, BSL_SUCCESS);
+    ASSERT_EQ(ctx.setRet, BSL_SUCCESS);
+    ASSERT_EQ(ctx.sawValue, 1);
+    ASSERT_EQ(ctx.hostSawValue, 1);
+    ASSERT_EQ(ctx.callsBeforeReturn, 0);
+    ASSERT_EQ(ctx.callsAfterHostDestroy, 0);
+    ASSERT_EQ(record.calls, 1);
+    ASSERT_EQ(record.callbackTid, record.expectedTid);
+    ASSERT_EQ(record.badGet, 0);
+EXIT:
+    if (record.key != UINTPTR_MAX) {
+        (void)BSL_SAL_ThreadLocalKeyDelete(record.key);
+    }
+#else
+    SKIP_TEST();
+#endif
+    return;
+}
+/* END_CASE */
+
+/**
+ * @test   SDV_BSL_ASYNC_SAL_TLS_TC065
+ * @title  Standalone coroutine init and a complete custom ThreadLocal backend avoid internal FLS calls
+ * @precon Windows fiber backend, instrumented SDV test DLL, thread support and async build
+ * @brief  In a child process, count library-internal FlsAlloc/FlsSetValue calls while initializing a standalone
+ *         built-in coroutine with the default ThreadLocal backend, then with all four custom callbacks registered.
+ * @expect Both coroutine init and async domain init succeed through the custom callbacks with zero internal FLS hits.
+ */
+/* BEGIN_CASE */
+void SDV_BSL_ASYNC_SAL_TLS_TC065(void)
+{
+#if defined(HITLS_BSL_SAL_WINDOWS) && defined(HITLS_BSL_SAL_THREAD) && defined(HITLS_BSL_ASYNC)
+    SalCheckCustomTls(__func__, false);
+#else
+    SKIP_TEST();
+#endif
+    return;
+}
+/* END_CASE */
+
+/**
+ * @test   SDV_BSL_ASYNC_SAL_TLS_TC066
+ * @title  Four custom ThreadLocal callbacks cold-start successfully with exhausted FLS
+ * @precon Windows fiber backend, instrumented SDV test DLL, thread support and async build
+ * @brief  In a child process exhaust real FLS slots before any built-in binding, then register all four
+ *         custom ThreadLocal callbacks and initialize a coroutine and an async domain.
+ * @expect Both initializations succeed, custom callbacks are used, and no internal FlsAlloc/FlsSetValue runs.
+ */
+/* BEGIN_CASE */
+void SDV_BSL_ASYNC_SAL_TLS_TC066(void)
+{
+#if defined(HITLS_BSL_SAL_WINDOWS) && defined(HITLS_BSL_SAL_THREAD) && defined(HITLS_BSL_ASYNC)
+    SalCheckCustomTls(__func__, true);
+#else
+    SKIP_TEST();
+#endif
+    return;
+}
+/* END_CASE */
+
+/**
+ * @test   SDV_BSL_ASYNC_SAL_TLS_TC067
+ * @title  Default backend reports FLS exhaustion at async domain binding and retries successfully
+ * @precon Windows fiber backend, thread support and async build
+ * @brief  In a child process exhaust real FLS slots, verify standalone coroutine init succeeds, async domain
+ *         init returns NO_MEMORY and rolls back, then free one slot and retry both entry points.
+ * @expect First async init returns BSL_SAL_ERR_NO_MEMORY without leaving the thread a fiber; retry succeeds.
+ */
+/* BEGIN_CASE */
+void SDV_BSL_ASYNC_SAL_TLS_TC067(void)
+{
+#if defined(HITLS_BSL_SAL_WINDOWS) && defined(HITLS_BSL_SAL_THREAD) && defined(HITLS_BSL_ASYNC)
+    BSL_ASYNC_Coroutine *host = NULL;
+    BSL_ASYNC_Task *task = NULL;
+    BSL_ASYNC_TaskParam param = {0};
+    int32_t ret = 0;
+    bool domainActive = false;
+    if (!ASYNC_BACKEND_READY()) {
+        SKIP_TEST();
+    }
+    if (!AsyncTestIsChild()) {
+        SalRunColdChild(__func__);
+        return;
+    }
+    ASSERT_TRUE(SalFlsExhaust());
+    ASSERT_EQ(BSL_SAL_CoroutineInitCurrent(&host), BSL_SUCCESS);
+    ASSERT_TRUE(host != NULL);
+    BSL_SAL_CoroutineDestroy(host);
+    host = NULL;
+    ASSERT_TRUE(!IsThreadAFiber());
+    BSL_ERR_ClearError();
+    ASSERT_EQ(BSL_ASYNC_InitThread(2, 0, 0), BSL_SAL_ERR_NO_MEMORY);
+    ASSERT_EQ(BSL_ERR_GetLastError(), BSL_SAL_ERR_NO_MEMORY);
+    ASSERT_EQ(BSL_ERR_GetLastError(), BSL_SUCCESS);
+    ASSERT_TRUE(!IsThreadAFiber());
+    ASSERT_TRUE(SalFlsReleaseOne());
+    ASSERT_EQ(BSL_SAL_CoroutineInitCurrent(&host), BSL_SUCCESS);
+    ASSERT_TRUE(host != NULL);
+    BSL_SAL_CoroutineDestroy(host);
+    host = NULL;
+    ASSERT_EQ(BSL_ASYNC_InitThread(2, 0, 0), BSL_SUCCESS);
+    domainActive = true;
+    param.func = jobSync;
+    ASSERT_EQ(BSL_ASYNC_StartTask(&task, &ret, &param), BSL_ASYNC_FINISH);
+    ASSERT_EQ(ret, JOB_SYNC_RET);
+    ASSERT_TRUE(task == NULL);
+    BSL_ASYNC_CleanupThread();
+    domainActive = false;
+    ASSERT_TRUE(!IsThreadAFiber());
+EXIT:
+    if (domainActive) {
+        BSL_ASYNC_CleanupThread();
+    }
+    if (host != NULL) {
+        BSL_SAL_CoroutineDestroy(host);
+    }
+    SalFlsReleaseAll();
+#else
+    SKIP_TEST();
+#endif
+    return;
+}
+/* END_CASE */
+
+/**
+ * @test   SDV_BSL_ASYNC_SAL_TLS_TC068
+ * @title  Three-callback fallback keeps the built-in binding and exposes FlsAlloc failure with retry
+ * @precon Windows fiber backend, instrumented SDV test DLL, thread support and async build
+ * @brief  In a child process register three of four ThreadLocal callbacks, fail the first library-internal
+ *         FlsAlloc, bind through the built-in backend with an existing value, then retry and clean up.
+ * @expect FlsAlloc failure returns NO_MEMORY, preserves the old binding, and the retry binds and cleans once.
+ */
+/* BEGIN_CASE */
+void SDV_BSL_ASYNC_SAL_TLS_TC068(void)
+{
+#if defined(HITLS_BSL_SAL_WINDOWS) && defined(HITLS_BSL_SAL_THREAD) && defined(HITLS_BSL_ASYNC)
+    SalCheckPartialTls(__func__, FAIL_FLS_ALLOC);
+#else
+    SKIP_TEST();
+#endif
+    return;
+}
+/* END_CASE */
+
+/**
+ * @test   SDV_BSL_ASYNC_SAL_TLS_TC069
+ * @title  Three-callback fallback keeps the built-in binding and exposes first FlsSetValue failure with retry
+ * @precon Windows fiber backend, instrumented SDV test DLL, thread support and async build
+ * @brief  In a child process register three of four ThreadLocal callbacks, fail the first library-internal
+ *         FlsSetValue, bind through the built-in backend with an existing value, then retry and clean up.
+ * @expect FlsSetValue failure returns NO_MEMORY, preserves the old binding, and the retry reuses the slot and cleans once.
+ */
+/* BEGIN_CASE */
+void SDV_BSL_ASYNC_SAL_TLS_TC069(void)
+{
+#if defined(HITLS_BSL_SAL_WINDOWS) && defined(HITLS_BSL_SAL_THREAD) && defined(HITLS_BSL_ASYNC)
+    SalCheckPartialTls(__func__, FAIL_FLS_SET);
+#else
+    SKIP_TEST();
+#endif
+    return;
+}
+/* END_CASE */

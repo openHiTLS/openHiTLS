@@ -1417,7 +1417,18 @@ EXIT:
     return NULL;
 }
 
-static int32_t pthreadRWLockNew(BSL_SAL_ThreadLockHandle *lock)
+/* The provider and the error stack already own locks when this test registers its callbacks.
+ * Both newly allocated and pre-existing handles must use the platform's lock representation. */
+#if defined(HITLS_BSL_SAL_WINDOWS) && defined(HITLS_BSL_SAL_LOCK)
+#include "sal_lockimpl.h"
+#define RsaTestRWLockNew SAL_RwLockNew
+#define RsaTestRWLockFree SAL_RwLockFree
+#define RsaTestRWLockReadLock SAL_RwReadLock
+#define RsaTestRWLockWriteLock SAL_RwWriteLock
+#define RsaTestRWLockUnlock SAL_RwUnlock
+#define RsaTestGetId SAL_GetThreadId
+#else
+static int32_t RsaTestRWLockNew(BSL_SAL_ThreadLockHandle *lock)
 {
     pthread_rwlock_t *newLock;
     newLock = (pthread_rwlock_t *)BSL_SAL_Malloc(sizeof(pthread_rwlock_t));
@@ -1431,13 +1442,13 @@ static int32_t pthreadRWLockNew(BSL_SAL_ThreadLockHandle *lock)
     return BSL_SUCCESS;
 }
 
-static void pthreadRWLockFree(BSL_SAL_ThreadLockHandle lock)
+static void RsaTestRWLockFree(BSL_SAL_ThreadLockHandle lock)
 {
     pthread_rwlock_destroy((pthread_rwlock_t *)lock);
     BSL_SAL_FREE(lock);
 }
 
-static int32_t pthreadRWLockReadLock(BSL_SAL_ThreadLockHandle lock)
+static int32_t RsaTestRWLockReadLock(BSL_SAL_ThreadLockHandle lock)
 {
     if (lock == NULL) {
         return BSL_SAL_ERR_BAD_PARAM;
@@ -1448,7 +1459,7 @@ static int32_t pthreadRWLockReadLock(BSL_SAL_ThreadLockHandle lock)
     return BSL_SUCCESS;
 }
 
-static int32_t pthreadRWLockWriteLock(BSL_SAL_ThreadLockHandle lock)
+static int32_t RsaTestRWLockWriteLock(BSL_SAL_ThreadLockHandle lock)
 {
     if (lock == NULL) {
         return BSL_SAL_ERR_BAD_PARAM;
@@ -1459,7 +1470,7 @@ static int32_t pthreadRWLockWriteLock(BSL_SAL_ThreadLockHandle lock)
     return BSL_SUCCESS;
 }
 
-static int32_t pthreadRWLockUnlock(BSL_SAL_ThreadLockHandle lock)
+static int32_t RsaTestRWLockUnlock(BSL_SAL_ThreadLockHandle lock)
 {
     if (lock == NULL) {
         return BSL_SAL_ERR_BAD_PARAM;
@@ -1470,10 +1481,12 @@ static int32_t pthreadRWLockUnlock(BSL_SAL_ThreadLockHandle lock)
     return BSL_SUCCESS;
 }
 
-static uint64_t pthreadGetId(void)
+static uint64_t RsaTestGetId(void)
 {
     return (uint64_t)pthread_self();
 }
+
+#endif
 
 /**
  * @test   SDV_CRYPTO_RSA_REFERENCES_API_TC001
@@ -1500,12 +1513,12 @@ void SDV_CRYPTO_RSA_REFERENCES_API_TC001(Hex *n, Hex *d, int isProvider)
     SetRsaPrvKey(&prvkey, n->x, n->len, d->x, d->len);
 
     TestMemInit();
-    ASSERT_TRUE(BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_LOCK_NEW_CB_FUNC, pthreadRWLockNew) == BSL_SUCCESS);
-    ASSERT_TRUE(BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_LOCK_FREE_CB_FUNC, pthreadRWLockFree) == BSL_SUCCESS);
-    ASSERT_TRUE(BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_LOCK_READ_LOCK_CB_FUNC, pthreadRWLockReadLock) == BSL_SUCCESS);
-    ASSERT_TRUE(BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_LOCK_WRITE_LOCK_CB_FUNC, pthreadRWLockWriteLock) == BSL_SUCCESS);
-    ASSERT_TRUE(BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_LOCK_UNLOCK_CB_FUNC, pthreadRWLockUnlock) == BSL_SUCCESS);
-    ASSERT_TRUE(BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_GET_ID_CB_FUNC, pthreadGetId) == BSL_SUCCESS);
+    ASSERT_TRUE(BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_LOCK_NEW_CB_FUNC, RsaTestRWLockNew) == BSL_SUCCESS);
+    ASSERT_TRUE(BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_LOCK_FREE_CB_FUNC, RsaTestRWLockFree) == BSL_SUCCESS);
+    ASSERT_TRUE(BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_LOCK_READ_LOCK_CB_FUNC, RsaTestRWLockReadLock) == BSL_SUCCESS);
+    ASSERT_TRUE(BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_LOCK_WRITE_LOCK_CB_FUNC, RsaTestRWLockWriteLock) == BSL_SUCCESS);
+    ASSERT_TRUE(BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_LOCK_UNLOCK_CB_FUNC, RsaTestRWLockUnlock) == BSL_SUCCESS);
+    ASSERT_TRUE(BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_GET_ID_CB_FUNC, RsaTestGetId) == BSL_SUCCESS);
 
     pkey = TestPkeyNewCtx(NULL, CRYPT_PKEY_RSA, CRYPT_EAL_PKEY_UNKNOWN_OPERATE, "provider=default", isProvider);
     ASSERT_TRUE(pkey != NULL);

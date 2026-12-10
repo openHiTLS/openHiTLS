@@ -495,7 +495,7 @@ typedef enum {
     HITLS_X509_STORECTX_SET_USR_DATA,
     HITLS_X509_STORECTX_ADD_CA_PATH,       /**< Add additional CA path for on-demand loading */
     HITLS_X509_STORECTX_CLEAR_CRL,
-    HITLS_X509_STORECTX_SET_DEFAULT_PATH,  /**< Set default CA path (OPENHITLSDIR/ssl/certs) */
+    HITLS_X509_STORECTX_SET_DEFAULT_PATH,  /**< Add the platform's configured default CA directory. */
     HITLS_X509_STORECTX_SET_PURPOSE,
     HITLS_X509_STORECTX_SET_PEER_CERT_CHAIN,    /**< shallow copy peer cert chain to storeCtx */
     HITLS_X509_STORECTX_SET_HOST_FLAG,

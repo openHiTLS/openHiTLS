@@ -23,16 +23,98 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Darwin") 
     set(HITLS_BSL_SAL_DARWIN    ON CACHE BOOL "")
     set(HITLS_CRYPTO_AUXVAL     OFF CACHE BOOL "")
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Windows")
+    set(HITLS_BSL_SAL_WINDOWS   ON CACHE BOOL "")
+    set(HITLS_CRYPTO_AUXVAL     OFF CACHE BOOL "")
+endif()
+
+if(NOT CMAKE_SYSTEM_NAME STREQUAL "Windows")
+    # A MinGW-w64 compiler together with a CMake that does not configure for Windows (the MSYS or
+    # Cygwin build of CMake, or a cross compiler given without CMAKE_SYSTEM_NAME) would select the
+    # wrong platform layer and fail later with misleading errors.
+    execute_process(COMMAND ${CMAKE_C_COMPILER} -dumpmachine
+        OUTPUT_VARIABLE _hitls_target_machine ERROR_QUIET OUTPUT_STRIP_TRAILING_WHITESPACE)
+    if(_hitls_target_machine MATCHES "mingw")
+        message(FATAL_ERROR "The compiler targets Windows (${_hitls_target_machine}) but CMake configures "
+                "for ${CMAKE_SYSTEM_NAME}. Use the MinGW-w64 build of CMake (MSYS2 package "
+                "mingw-w64-x86_64-cmake), or pass "
+                "-DCMAKE_TOOLCHAIN_FILE=cmake/toolchain/x86_64-windows-mingw-gcc.cmake when cross compiling.")
+    endif()
+endif()
+
+if(CMAKE_SYSTEM_NAME STREQUAL "Windows" AND NOT HITLS_BSL_SAL_WINDOWS)
+    message(FATAL_ERROR "HITLS_BSL_SAL_WINDOWS cannot be switched off when building for Windows.")
+endif()
+if(HITLS_BSL_SAL_WINDOWS AND NOT CMAKE_SYSTEM_NAME STREQUAL "Windows")
+    message(FATAL_ERROR "HITLS_BSL_SAL_WINDOWS is the Windows system abstraction layer and "
+            "is not available on ${CMAKE_SYSTEM_NAME}.")
+endif()
+
+if(HITLS_BSL_SAL_WINDOWS)
+    # Windows is supported with the MinGW-w64 toolchains (GCC or Clang) only.
+    if(NOT MINGW)
+        message(FATAL_ERROR "MSVC is not supported. Build openHiTLS for Windows with a MinGW-w64 toolchain "
+                "(for example from an MSYS2 MINGW64 shell with -G Ninja).")
+    endif()
+    string(TOLOWER "${CMAKE_SYSTEM_PROCESSOR}" _hitls_win_processor)
+    if(_hitls_win_processor STREQUAL "")
+        # A cross build may specify just the Windows compiler and system name.
+        include(CheckCSourceCompiles)
+        check_c_source_compiles("
+            #ifndef __x86_64__
+            #error Expected an x86_64 compiler target
+            #endif
+            int main(void) { return 0; }" _hitls_compiler_targets_x64)
+        if(_hitls_compiler_targets_x64)
+            set(_hitls_win_processor "x86_64")
+        endif()
+    endif()
+    if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8 OR NOT _hitls_win_processor MATCHES "^(x86_64|amd64|x64)$" OR
+       (HITLS_PLATFORM_BITS AND NOT HITLS_PLATFORM_BITS STREQUAL "64"))
+        message(FATAL_ERROR "Windows builds require an x86_64 MinGW-w64 target and 64-bit pointers. Check CMAKE_SYSTEM_PROCESSOR.")
+    endif()
+    if(HITLS_BSL_SAL_LINUX OR HITLS_BSL_SAL_DARWIN OR HITLS_BSL_ASYNC_UCONTEXT)
+        message(FATAL_ERROR "POSIX SAL and ucontext are not supported on Windows. Use the Windows SAL and fibers.")
+    endif()
+    # The assembly implementations follow the System V calling convention and the ELF
+    # object format; they cannot be used with the Microsoft x64 ABI.
+    if(HITLS_ASM OR HITLS_ASM_X8664 OR HITLS_ASM_X8664_AVX512 OR HITLS_ASM_ARMV8 OR HITLS_ASM_ARMV7 OR
+       HITLS_ASM_RISCV64)
+        message(FATAL_ERROR "Assembly optimizations are not supported on Windows. "
+                "Please build with HITLS_ASM=OFF (default).")
+    endif()
+    if(HITLS_CRYPTO_CMVP OR HITLS_CRYPTO_CMVP_ISO19790 OR HITLS_CRYPTO_CMVP_SM)
+        message(FATAL_ERROR "CMVP builds are not supported on Windows.")
+    endif()
+    if(HITLS_BUILD_EXE)
+        message(FATAL_ERROR "The hitls command line application is not supported on Windows. "
+                "Please build with HITLS_BUILD_EXE=OFF (default).")
+    endif()
+    if(HITLS_BUILD_BENCHMARK)
+        message(FATAL_ERROR "The benchmark program is not supported on Windows. "
+                "Please build with HITLS_BUILD_BENCHMARK=OFF (default).")
+    endif()
+    if(HITLS_CRYPTO_ENTROPY_DEVRANDOM OR HITLS_CRYPTO_ENTROPY_GETENTROPY)
+        message(FATAL_ERROR "HITLS_CRYPTO_ENTROPY_DEVRANDOM and HITLS_CRYPTO_ENTROPY_GETENTROPY are POSIX "
+                "entropy sources. Use HITLS_CRYPTO_ENTROPY_BCRYPT (the Windows default) instead.")
+    endif()
+elseif(HITLS_CRYPTO_ENTROPY_BCRYPT)
+    message(FATAL_ERROR "HITLS_CRYPTO_ENTROPY_BCRYPT is the Windows system entropy source and "
+            "is not available on ${CMAKE_SYSTEM_NAME}.")
 endif()
 
 # Coroutine backend defaults for the bsl async framework (bsl_async_dev_plan.md M2):
-# Linux and macOS default to the POSIX ucontext backend. Selecting no backend
-# is a supported build: BSL_ASYNC_IsSupported() then reports false.
+# Linux and macOS default to the POSIX ucontext backend, Windows to the Win32
+# fiber backend. Selecting no backend is a supported build:
+# BSL_ASYNC_IsSupported() then reports false.
 if(DEFINED HITLS_BSL_ASYNC AND NOT HITLS_BSL_ASYNC)
     set(HITLS_BSL_ASYNC_UCONTEXT OFF)
+    set(HITLS_BSL_ASYNC_FIBER OFF)
 elseif((HITLS_BSL_ASYNC OR HITLS_BSL) AND
        (CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_SYSTEM_NAME STREQUAL "Darwin"))
     set(HITLS_BSL_ASYNC_UCONTEXT ON CACHE BOOL "")
+elseif((HITLS_BSL_ASYNC OR HITLS_BSL) AND CMAKE_SYSTEM_NAME STREQUAL "Windows")
+    set(HITLS_BSL_ASYNC_FIBER ON CACHE BOOL "")
 endif()
 
 # Endianness(little/big)

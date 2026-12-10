@@ -22,20 +22,25 @@
 #include <time.h>
 #include <stddef.h>
 #include <sys/types.h>
-#include <regex.h>
 #include <pthread.h>
 #include <unistd.h>
 #include <string.h>
+#ifndef _WIN32
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <netinet/in.h>
 #include <netinet/ip.h>
+#endif
 #include <sys/stat.h>
 #include <fcntl.h>
 #include <errno.h>
+#ifndef _WIN32
 #include <sys/select.h>
+#endif
 #include <sys/time.h>
+#ifndef _WIN32
 #include <sys/ioctl.h>
+#endif
 #include "bsl_sal.h"
 #include "sal_net.h"
 #include "frame_tls.h"
@@ -109,10 +114,7 @@
 /* ============================================================================
  * Stub Definitions
  * ============================================================================ */
-STUB_DEFINE_RET2(void *, BSL_SAL_Calloc, uint32_t, uint32_t);
-STUB_DEFINE_RET1(BslList *, BSL_LIST_New, int32_t);
 STUB_DEFINE_RET1(const HITLS_Config *, HITLS_GetConfig, const HITLS_Ctx *);
-STUB_DEFINE_RET2(void *, BSL_SAL_Dump, const void *, uint32_t);
 STUB_DEFINE_RET3(int32_t, BSL_LIST_AddElement, BslList *, void *, BslListPosition);
 STUB_DEFINE_RET0(bool, SAL_CERT_MgrIsEnable);
 
@@ -219,20 +221,6 @@ HITLS_CRYPT_Key *DH_CB(HITLS_Ctx *ctx, int32_t isExport, uint32_t keyLen)
     (void)isExport;
     (void)keyLen;
     return cert_key;
-}
-
-void *STUB_SAL_Calloc(uint32_t num, uint32_t size)
-{
-    (void)num;
-    (void)size;
-    return NULL;
-}
-
-void *STUB_SAL_Dump(const void *src, uint32_t size)
-{
-    (void)src;
-    (void)size;
-    return NULL;
 }
 
 int32_t STUB_BSL_UIO_Read(BSL_UIO *uio, void *data, uint32_t len, uint32_t *readLen)
@@ -349,10 +337,11 @@ void UT_TLS_CM_SET_CLEAR_CIPHERSUITES_API_TC001(int tlsVersion)
     ASSERT_TRUE(HITLS_SetCipherSuites(ctx, NULL, 0) == HITLS_NULL_INPUT);
     ASSERT_TRUE(HITLS_SetCipherSuites(ctx, cipherSuites, 0) == HITLS_NULL_INPUT);
     ASSERT_TRUE(HITLS_SetCipherSuites(ctx, cipherSuites, HITLS_CFG_MAX_SIZE + 1) == HITLS_CONFIG_INVALID_LENGTH);
-    STUB_REPLACE(BSL_SAL_Calloc, STUB_SAL_Calloc);;
+    FRAME_FailNextAlloc(0);
     ASSERT_TRUE(
         HITLS_SetCipherSuites(ctx, cipherSuites, sizeof(cipherSuites) / sizeof(uint16_t)) == HITLS_MEMALLOC_FAIL);
-    STUB_RESTORE(BSL_SAL_Calloc);
+    ASSERT_TRUE(FRAME_EndAllocFailure());
+    ASSERT_EQ(HITLS_SetCipherSuites(ctx, cipherSuites, sizeof(cipherSuites) / sizeof(uint16_t)), HITLS_SUCCESS);
     uint16_t cipherSuites2[10] = {0};
     cipherSuites2[0] = 0xFFFF;
     cipherSuites2[1] = 0xEFFF;
@@ -364,7 +353,7 @@ void UT_TLS_CM_SET_CLEAR_CIPHERSUITES_API_TC001(int tlsVersion)
         ASSERT_TRUE(ctx->config.tlsConfig.tls13cipherSuitesSize == 0);
     }
 EXIT:
-    STUB_RESTORE(BSL_SAL_Calloc);
+    (void)FRAME_EndAllocFailure();
     HITLS_CFG_FreeConfig(config);
     HITLS_Free(ctx);
 }
@@ -2339,22 +2328,9 @@ EXIT:
 }
 /* END_CASE */
 
-BslList *BSL_LIST_New_NULL(int32_t dataSize)
-{
-    (void)dataSize;
-    return NULL;
-}
-
 const HITLS_Config *HITLS_GetConfig_FAIL(const HITLS_Ctx *ctx)
 {
     (void)ctx;
-    return NULL;
-}
-
-void *BSL_SAL_Dump_NULL(const void *src, uint32_t size)
-{
-    (void)src;
-    (void)size;
     return NULL;
 }
 
@@ -2367,8 +2343,41 @@ int32_t BSL_LIST_AddElement_FAIL(BslList *pList, void *pData, BslListPosition en
 }
 
 /* BEGIN_CASE */
+void SDV_HITLS_GET_SUPPORTED_CIPHERS_ALLOC_FAIL_001(void)
+{
+    HITLS_CIPHER_List *list = NULL;
+    HITLS_Ctx *ctx = NULL;
+    uint16_t suite = HITLS_RSA_WITH_AES_128_CBC_SHA;
+    FRAME_Init();
+    HITLS_Config *config = HITLS_CFG_NewTLS12Config();
+    ASSERT_TRUE(config != NULL);
+    ASSERT_EQ(HITLS_CFG_SetCipherSuites(config, &suite, 1), HITLS_SUCCESS);
+    ctx = HITLS_New(config);
+    ASSERT_TRUE(ctx != NULL);
+
+    /* Fail list creation, then the copy of a cipher into the list. */
+    const uint32_t sizes[] = {sizeof(BslList), sizeof(HITLS_Cipher)};
+    for (size_t i = 0; i < sizeof(sizes) / sizeof(sizes[0]); ++i) {
+        FRAME_FailNextAlloc(sizes[i]);
+        list = HITLS_GetSupportedCiphers(ctx);
+        ASSERT_TRUE(list == NULL);
+        ASSERT_TRUE(FRAME_EndAllocFailure());
+    }
+    list = HITLS_GetSupportedCiphers(ctx);
+    ASSERT_TRUE(list != NULL && BSL_LIST_COUNT(list) > 0);
+
+EXIT:
+    (void)FRAME_EndAllocFailure();
+    BSL_LIST_FREE(list, BSL_SAL_Free);
+    HITLS_Free(ctx);
+    HITLS_CFG_FreeConfig(config);
+}
+/* END_CASE */
+
+/* BEGIN_CASE */
 void SDV_HITLS_GET_SUPPORTED_CIPHERS_001()
 {
+    HITLS_CIPHER_List *cipherList = NULL;
     HITLS_CryptMethodInit();
     FRAME_Init();
     HITLS_Config *config = HITLS_CFG_NewTLS12Config();
@@ -2377,20 +2386,16 @@ void SDV_HITLS_GET_SUPPORTED_CIPHERS_001()
     FRAME_LinkObj *client = FRAME_CreateLink(config, BSL_UIO_TCP);
 
     ASSERT_TRUE(HITLS_GetSupportedCiphers(NULL) == NULL);
-    STUB_REPLACE(BSL_LIST_New, BSL_LIST_New_NULL);
-    ASSERT_TRUE(HITLS_GetSupportedCiphers(client->ssl) == NULL);
-    STUB_RESTORE(BSL_LIST_New);
     STUB_REPLACE(HITLS_GetConfig, HITLS_GetConfig_FAIL);
-    ASSERT_TRUE(HITLS_GetSupportedCiphers(client->ssl) == NULL);
+    cipherList = HITLS_GetSupportedCiphers(client->ssl);
+    ASSERT_TRUE(cipherList == NULL);
     STUB_RESTORE(HITLS_GetConfig);
-    STUB_REPLACE(BSL_SAL_Dump, BSL_SAL_Dump_NULL);
-    ASSERT_TRUE(HITLS_GetSupportedCiphers(client->ssl) == NULL);
-    STUB_RESTORE(BSL_SAL_Dump);
     STUB_REPLACE(BSL_LIST_AddElement, BSL_LIST_AddElement_FAIL);
-    ASSERT_TRUE(HITLS_GetSupportedCiphers(client->ssl) == NULL);
+    cipherList = HITLS_GetSupportedCiphers(client->ssl);
+    ASSERT_TRUE(cipherList == NULL);
     STUB_RESTORE(BSL_LIST_AddElement);
 
-    HITLS_CIPHER_List *cipherList = HITLS_GetSupportedCiphers(client->ssl);
+    cipherList = HITLS_GetSupportedCiphers(client->ssl);
     ASSERT_TRUE(cipherList != NULL);
     BslListNode *tmp = BSL_LIST_FirstNode(cipherList);
     HITLS_Cipher *cipher = BSL_LIST_GetData(tmp);
@@ -2403,6 +2408,8 @@ void SDV_HITLS_GET_SUPPORTED_CIPHERS_001()
     ASSERT_TRUE(TestIsErrStackEmpty());
 
 EXIT:
+    STUB_RESTORE(HITLS_GetConfig);
+    STUB_RESTORE(BSL_LIST_AddElement);
     BSL_LIST_FREE(cipherList, BSL_SAL_Free);
     HITLS_CFG_FreeConfig(config);
     FRAME_FreeLink(client);
@@ -4326,7 +4333,6 @@ EXIT:
 }
 /* END_CASE */
 
-static int g_stub_hit = false;
 static const char g_leak_test_identity[53] = "SDV_TEST_UNIQUE_IDENTITY_STRING_FOR_LEAK_TEST_123456"; // length 53
 static const uint32_t SPECIAL_IDENTITY_LEN = 52; // strlen
 
@@ -4341,18 +4347,8 @@ static uint32_t CustomPskLeakCb(HITLS_Ctx *ctx, const uint8_t *hint, uint8_t *id
     }
     memcpy(identity, g_leak_test_identity, SPECIAL_IDENTITY_LEN + 1);
     memset(psk, 0x11, 32);
+    FRAME_FailNextAlloc(SPECIAL_IDENTITY_LEN);
     return 32;
-}
-
-static void *STUB_SAL_Calloc_PSK_Leak(uint32_t n, uint32_t size)
-{
-    // Because we use a highly unique identity length (52), we are guaranteed this is exactly ConstructUserPsk's target allocation
-    if (size == SPECIAL_IDENTITY_LEN && !g_stub_hit) {
-        g_stub_hit = true;
-        printf("[TEST] Memory allocation failed specifically for PSK identity (size %d)!\n", SPECIAL_IDENTITY_LEN);
-        return NULL;
-    }
-    return calloc(n, size);
 }
 
 /* @
@@ -4361,16 +4357,17 @@ static void *STUB_SAL_Calloc_PSK_Leak(uint32_t n, uint32_t size)
 * @title  Verify that memory for pskSession is successfully cleaned up if PSK identity allocation fails.
 * @precon  nan
 * @brief  1. Configure PSK and use a custom callback to return a predefined unique identity length.
-*         2. Use STUB_REPLACE(BSL_SAL_Calloc) to simulate allocation failure specifically on the PSK identity allocation.
+*         2. Arm the FRAME allocator for the PSK identity length.
 *         3. Call HITLS_Connect to trigger handshake up to ClientHelloPrepare.
-*         4. Assert that the STUB was hit and verify via ASAN that there are no leaks.
-* @expect  STUB hits correctly and execution completes without ASAN alerts.
+*         4. Assert that the allocation failed. ASAN builds additionally check for leaks.
+* @expect  The allocator reports a hit and ASAN builds complete without leak reports.
 * @prior  Level 1
 * @auto  TRUE
 @ */
 /* BEGIN_CASE */
 void SDV_TLS_PSK_LEAK_TC01(void)
 {
+    FRAME_LinkObj *client = NULL;
     FRAME_Init();
     HITLS_Config *config = HITLS_CFG_NewTLS13Config();
     ASSERT_TRUE(config != NULL);
@@ -4379,21 +4376,17 @@ void SDV_TLS_PSK_LEAK_TC01(void)
     // Use our custom callback so `ConstructUserPsk` will be forced to allocate exactly our precise target length
     HITLS_CFG_SetPskClientCallback(config, (HITLS_PskClientCb)CustomPskLeakCb);
 
-    FRAME_LinkObj *client = FRAME_CreateLink(config, BSL_UIO_TCP);
+    client = FRAME_CreateLink(config, BSL_UIO_TCP);
     ASSERT_TRUE(client != NULL);
 
-    g_stub_hit = false;
-
-    STUB_REPLACE(BSL_SAL_Calloc, STUB_SAL_Calloc_PSK_Leak);
-
-    HITLS_Connect(client->ssl);
-
-    STUB_RESTORE(BSL_SAL_Calloc);
-
-    // Explicitly assert that the PSK identity allocation branch was actually reached and failed
-    ASSERT_TRUE(g_stub_hit);
+    /* Without a usable external PSK the handshake may continue. */
+    (void)HITLS_Connect(client->ssl);
+    ASSERT_TRUE(FRAME_EndAllocFailure());
+    ASSERT_TRUE(client->ssl->hsCtx != NULL && client->ssl->hsCtx->kxCtx != NULL);
+    ASSERT_TRUE(client->ssl->hsCtx->kxCtx->pskInfo13.userPskSess == NULL);
 
 EXIT:
+    (void)FRAME_EndAllocFailure();
     FRAME_FreeLink(client);
     HITLS_CFG_FreeConfig(config);
 }

@@ -236,7 +236,7 @@ typedef struct {
 #define BSL_UIO_FILE_READ             0x02
 #define BSL_UIO_FILE_WRITE            0x04
 #define BSL_UIO_FILE_APPEND           0x08
-#define BSL_UIO_FILE_TEXT             0x10
+#define BSL_UIO_FILE_TEXT             0x10 /* Text mode uses native line endings. Binary is the default. */
 
 #define BSL_UIO_FLAGS_READ          0x01
 #define BSL_UIO_FLAGS_WRITE         0x02

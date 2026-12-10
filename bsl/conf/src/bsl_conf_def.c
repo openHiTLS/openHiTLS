@@ -641,7 +641,8 @@ int32_t DefaultLoad(BslList *sectionList, const char *file)
         BSL_ERR_PUSH_ERROR(BSL_UIO_FAIL);
         return BSL_UIO_FAIL;
     }
-    int32_t ret = BSL_UIO_Ctrl(in, BSL_UIO_FILE_OPEN, BSL_UIO_FILE_READ, (void *)(uintptr_t)file);
+    /* Read native line endings as '\n' so full-length lines fit the buffer. */
+    int32_t ret = BSL_UIO_Ctrl(in, BSL_UIO_FILE_OPEN, BSL_UIO_FILE_READ | BSL_UIO_FILE_TEXT, (void *)(uintptr_t)file);
     if (ret != BSL_SUCCESS) {
         BSL_UIO_Free(in);
         BSL_ERR_PUSH_ERROR(ret);
@@ -768,7 +769,8 @@ int32_t DefaultDump(BslList *sectionList, const char *file)
         BSL_ERR_PUSH_ERROR(BSL_UIO_FAIL);
         return BSL_UIO_FAIL;
     }
-    int32_t ret = BSL_UIO_Ctrl(out, BSL_UIO_FILE_OPEN, BSL_UIO_FILE_WRITE, (void *)(uintptr_t)file);
+    /* Write '\n' using the platform's native line ending. */
+    int32_t ret = BSL_UIO_Ctrl(out, BSL_UIO_FILE_OPEN, BSL_UIO_FILE_WRITE | BSL_UIO_FILE_TEXT, (void *)(uintptr_t)file);
     if (ret != BSL_SUCCESS) {
         BSL_UIO_Free(out);
         BSL_ERR_PUSH_ERROR(ret);

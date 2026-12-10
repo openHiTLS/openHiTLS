@@ -25,7 +25,22 @@
 #include <errno.h>
 #include <pthread.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <sys/types.h>
+#ifdef _WIN32
+/* The Windows coroutine backend is the fiber backend: it takes its stacks from
+ * CreateFiberEx and switches with SwitchToFiber, and never calls mmap or
+ * swapcontext. The scenarios that count, fail or order those calls therefore
+ * have nothing to observe here, and fork() is not available to isolate them.
+ * Only the scenarios written against the public BSL_ASYNC / allocator
+ * interfaces are driven on this platform (see the case below). */
+#include <io.h>
+#include <process.h>
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#else
 /* Pin the interposed wrapper to the plain "mmap" symbol: with
  * _FILE_OFFSET_BITS=64, newer glibc redirects mmap to mmap64 through an asm
  * label on its declaration, which renames the stub wrapper generated below
@@ -41,7 +56,17 @@ extern void *mmap(void *addr, size_t len, int prot, int flags, int fd, off_t off
 #include <ucontext.h>
 #include <unistd.h>
 #include "stub_utils.h"
+#endif
 
+#define CHECK_REGRESS(expr)                                               \
+    do {                                                                  \
+        if (!(expr)) {                                                    \
+            fprintf(stderr, "Regression line %d: %s\n", __LINE__, #expr); \
+            return 1;                                                     \
+        }                                                                 \
+    } while (0)
+
+#ifndef _WIN32
 STUB_DEFINE_RET2(int32_t, BSL_SAL_ThreadRunOnce, BSL_SAL_OnceControl *, BSL_SAL_ThreadInitRoutine);
 
 typedef void (*KeyCleanup)(void *);
@@ -90,20 +115,11 @@ STUB_DEFINE_RET2(int, swapcontext, ucontext_t *, const ucontext_t *);
 STUB_DEFINE_RET6(void *, mmap, void *, size_t, int, int, int, off_t);
 STUB_DEFINE_RET2(int, munmap, void *, size_t);
 
-#define CHECK_REGRESS(expr)                                               \
-    do {                                                                  \
-        if (!(expr)) {                                                    \
-            fprintf(stderr, "Regression line %d: %s\n", __LINE__, #expr); \
-            return 1;                                                     \
-        }                                                                 \
-    } while (0)
-
 static int g_failSwitch;
 static int g_failSetAt;
 static int g_entryCalls;
 static int g_deleteCalls;
 static int g_liveMaps;
-static int g_cleanupCalls;
 
 static int FailSwitch(ucontext_t *from, const ucontext_t *to)
 {
@@ -215,6 +231,10 @@ static int CheckPrivateKey(void)
     CHECK_REGRESS(pthread_key_delete(foreign) == 0);
     return 0;
 }
+#endif /* !_WIN32 */
+
+/* Shared by the scenarios that run on every backend. */
+static int g_cleanupCalls;
 
 static void CleanupSource(BSL_ASYNC_NotifyCtx *ctx, const void *key, BSL_ASYNC_NotifyHandle handle, void *data)
 {
@@ -303,6 +323,7 @@ static int CheckNestedResume(void)
     return 0;
 }
 
+#ifndef _WIN32
 static void *ExitWithTask(void *arg)
 {
     int32_t result = BSL_ASYNC_InitThread(1, 1, 0);
@@ -363,6 +384,7 @@ static int CheckOnceFailure(void)
     BSL_ASYNC_CleanupThread();
     return 0;
 }
+#endif /* !_WIN32 */
 
 static int CheckLockFailure(void)
 {
@@ -384,6 +406,7 @@ static int CheckLockFailure(void)
     return 0;
 }
 
+#ifndef _WIN32
 static int CheckReinit(void)
 {
     BSL_ASYNC_Task *task = NULL;
@@ -420,22 +443,6 @@ static int CheckReinit(void)
     return 0;
 }
 
-static int CheckTaskAllocation(void)
-{
-    BSL_ASYNC_Task *task = NULL;
-    int32_t result = 99;
-    BSL_ASYNC_TaskParam param = {NULL, jobSync, NULL, 0};
-    CHECK_REGRESS(BSL_ASYNC_InitThread(1, 0, 0) == BSL_SUCCESS);
-    InjectArm(0);
-    CHECK_REGRESS(BSL_ASYNC_StartTask(&task, &result, &param) == BSL_ASYNC_ERR);
-    InjectDisarm();
-    CHECK_REGRESS(task == NULL && result == 99);
-    CHECK_REGRESS(BSL_ERR_GetLastError() == BSL_MALLOC_FAIL);
-    CHECK_REGRESS(BSL_ERR_GetLastError() == BSL_SUCCESS);
-    CHECK_REGRESS(BSL_ASYNC_StartTask(&task, &result, &param) == BSL_ASYNC_FINISH);
-    BSL_ASYNC_CleanupThread();
-    return 0;
-}
 
 static int CheckInitError(int mode)
 {
@@ -516,7 +523,184 @@ static int CheckConcurrent(void)
     }
     return 0;
 }
+#endif /* !_WIN32 */
+
+static int CheckTaskAllocation(void)
+{
+    BSL_ASYNC_Task *task = NULL;
+    int32_t result = 99;
+    BSL_ASYNC_TaskParam param = {NULL, jobSync, NULL, 0};
+    CHECK_REGRESS(BSL_ASYNC_InitThread(1, 0, 0) == BSL_SUCCESS);
+    InjectArm(0);
+    CHECK_REGRESS(BSL_ASYNC_StartTask(&task, &result, &param) == BSL_ASYNC_ERR);
+    InjectDisarm();
+    CHECK_REGRESS(task == NULL && result == 99);
+    CHECK_REGRESS(BSL_ERR_GetLastError() == BSL_MALLOC_FAIL);
+    CHECK_REGRESS(BSL_ERR_GetLastError() == BSL_SUCCESS);
+    CHECK_REGRESS(BSL_ASYNC_StartTask(&task, &result, &param) == BSL_ASYNC_FINISH);
+    BSL_ASYNC_CleanupThread();
+    return 0;
+}
 /* END_HEADER */
+
+#ifdef _WIN32
+/* Windows has no fork(). The POSIX build runs every scenario in a forked child
+ * so that each one starts from a process that has never initialised the async
+ * framework: the process lock is created once per process, and scenario 8 can
+ * only observe its allocation failure while that first creation is still
+ * ahead. The same isolation is kept here by re-executing this program with the
+ * scenario number in the environment: the child runs that one scenario before
+ * the test framework starts and reports the outcome as its exit code. */
+#define REGRESS_SCENARIO_ENV "SDV_ASYNC_REGRESS_SCENARIO"
+
+/* Scenario 17 (run-once failure). The POSIX build interposes the
+ * BSL_SAL_ThreadRunOnce symbol of the test executable; a definition in the
+ * executable never intercepts the call the library makes from inside its DLL,
+ * so the failure is injected here through the callback the dispatch layer of
+ * that function consults first, which the library call does go through. */
+static BSL_SAL_OnceControl *g_failedOnceControl;
+
+static int32_t FailAsyncOnce(BSL_SAL_OnceControl *control, BSL_SAL_ThreadInitRoutine init)
+{
+    if (g_failedOnceControl == NULL) {
+        g_failedOnceControl = control;
+    }
+    if (control == g_failedOnceControl) {
+        return BSL_SAL_ERR_UNKNOWN;
+    }
+    /* The async module guards one object only (the process lock), so a control
+     * other than the failed one does not occur; running the routine directly is
+     * what a first run-once call does for it. */
+    init();
+    return BSL_SUCCESS;
+}
+
+static int CheckOnceFailure(void)
+{
+    /* The fiber backend is available, so the retry establishes the domain. */
+    const int32_t retryExpected = BSL_SUCCESS;
+    CHECK_REGRESS(BSL_ASYNC_InitThread(0, 1, 0) == BSL_INVALID_ARG);
+    BSL_ERR_ClearError();
+    (void)BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_RUN_ONCE_CB_FUNC, (void *)FailAsyncOnce);
+    CHECK_REGRESS(BSL_ASYNC_InitThread(1, 0, 0) == BSL_SAL_ERR_NO_MEMORY);
+    (void)BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_RUN_ONCE_CB_FUNC, NULL);
+    CHECK_REGRESS(BSL_ERR_GetLastError() == BSL_SAL_ERR_NO_MEMORY);
+    CHECK_REGRESS(BSL_ERR_GetLastError() == BSL_SUCCESS);
+    CHECK_REGRESS(BSL_ASYNC_InitThread(1, 0, 0) == retryExpected);
+    BSL_ASYNC_CleanupThread();
+    return 0;
+}
+
+static int RegressRunScenario(int scenario)
+{
+    int result = 1;
+    switch (scenario) {
+        case 5:
+            result = CheckClear();
+            break;
+        case 6:
+            result = CheckNestedResume();
+            break;
+        case 8:
+            result = CheckLockFailure();
+            break;
+        case 10:
+            result = CheckTaskAllocation();
+            break;
+        case 17:
+            result = CheckOnceFailure();
+            break;
+        default:
+            break;
+    }
+    return result;
+}
+
+/* Runs before main(): a child started by RegressRunInChild never reaches the test framework. */
+__attribute__((constructor)) static void RegressChildMain(void)
+{
+    const char *text = getenv(REGRESS_SCENARIO_ENV);
+    char *end = NULL;
+    /* Only the child sees the variable: the parent sets it for the child alone and
+     * unsets it in its own environment right away. */
+    if (text == NULL || text[0] == '\0') {
+        return;
+    }
+    long scenario = strtol(text, &end, 10);
+    if (end == NULL || *end != '\0' || scenario < 0 || scenario > 255) {
+        _exit(1);
+    }
+    BSL_ERR_ClearError();
+    _exit(RegressRunScenario((int)scenario));
+}
+
+/* Runs one scenario in a fresh copy of this program. Returns its exit code, or
+ * -1 when the child could not be started or waited for. */
+static int RegressRunInChild(int scenario)
+{
+    int result = -1;
+    char exePath[MAX_PATH] = {0};
+    char *envBlock = NULL;
+    LPCH parentEnv = NULL;
+    STARTUPINFOA startup;
+    PROCESS_INFORMATION process;
+    DWORD exitCode = STILL_ACTIVE;
+    DWORD exeLen = GetModuleFileNameA(NULL, exePath, (DWORD)sizeof(exePath));
+    if (exeLen == 0 || exeLen >= (DWORD)sizeof(exePath)) {
+        return -1;
+    }
+    /* The child needs the whole environment of this process (PATH above all, to
+     * find the DLLs) plus the one variable that tells it which scenario to run.
+     * An environment block is a sequence of NUL-terminated strings closed by a
+     * second NUL. */
+    parentEnv = GetEnvironmentStringsA();
+    if (parentEnv == NULL) {
+        return -1;
+    }
+    size_t parentLen = 0;
+    while (parentEnv[parentLen] != '\0' || parentEnv[parentLen + 1] != '\0') {
+        parentLen++;
+    }
+    parentLen += 1; /* the terminating NUL of the last string */
+    size_t blockLen = parentLen + sizeof(REGRESS_SCENARIO_ENV) + 4 + 2;
+    envBlock = (char *)malloc(blockLen);
+    if (envBlock == NULL) {
+        goto EXIT;
+    }
+    (void)memcpy(envBlock, parentEnv, parentLen);
+    int n = snprintf(envBlock + parentLen, blockLen - parentLen, REGRESS_SCENARIO_ENV "=%d", scenario);
+    if (n <= 0 || (size_t)n >= blockLen - parentLen - 1) {
+        goto EXIT;
+    }
+    envBlock[parentLen + n + 1] = '\0';
+
+    (void)memset(&startup, 0, sizeof(startup));
+    startup.cb = sizeof(startup);
+    (void)memset(&process, 0, sizeof(process));
+    if (!CreateProcessA(exePath, NULL, NULL, NULL, FALSE, 0U, envBlock, NULL, &startup, &process)) {
+        goto EXIT;
+    }
+    (void)CloseHandle(process.hThread);
+    if (WaitForSingleObject(process.hProcess, 60000) != WAIT_OBJECT_0) {
+        (void)TerminateProcess(process.hProcess, (UINT)-1);
+        (void)WaitForSingleObject(process.hProcess, 5000);
+        (void)CloseHandle(process.hProcess);
+        goto EXIT;
+    }
+    if (!GetExitCodeProcess(process.hProcess, &exitCode)) {
+        (void)CloseHandle(process.hProcess);
+        goto EXIT;
+    }
+    (void)CloseHandle(process.hProcess);
+    result = (int)exitCode;
+EXIT:
+    free(envBlock);
+    if (parentEnv != NULL) {
+        FreeEnvironmentStringsA(parentEnv);
+    }
+    return result;
+}
+#endif
 
 /**
  * @test SDV_BSL_ASYNC_REGRESS_FUNC_TC001
@@ -528,6 +712,30 @@ static int CheckConcurrent(void)
 /* BEGIN_CASE */
 void SDV_BSL_ASYNC_REGRESS_FUNC_TC001(int scenario)
 {
+#ifdef _WIN32
+    /* Scenarios 5, 6, 8, 10 and 17 are written against the public BSL_ASYNC,
+     * allocator and SAL callback interfaces and are driven in a child process
+     * each. Every other scenario observes mmap, swapcontext or the pthread key
+     * calls of the ucontext backend, which the fiber backend never makes, so
+     * there is nothing for them to check. */
+    int result = 1;
+    switch (scenario) {
+        case 5:
+        case 6:
+        case 8:
+        case 10:
+        case 17:
+            break;
+        default:
+            SKIP_TEST();
+            return;
+    }
+    result = RegressRunInChild(scenario);
+    ASSERT_TRUE(result == 0);
+    ASSERT_TRUE(TestIsErrStackEmpty());
+EXIT:
+    return;
+#else
     pid_t child;
     int status = 0;
     int result = 1;
@@ -608,5 +816,6 @@ void SDV_BSL_ASYNC_REGRESS_FUNC_TC001(int scenario)
     ASSERT_EQ(WEXITSTATUS(status), 0);
 EXIT:
     return;
+#endif
 }
 /* END_CASE */

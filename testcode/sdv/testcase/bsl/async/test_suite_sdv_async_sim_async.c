@@ -20,9 +20,18 @@
 #include "crypt_params_key.h"
 #include "crypt_errno.h"
 #include "bsl_async.h"
-#include <poll.h>
 #include <stdatomic.h>
+#ifdef _WIN32
+/* The notify object is a loopback socket pair on Windows; Winsock waits on sockets only. */
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <winsock2.h>
+#include <windows.h>
+#else
+#include <poll.h>
 #include <unistd.h>
+#endif
 
 /* ---------------------------------------------------------------------- */
 /* BSL-level driving fixtures: */
@@ -92,9 +101,79 @@ static int32_t SimAsyncJobRun(void *args)
     return j->ret;
 }
 
+#ifdef _WIN32
+/* Sleep for a number of milliseconds; the POSIX path below uses usleep. */
+static void SimAsyncSleepMs(uint32_t ms)
+{
+    Sleep(ms);
+}
+#else
+static void SimAsyncSleepMs(uint32_t ms)
+{
+    usleep(ms * 1000);
+}
+#endif
+
+/* Access to the notify object with the eventfd semantics this suite relies on:
+ * one read clears every pending signal. */
+#ifdef _WIN32
+static void SimAsyncDrainSignal(BSL_ASYNC_NotifyHandle handle)
+{
+    uint64_t val = 0;
+    while (recv((SOCKET)handle, (char *)&val, sizeof(val), 0) > 0) {
+        /* a stream socket has no counter: every pending signal has to be read */
+    }
+}
+
+/* Number of readable handles among the first n, 0 on timeout, -1 on failure.
+ * One wait covers the whole set, as poll() does. n never exceeds 4 here, so
+ * the compiled-in FD_SETSIZE is not a limit. */
+static int32_t SimAsyncPollSet(const BSL_ASYNC_NotifyHandle *handles, uint32_t n, int timeoutMs)
+{
+    fd_set readFds;
+    struct timeval tv;
+    FD_ZERO(&readFds);
+    for (uint32_t i = 0; i < n; i++) {
+        FD_SET((SOCKET)handles[i], &readFds);
+    }
+    tv.tv_sec = timeoutMs / 1000;
+    tv.tv_usec = (timeoutMs % 1000) * 1000;
+    return select(0, &readFds, NULL, NULL, &tv);
+}
+
+/* 1 readable, 0 timeout, -1 failure. */
+static int32_t SimAsyncPollOne(BSL_ASYNC_NotifyHandle handle, int timeoutMs)
+{
+    return SimAsyncPollSet(&handle, 1, timeoutMs);
+}
+#else
+static int32_t SimAsyncPollSet(const BSL_ASYNC_NotifyHandle *handles, uint32_t n, int timeoutMs)
+{
+    struct pollfd pfd[4];
+    for (uint32_t i = 0; i < n; i++) {
+        pfd[i].fd = (int)(uintptr_t)handles[i];
+        pfd[i].events = POLLIN;
+        pfd[i].revents = 0;
+    }
+    return poll(pfd, n, timeoutMs);
+}
+
+static void SimAsyncDrainSignal(BSL_ASYNC_NotifyHandle handle)
+{
+    uint64_t val = 0;
+    (void)read((int)(uintptr_t)handle, &val, sizeof(val));
+}
+
+static int32_t SimAsyncPollOne(BSL_ASYNC_NotifyHandle handle, int timeoutMs)
+{
+    struct pollfd pfd = {.fd = (int)(uintptr_t)handle, .events = POLLIN, .revents = 0};
+    return poll(&pfd, 1, timeoutMs);
+}
+#endif
+
 /* Wait for one completion signal. Callback path: poll the counter. Handle
  * path: poll the notify-source fd registered by the provider on the task's
- * notify context, then drain it (eventfd read resets the counter). */
+ * notify context, then drain it (the eventfd read resets the counter). */
 static int32_t SimAsyncWaitSignal(BSL_ASYNC_NotifyCtx *nc, bool useCb, uint32_t timeoutMs)
 {
     uint32_t elapsed = 0;
@@ -104,7 +183,7 @@ static int32_t SimAsyncWaitSignal(BSL_ASYNC_NotifyCtx *nc, bool useCb, uint32_t 
                 return FRAME_ASYNC_ERR_TIMEOUT;
             }
             /* BSL_SAL_Sleep counts SECONDS; poll at millisecond granularity */
-            usleep(1000);
+            SimAsyncSleepMs(1);
             elapsed++;
         }
         g_asyncCbCount--;
@@ -122,24 +201,15 @@ static int32_t SimAsyncWaitSignal(BSL_ASYNC_NotifyCtx *nc, bool useCb, uint32_t 
     if (BSL_ASYNC_NotifyCtxGetAllNotifySources(nc, &list) != BSL_SUCCESS) {
         return FRAME_ASYNC_ERR_TIMEOUT;
     }
-    struct pollfd pfd[4] = {0};
-    for (uint32_t i = 0; i < n; i++) {
-        pfd[i].fd = (int)(uintptr_t)fds[i];
-        pfd[i].events = POLLIN;
-    }
     while (true) {
-        int pr = poll(pfd, n, (int)(timeoutMs - elapsed));
+        int pr = SimAsyncPollSet(fds, n, (int)(timeoutMs - elapsed));
         if (pr > 0) {
             for (uint32_t i = 0; i < n; i++) {
-                if (pfd[i].revents & POLLIN) {
-                    uint64_t val = 0;
-                    (void)read(pfd[i].fd, &val, sizeof(val));
+                if (SimAsyncPollOne(fds[i], 0) > 0) {
+                    SimAsyncDrainSignal(fds[i]);
                 }
             }
             return FRAME_ASYNC_SUCCESS;
-        }
-        if (pr == 0) {
-            return FRAME_ASYNC_ERR_TIMEOUT;
         }
         return FRAME_ASYNC_ERR_TIMEOUT;
     }
@@ -1080,7 +1150,7 @@ void SDV_ASYNC_SIM_ASYNC_TC011(void)
     for (uint32_t guard = 0; guard < 20000 && finished < 2; guard++) {
         int32_t sr;
         if (g_asyncCbCount == 0) {
-            usleep(1000);
+            SimAsyncSleepMs(1);
             continue;
         }
         g_asyncCbCount--;

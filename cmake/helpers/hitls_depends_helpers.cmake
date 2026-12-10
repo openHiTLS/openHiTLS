@@ -55,8 +55,9 @@ endfunction()
 # Description:
 #   Recursively auto-enable all CHILDREN registered for <option>.
 macro(hitls_resolve_option_children option)
+    # A parent may enable its own code as well as its children (e.g. DTLS 1.3).
+    # Keep it in the cache: the preset is loaded only on the first configure.
     set(_children "${_G_HITLS_CHILDREN_${option}}")
-    list(LENGTH _children _children_length)
     foreach(_child ${_children})
         # Check whether the user has explicitly set this child in the cache.
         # If it is already in the cache with value OFF, respect the user's choice
@@ -73,10 +74,6 @@ macro(hitls_resolve_option_children option)
             hitls_resolve_option_children(${_child})
         endif()
     endforeach()
-    
-    if(_children_length GREATER 0)
-        unset(${option} CACHE)
-    endif()
 endmacro()
 
 # hitls_feature_children_derive

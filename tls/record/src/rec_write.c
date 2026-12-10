@@ -413,7 +413,8 @@ int32_t DtlsRecordWrite(TLS_Ctx *ctx, REC_Type recordType, const uint8_t *data, 
 #ifdef HITLS_TLS_FEATURE_INDICATOR
     INDICATOR_MessageIndicate(1, plainMsg.version, RECORD_HEADER, outBuf, headerLen,
                               ctx, ctx->config.tlsConfig.msgArg);
-#ifdef HITLS_TLS_PROTO_TLS13_FAMILY
+/* Match the DTLS 1.3 guard on the recPlaintext declaration. */
+#ifdef HITLS_TLS_PROTO_DTLS13
     if (recPlaintext.isTlsInnerPlaintext) {
         uint8_t innerType = (uint8_t)recordType;
         INDICATOR_MessageIndicate(1, plainMsg.version, RECORD_INNER_CONTENT_TYPE, &innerType, 1, ctx,

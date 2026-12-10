@@ -63,10 +63,13 @@ int32_t BSL_SAL_LibNameFormat(BSL_SAL_LibFmtCmd cmd, const char *fileName, char 
 
     /* Select appropriate library extension based on operating system:
      * - Darwin (macOS/iOS): .dylib (Mach-O dynamic library format)
+     * - Windows: .dll (PE dynamic-link library)
      * - Linux/Unix (Linux, Solaris, AIX, FreeBSD, OpenBSD, NetBSD): .so (ELF shared object)
      */
 #if defined(HITLS_BSL_SAL_DARWIN)
     const char *lib_ext = "dylib";
+#elif defined(HITLS_BSL_SAL_WINDOWS)
+    const char *lib_ext = "dll";
 #else /* HITLS_BSL_SAL_LINUX and other Unix-like systems (Solaris, AIX, *BSD) */
     const char *lib_ext = "so";
 #endif
@@ -111,7 +114,7 @@ int32_t BSL_SAL_LoadLib(const char *fileName, void **handle)
     if (g_dlCallback.pfDlOpen != NULL && g_dlCallback.pfDlOpen != BSL_SAL_LoadLib) {
         return g_dlCallback.pfDlOpen(fileName, handle);
     }
-#if defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN)
+#if defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN) || defined(HITLS_BSL_SAL_WINDOWS)
     return SAL_LoadLib(fileName, handle);
 #else
     BSL_ERR_PUSH_ERROR(BSL_SAL_DL_NO_REG_FUNC);
@@ -128,7 +131,7 @@ int32_t BSL_SAL_UnLoadLib(void *handle)
     if (g_dlCallback.pfDlClose != NULL && g_dlCallback.pfDlClose != BSL_SAL_UnLoadLib) {
         return g_dlCallback.pfDlClose(handle);
     }
-#if defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN)
+#if defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN) || defined(HITLS_BSL_SAL_WINDOWS)
     return SAL_UnLoadLib(handle);
 #else
     BSL_ERR_PUSH_ERROR(BSL_SAL_DL_NO_REG_FUNC);
@@ -145,7 +148,7 @@ int32_t BSL_SAL_GetFuncAddress(void *handle, const char *funcName, void **func)
     if (g_dlCallback.pfDlSym != NULL && g_dlCallback.pfDlSym != BSL_SAL_GetFuncAddress) {
         return g_dlCallback.pfDlSym(handle, funcName, func);
     }
-#if defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN)
+#if defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN) || defined(HITLS_BSL_SAL_WINDOWS)
     return SAL_GetFunc(handle, funcName, func);
 #else
     BSL_ERR_PUSH_ERROR(BSL_SAL_DL_NO_REG_FUNC);

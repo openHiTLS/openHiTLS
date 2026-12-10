@@ -29,7 +29,7 @@
 #include "common_func.h"
 
 #define SUCCESS 0
-#define ERROR (-1)
+#define HLT_ERROR (-1)
 #define MAX_CERT_PATH_LENGTH (128)
 #define SINGLE_CERT_LEN (120)
 
@@ -65,7 +65,7 @@ typedef struct {
     do {                              \
         if (!(condition)) {           \
             LOG_ERROR(log);           \
-            return ERROR;             \
+            return HLT_ERROR;             \
         }                             \
     } while (0)
 

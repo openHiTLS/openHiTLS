@@ -18,17 +18,24 @@
 #include <stdio.h>
 #include <string.h>
 #include <limits.h>
+#ifdef _WIN32
+/* Winsock 2 has to come before anything that pulls in windows.h. */
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <io.h>
+#else
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <netinet/in.h>
 #include <netinet/ip.h>
+#include <sys/select.h>
+#include <sys/ioctl.h>
+#endif
 #include <unistd.h>
 #include <sys/stat.h>
 #include <fcntl.h>
 #include <errno.h>
-#include <sys/select.h>
 #include <sys/time.h>
-#include <sys/ioctl.h>
 #include "bsl_sal.h"
 #include "sal_net.h"
 #include "bsl_errno.h"
@@ -47,6 +54,72 @@
 #define MAX_BUF_SIZE 255
 #define IP_V4_LEN 4
 #define IP_V6_LEN 16
+
+/**
+ * @test SDV_BSL_UIO_FILE_MODE_TC001
+ * @precon File UIO is enabled.
+ * @brief Write, append and read with an explicit mode, including update streams.
+ * @expect Windows text streams translate LF independently of the host CRT default.
+ */
+/* BEGIN_CASE */
+void SDV_BSL_UIO_FILE_MODE_TC001(int text)
+{
+#ifndef HITLS_BSL_UIO_FILE
+    (void)text;
+    SKIP_TEST();
+#else
+    /* The mini UIO build has no default SAL allocator. */
+    TestMemInit();
+    char path[64] = {0};
+    const int32_t modes[] = {BSL_UIO_FILE_WRITE, BSL_UIO_FILE_APPEND, BSL_UIO_FILE_READ | BSL_UIO_FILE_APPEND,
+        BSL_UIO_FILE_READ, BSL_UIO_FILE_READ | BSL_UIO_FILE_WRITE};
+    BSL_UIO *file = NULL;
+    FILE *raw = NULL;
+    char buf[16] = {0};
+    const char *expected = "a\na\na\n";
+#ifdef _WIN32
+    int saved = 0;
+    ASSERT_EQ(_get_fmode(&saved), 0);
+    ASSERT_EQ(_set_fmode(text ? _O_BINARY : _O_TEXT), 0);
+    if (text) {
+        expected = "a\r\na\r\na\r\n";
+    }
+#endif
+    ASSERT_TRUE(snprintf(path, sizeof(path), "sdv-mode-%ld.tmp", (long)getpid()) > 0);
+    for (size_t i = 0; i < sizeof(modes) / sizeof(modes[0]); ++i) {
+        int32_t flags = modes[i] | (text ? BSL_UIO_FILE_TEXT : 0);
+        uint32_t len = 0;
+        file = BSL_UIO_New(BSL_UIO_FileMethod());
+        ASSERT_TRUE(file != NULL);
+        ASSERT_EQ(BSL_UIO_Ctrl(file, BSL_UIO_FILE_OPEN, flags, path), BSL_SUCCESS);
+        if (i < 3) {
+            ASSERT_EQ(BSL_UIO_Write(file, "a\n", 2, &len), BSL_SUCCESS);
+            ASSERT_EQ(len, 2);
+        } else {
+            ASSERT_EQ(BSL_UIO_Read(file, buf, sizeof(buf), &len), BSL_SUCCESS);
+            ASSERT_COMPARE("read back", buf, len, "a\na\na\n", 6);
+        }
+        BSL_UIO_Free(file);
+        file = NULL;
+    }
+    raw = fopen(path, "rb");
+    ASSERT_TRUE(raw != NULL);
+    size_t bytes = fread(buf, 1, sizeof(buf), raw);
+    ASSERT_COMPARE("disk bytes", buf, bytes, expected, strlen(expected));
+EXIT:
+    BSL_UIO_Free(file);
+    if (raw != NULL) {
+        (void)fclose(raw);
+    }
+    (void)remove(path);
+#ifdef _WIN32
+    if (saved != 0) {
+        (void)_set_fmode(saved);
+    }
+#endif
+#endif
+}
+/* END_CASE */
 
 static int32_t g_writeRet;
 static uint32_t g_writeLen;
@@ -1048,17 +1121,42 @@ EXIT:
 }
 /* END_CASE */
 
+/* A buffer large enough for any address family the UIO passes around. The
+ * POSIX build includes the Unix-domain address for its size; Winsock has none,
+ * and its sockaddr_storage is at least as large. */
 typedef union {
     struct sockaddr addr;
     struct sockaddr_in6 addrIn6;
     struct sockaddr_in addrIn;
+#ifdef _WIN32
+    struct sockaddr_storage addrStorage;
+#else
     struct sockaddr_un addrUn;
+#endif
 } UIO_Addr;
 
-static uint16_t GetUioUdpPort(void)
+/* Binds the socket to a loopback port chosen by the system and reports it. A
+ * port derived from the process id can be in use by another process or by a
+ * socket of an earlier run that is still closing. */
+static int32_t UioBindLoopbackPort(int32_t fd, uint16_t *port)
 {
-    const uint16_t basePort = 20000;
-    return (uint16_t)(basePort + (getpid() % 10000));
+    struct sockaddr_in addr = {0};
+#ifdef _WIN32
+    int len = (int)sizeof(addr);
+#else
+    socklen_t len = sizeof(addr);
+#endif
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    addr.sin_port = 0;
+    if (BSL_SAL_SockBind(fd, (BSL_SAL_SockAddr)&addr, sizeof(addr)) != BSL_SUCCESS) {
+        return BSL_SAL_ERR_NET_BIND;
+    }
+    if (getsockname(fd, (struct sockaddr *)&addr, &len) != 0) {
+        return BSL_SAL_ERR_NET_BIND;
+    }
+    *port = ntohs(addr.sin_port);
+    return BSL_SUCCESS;
 }
 
 /**
@@ -1157,6 +1255,63 @@ EXIT:
 /* END_CASE */
 
 /**
+ * @test SDV_BSL_UIO_UDP_READ_TIMEOUT_TC001
+ * @precon UDP UIO and loopback networking are available.
+ * @brief Read an idle UDP socket through the SAL and then through the UIO.
+ * @expect The SAL reports a timeout. The UIO requests a retry, unlike an empty datagram.
+ */
+/* BEGIN_CASE */
+void SDV_BSL_UIO_UDP_READ_TIMEOUT_TC001(void)
+{
+#ifndef HITLS_BSL_UIO_UDP
+    SKIP_TEST();
+#else
+#ifdef _WIN32
+    DWORD timeout = 100;
+#else
+    struct timeval timeout = {0, 100000};
+#endif
+    uint16_t port = 0;
+    int32_t ret;
+    int32_t err;
+    uint8_t byte = 0;
+    uint32_t readLen = 1;
+    uint32_t flags = 0;
+    BSL_UIO *uio = NULL;
+    int32_t fd = BSL_SAL_Socket(SAL_NET_IPV4, SAL_NET_SOCK_DGRAM, 0);
+    ASSERT_TRUE(fd >= 0);
+    ASSERT_EQ(UioBindLoopbackPort(fd, &port), BSL_SUCCESS);
+    ASSERT_EQ(BSL_SAL_SetSockopt(fd, SAL_NET_SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)), BSL_SUCCESS);
+
+    ret = BSL_SAL_SockRecv(fd, &byte, sizeof(byte), 0);
+    err = BSL_SAL_SockGetLastSocketError();
+    ASSERT_EQ(ret, -1);
+#ifdef _WIN32
+    ASSERT_EQ(err, ETIMEDOUT);
+#else
+    ASSERT_TRUE(err == EAGAIN || err == EWOULDBLOCK);
+#endif
+
+    uio = BSL_UIO_New(BSL_UIO_UdpMethod());
+    ASSERT_TRUE(uio != NULL);
+    BSL_UIO_SetIsUnderlyingClosedByUio(uio, false);
+    ASSERT_EQ(BSL_UIO_Ctrl(uio, BSL_UIO_SET_FD, sizeof(fd), &fd), BSL_SUCCESS);
+    /* UIO reports a timeout as a retryable zero-byte read. */
+    ASSERT_EQ(BSL_UIO_Read(uio, &byte, sizeof(byte), &readLen), BSL_SUCCESS);
+    ASSERT_EQ(readLen, 0);
+    ASSERT_EQ(BSL_UIO_TestFlags(uio, BSL_UIO_FLAGS_RWS | BSL_UIO_FLAGS_SHOULD_RETRY, &flags), BSL_SUCCESS);
+    ASSERT_EQ(flags, BSL_UIO_FLAGS_READ | BSL_UIO_FLAGS_SHOULD_RETRY);
+    ASSERT_TRUE(TestIsErrStackEmpty());
+EXIT:
+    BSL_UIO_Free(uio);
+    if (fd >= 0) {
+        (void)BSL_SAL_SockClose(fd);
+    }
+#endif
+}
+/* END_CASE */
+
+/**
  * @test  SDV_BSL_UIO_UDP_READ_EMPTY_DATAGRAM_TC001
  * @title  UDP read zero-length datagram test
  * @precon  nan
@@ -1181,7 +1336,11 @@ void SDV_BSL_UIO_UDP_READ_EMPTY_DATAGRAM_TC001(void)
     BSL_UIO *sendUio = NULL;
     const BSL_UIO_Method *method = BSL_UIO_UdpMethod();
     UIO_Addr bindAddr = {0};
+#ifdef _WIN32
+    DWORD timeOut = 1000;
+#else
     struct timeval timeOut = {1, 0};
+#endif
     uint8_t readBuf[1] = {0};
     uint32_t readLen = 1;
     uint32_t writeLen = 1;
@@ -1196,10 +1355,11 @@ void SDV_BSL_UIO_UDP_READ_EMPTY_DATAGRAM_TC001(void)
     ASSERT_TRUE(BSL_SAL_SetSockopt(recvFd, SAL_NET_SOL_SOCKET, SO_RCVTIMEO,
         (char *)&timeOut, sizeof(timeOut)) == BSL_SUCCESS);
 
+    uint16_t port = 0;
+    ASSERT_TRUE(UioBindLoopbackPort(recvFd, &port) == BSL_SUCCESS);
     bindAddr.addrIn.sin_family = AF_INET;
     bindAddr.addrIn.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    bindAddr.addrIn.sin_port = htons(GetUioUdpPort());
-    ASSERT_TRUE(BSL_SAL_SockBind(recvFd, (BSL_SAL_SockAddr)&bindAddr.addrIn, sizeof(bindAddr.addrIn)) == BSL_SUCCESS);
+    bindAddr.addrIn.sin_port = htons(port);
 
     recvUio = BSL_UIO_New(method);
     ASSERT_TRUE(recvUio != NULL);
@@ -1220,6 +1380,7 @@ void SDV_BSL_UIO_UDP_READ_EMPTY_DATAGRAM_TC001(void)
     ret = BSL_UIO_Read(recvUio, readBuf, sizeof(readBuf), &readLen);
     ASSERT_TRUE(ret == BSL_SUCCESS);
     ASSERT_TRUE(readLen == 0);
+    /* An empty datagram is a completed read, so no retry is needed. */
     BSL_UIO_TestFlags(recvUio, BSL_UIO_FLAGS_SHOULD_RETRY, &flags);
     ASSERT_TRUE((flags & BSL_UIO_FLAGS_SHOULD_RETRY) == 0);
     ASSERT_TRUE(TestIsErrStackEmpty());

@@ -15,7 +15,22 @@ message(STATUS "Enable bsl: ${ENABLE_BSL}")
 message(STATUS "Enable fail repeat: ${ENABLE_FAIL_REPEAT}")
 message(STATUS "Enable print: ${ENABLE_PRINT}")
 
-add_compile_definitions(OPENHITLSDIR="${CMAKE_INSTALL_PREFIX}/")
+# The library and SDV are configured separately. Check the library's actual trust directory.
+include("${openHiTLS_SRC}/cmake/helpers/hitls_ca_dir.cmake")
+if(EXISTS "${OPENHITLS_BUILD_DIR}/CMakeCache.txt")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${OPENHITLS_BUILD_DIR}/CMakeCache.txt")
+    load_cache("${OPENHITLS_BUILD_DIR}" READ_WITH_PREFIX _sdk_ CMAKE_INSTALL_PREFIX HITLS_DEFAULT_CA_DIR HITLS_WINDOWS_CA_DIR)
+    hitls_resolve_ca_dir(_ca_dir "${_sdk_HITLS_DEFAULT_CA_DIR}" "${_sdk_HITLS_WINDOWS_CA_DIR}")
+    set(_sdk_prefix "${_sdk_CMAKE_INSTALL_PREFIX}")
+else()
+    hitls_resolve_ca_dir(_ca_dir "${HITLS_DEFAULT_CA_DIR}" "${HITLS_WINDOWS_CA_DIR}")
+    set(_sdk_prefix "${CMAKE_INSTALL_PREFIX}")
+endif()
+if(NOT "${_ca_dir}" STREQUAL "")
+    add_compile_definitions(HITLS_DEFAULT_CA_DIR="${_ca_dir}")
+endif()
+add_compile_definitions(OPENHITLSDIR="${_sdk_prefix}/")
+
 set(TEST_SOURCE
     ${openHiTLS_SRC}/testcode/framework/gen_test/helper.c
     ${openHiTLS_SRC}/testcode/framework/gen_test/test.c
@@ -34,7 +49,7 @@ if(ENABLE_FAIL_REPEAT)
 endif()
 
 target_link_directories(TEST_INTF INTERFACE
-    ${openHiTLS_SRC}/build
+    ${OPENHITLS_BUILD_DIR}
     ${openHiTLS_SRC}/testcode/output/lib
 )
 
@@ -45,7 +60,12 @@ set(TEST_INTF_LIBS "")
 
 
 if(ENABLE_TLS AND ${BUILD_TLS} GREATER -1)
-    list(APPEND TEST_INTF_LIBS tls_hlt tls_frame hitls_tls rec_wrapper)
+    if(WIN32 OR SDV_TLS_FRAME_ONLY)
+        # Keep the independent BSL, Crypto and PKI suites buildable on their own.
+        list(APPEND TEST_INTF_LIBS hitls_tls)
+    else()
+        list(APPEND TEST_INTF_LIBS tls_hlt tls_frame hitls_tls rec_wrapper)
+    endif()
     set(TLS_TEST_LIBS_ON ON)
 endif()
 
@@ -53,7 +73,7 @@ endif()
 # HITLS_X509_* symbols through its cert callbacks, so the PKI library must be
 # linked whenever it was built; ENABLE_PKI only controls which built-in
 # testcase suites are generated (same policy as hitls_crypto below).
-set(HITLS_PKI_LIB_BASE "${openHiTLS_SRC}/build/libhitls_pki")
+set(HITLS_PKI_LIB_BASE "${OPENHITLS_BUILD_DIR}/libhitls_pki")
 if(${BUILD_PKI} GREATER -1 AND
    (EXISTS "${HITLS_PKI_LIB_BASE}${CMAKE_SHARED_LIBRARY_SUFFIX}" OR
     EXISTS "${HITLS_PKI_LIB_BASE}${CMAKE_STATIC_LIBRARY_SUFFIX}"))
@@ -70,14 +90,17 @@ endif()
 # (HITLS_BUILD_PROFILE=none) advertise crypto feature macros in macros.txt but
 # only produce libhitls_bsl, so the existence check keeps them from linking a
 # library that is not there.
-set(HITLS_CRYPTO_LIB_BASE "${openHiTLS_SRC}/build/libhitls_crypto")
+set(HITLS_CRYPTO_LIB_BASE "${OPENHITLS_BUILD_DIR}/libhitls_crypto")
 if(${BUILD_CRYPTO} GREATER -1 AND
    (EXISTS "${HITLS_CRYPTO_LIB_BASE}${CMAKE_SHARED_LIBRARY_SUFFIX}" OR
     EXISTS "${HITLS_CRYPTO_LIB_BASE}${CMAKE_STATIC_LIBRARY_SUFFIX}"))
     list(APPEND TEST_INTF_LIBS hitls_crypto)
 endif()
 
-list(APPEND TEST_INTF_LIBS hitls_bsl pthread dl)
+list(APPEND TEST_INTF_LIBS hitls_bsl pthread ${CMAKE_DL_LIBS})
+if(WIN32)
+    list(APPEND TEST_INTF_LIBS ws2_32 bcrypt sdv_win_stub)
+endif()
 target_link_libraries(TEST_INTF INTERFACE ${TEST_INTF_LIBS})
 
 # Shared variant inherits all configurations from TEST_INTF
@@ -96,7 +119,6 @@ set(TEST_INTF_INCLUDE_DIRS
     ${openHiTLS_SRC}/testcode/framework/tls/base/include
     ${openHiTLS_SRC}/testcode/framework/tls/resource/include
     ${openHiTLS_SRC}/testcode/framework/tls/rpc/include
-    ${openHiTLS_SRC}/testcode/framework/tls/process/include
     ${openHiTLS_SRC}/testcode/framework/tls/crypt/include
     ${openHiTLS_SRC}/testcode/framework/tls/transfer/include
     ${openHiTLS_SRC}/testcode/framework/tls/frame/src
@@ -293,10 +315,10 @@ if("${APPS}" STREQUAL "ON")
     endif()
 
     target_link_libraries(${APPS_LIB} PRIVATE
-        ${openHiTLS_SRC}/build/libhitls_crypto.${HITLS_LIB_EXT}
-        ${openHiTLS_SRC}/build/libhitls_tls.${HITLS_LIB_EXT}
-        ${openHiTLS_SRC}/build/libhitls_pki.${HITLS_LIB_EXT}
-        ${openHiTLS_SRC}/build/libhitls_bsl.${HITLS_LIB_EXT}
+        ${OPENHITLS_BUILD_DIR}/libhitls_crypto.${HITLS_LIB_EXT}
+        ${OPENHITLS_BUILD_DIR}/libhitls_tls.${HITLS_LIB_EXT}
+        ${OPENHITLS_BUILD_DIR}/libhitls_pki.${HITLS_LIB_EXT}
+        ${OPENHITLS_BUILD_DIR}/libhitls_bsl.${HITLS_LIB_EXT}
     )
 
     # Platform-specific system libraries
@@ -332,9 +354,22 @@ if("${APPS}" STREQUAL "ON")
     )
 endif()
 
+if(SDV_SUITE_LIST_FILE)
+    # Refresh suite targets when the list changes.
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${SDV_SUITE_LIST_FILE}")
+    file(STRINGS "${SDV_SUITE_LIST_FILE}" GEN_TEST_FILES ENCODING UTF-8)
+endif()
 if(GEN_TEST_FILES)
+    if(WIN32)
+        file(MAKE_DIRECTORY "${openHiTLS_SRC}/testcode/output/log")
+    endif()
+    if(WIN32 AND NOT CMAKE_CROSSCOMPILING)
+        file(GLOB_RECURSE base_files CONFIGURE_DEPENDS "${openHiTLS_SRC}/testcode/sdv/*.base.c")
+    endif()
     # test1 test2 ...
-    string(REPLACE " " ";" GEN_TEST_FILES ${GEN_TEST_FILES})
+    if(NOT SDV_SUITE_LIST_FILE)
+        string(REPLACE " " ";" GEN_TEST_FILES ${GEN_TEST_FILES})
+    endif()
     # The async simulation suites drive real TLS connections through
     # frame_async / tls_frame and the HITLS_* API. Without the TLS test
     # libraries those references cannot be linked, so drop the suites instead
@@ -347,18 +382,40 @@ if(GEN_TEST_FILES)
         list(FILTER GEN_TEST_FILES EXCLUDE REGEX "test_suite_sdv_async_sim")
         message(STATUS "async sim suites skipped: TLS test libraries not linked")
     endif()
+    if(SDV_TLS_FRAME_ONLY)
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/hlt_required.txt")
+        file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/hlt_required.txt" _hlt_rules REGEX "^\\^")
+        list(JOIN _hlt_rules "|" _hlt_required)
+    endif()
     foreach(gen_test_suite ${GEN_TEST_FILES})
         get_filename_component(suite ${gen_test_suite} NAME)
-        execute_process(COMMAND touch ${openHiTLS_SRC}/testcode/output/${suite}.c
-            WORKING_DIRECTORY ${openHiTLS_SRC}/testcode/output
-        )
-        add_custom_target(${suite}_phony
-                          COMMAND ./gen_testcase ${gen_test_suite}
-                          DEPENDS gen_testcase
-                          WORKING_DIRECTORY ${openHiTLS_SRC}/testcode/output)
+        if(SDV_TLS_FRAME_ONLY AND suite MATCHES "${_hlt_required}")
+            message(STATUS "Excluding ${suite}: requires tls_hlt, unavailable in FrameOnly mode")
+            continue()
+        endif()
+        if(WIN32 AND NOT CMAKE_CROSSCOMPILING)
+            set(out "${openHiTLS_SRC}/testcode/output")
+            add_custom_command(OUTPUT "${out}/${suite}.c" "${out}/${suite}.datax"
+                COMMAND $<TARGET_FILE:gen_testcase> "${gen_test_suite}"
+                DEPENDS gen_testcase "${gen_test_suite}.c" "${gen_test_suite}.data" ${base_files}
+                    "${openHiTLS_SRC}/testcode/common/execute_base.c" "${openHiTLS_SRC}/testcode/common/execute_test.c"
+                WORKING_DIRECTORY "${out}" VERBATIM)
+            add_custom_target(${suite}_phony DEPENDS "${out}/${suite}.c" "${out}/${suite}.datax")
+        else()
+            execute_process(COMMAND touch ${openHiTLS_SRC}/testcode/output/${suite}.c
+                WORKING_DIRECTORY ${openHiTLS_SRC}/testcode/output
+            )
+            add_custom_target(${suite}_phony
+                              COMMAND ./gen_testcase ${gen_test_suite}
+                              DEPENDS gen_testcase
+                              WORKING_DIRECTORY ${openHiTLS_SRC}/testcode/output)
+        endif()
         message(STATUS "${suite}: ${gen_test_suite}")
         set(TEST_FILES "${TEST_FILES};${gen_test_suite}")
     endforeach()
+    if(SDV_TLS_FRAME_ONLY AND NOT TEST_FILES)
+        message(FATAL_ERROR "No SDV suites remain after FrameOnly selection")
+    endif()
 else()
     message(STATUS "No file needs to be generated")
 endif()
@@ -367,8 +424,11 @@ endif()
 foreach(test_suite ${TEST_FILES})
     get_filename_component(sdv_exe ${test_suite} NAME_WE)
     add_executable(${sdv_exe} ${openHiTLS_SRC}/testcode/output/${sdv_exe}.c)
-    # Apply GNU ld-specific link options only on Linux
-    if(NOT APPLE)
+    if(WIN32 AND NOT sdv_exe STREQUAL "test_suite_sdv_sal")
+        # Fault-injection suites define their own SAL entry points.
+        target_compile_definitions(${sdv_exe} PRIVATE HITLS_BUILDING_BSL)
+    endif()
+    if(NOT APPLE AND NOT WIN32)
         target_link_options(${sdv_exe} PRIVATE "LINKER:-z,noexecstack")
     endif()
     add_dependencies(${sdv_exe} ${sdv_exe}_phony)
@@ -380,7 +440,29 @@ foreach(test_suite ${TEST_FILES})
     target_link_libraries(${sdv_exe} PRIVATE TEST_INTF_SHARED TESTCASE_PRE)
 
     if(TLS_TEST_LIBS_ON AND ${sdv_exe} MATCHES "test_suite_sdv_async_sim")
+        # frame_async uses FRAME_TrasferMsgBetweenLink, which lives in the tls_frame archive
+        # below. tls_frame is a prebuilt archive rather than a CMake target, so its order on
+        # the link line is not derived automatically, and the GNU linker resolves a static
+        # library only against references that precede it: frame_async has to come first.
         target_link_libraries(${sdv_exe} PRIVATE frame_async)
+    endif()
+
+    # The UIO suite attaches a UIO to a HITLS_Ctx and therefore calls HitlsInit, which lives in
+    # the HLT test framework together with its frame and record-wrapper dependencies.
+    if((WIN32 OR SDV_TLS_FRAME_ONLY) AND TLS_TEST_LIBS_ON AND (test_suite MATCHES "/testcase/tls/" OR sdv_exe MATCHES "test_suite_sdv_async_sim" OR sdv_exe STREQUAL "test_suite_sdv_uio"))
+        if(NOT SDV_TLS_FRAME_ONLY)
+            target_link_libraries(${sdv_exe} PRIVATE tls_hlt)
+            if(MINGW)
+                add_dependencies(${sdv_exe} process)
+                # Nested HLT RPC calls hold large CmdData objects on the main stack.
+                target_link_options(${sdv_exe} PRIVATE "LINKER:--stack,16777216")
+                if(sdv_exe STREQUAL "test_suite_sdv_hlt_ciphersuite")
+                    # This suite supports running its per-cipher loop serially without fork().
+                    target_compile_definitions(${sdv_exe} PRIVATE TEST_NO_SUBPROC)
+                endif()
+            endif()
+        endif()
+        target_link_libraries(${sdv_exe} PRIVATE tls_frame rec_wrapper)
     endif()
 
     # Link apps test suites against hitls_apps shared library
@@ -389,3 +471,10 @@ foreach(test_suite ${TEST_FILES})
         target_link_libraries(${sdv_exe} PRIVATE hitls_apps)
     endif()
 endforeach()
+
+# Keep the HLT-only "process.h" out of the angle-bracket search path on MinGW.
+if(MINGW)
+    target_compile_options(TEST_INTF INTERFACE "-iquote${openHiTLS_SRC}/testcode/framework/tls/process/include")
+else()
+    target_include_directories(TEST_INTF INTERFACE "${openHiTLS_SRC}/testcode/framework/tls/process/include")
+endif()

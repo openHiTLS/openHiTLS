@@ -18,7 +18,9 @@
 #include <unistd.h>
 #include <sys/time.h>
 #include <time.h>
+#ifndef _WIN32
 #include <sys/times.h>
+#endif
 #include "bsl_sal.h"
 #include "sal_time.h"
 #include "bsl_errno.h"
@@ -44,6 +46,7 @@ static void TestBslSysTimeInit(BSL_TIME *dateTime)
     dateTime->millSec = 1;
 }
 
+#ifndef _WIN32
 static void TestBslSysTimeAndTmCompare(BSL_TIME *dateTime, struct tm *tempTime)
 {
     ASSERT_EQ(dateTime->year, tempTime->tm_year + 1900); /* 1900 is base year */
@@ -55,6 +58,44 @@ static void TestBslSysTimeAndTmCompare(BSL_TIME *dateTime, struct tm *tempTime)
 EXIT:
     return;
 }
+#else
+/*
+ * UCRT64 provides no gmtime_r, and the Windows C runtime gmtime family rejects
+ * times before 1970, which are exactly the vectors under test. The expected
+ * civil dates below are derived independently from proleptic Gregorian day
+ * arithmetic (they are not obtained from the function under test).
+ */
+typedef struct {
+    int64_t utcTime;
+    uint16_t year;
+    uint8_t month;
+    uint8_t day;
+    uint8_t hour;
+    uint8_t minute;
+    uint8_t second;
+} TestUtcDateVector;
+
+static const TestUtcDateVector g_winUtcDateVectors[] = {
+    {0, 1970, 1, 1, 0, 0, 0},
+    {-1, 1969, 12, 31, 23, 59, 59},
+    {2147483647LL, 2038, 1, 19, 3, 14, 7},  /* INT32_MAX */
+    {2147483646LL, 2038, 1, 19, 3, 14, 6},  /* INT32_MAX - 1 */
+    {2147483648LL, 2038, 1, 19, 3, 14, 8},  /* INT32_MAX + 1 */
+    {2005949145599LL, 65535, 12, 31, 23, 59, 59}, /* BSL_UTCTIME_MAX */
+};
+
+static void TestBslUtcDateCompare(const BSL_TIME *dateTime, const TestUtcDateVector *expect)
+{
+    ASSERT_EQ(dateTime->year, expect->year);
+    ASSERT_EQ(dateTime->month, expect->month);
+    ASSERT_EQ(dateTime->day, expect->day);
+    ASSERT_EQ(dateTime->hour, expect->hour);
+    ASSERT_EQ(dateTime->minute, expect->minute);
+    ASSERT_EQ(dateTime->second, expect->second);
+EXIT:
+    return;
+}
+#endif
 /* END_HEADER */
 
 /**
@@ -310,6 +351,16 @@ void SDV_BSL_SAL_CONVERT_TIME_API_TC001(void)
 {
     int64_t utcTime;
     BSL_TIME dateTime = {0};
+
+#ifdef _WIN32
+    /* 1 to 6: every vector is compared with an independently derived civil date. */
+    for (size_t i = 0; i < sizeof(g_winUtcDateVectors) / sizeof(g_winUtcDateVectors[0]); i++) {
+        const TestUtcDateVector *expect = &g_winUtcDateVectors[i];
+        utcTime = expect->utcTime;
+        ASSERT_TRUE(BSL_SAL_UtcTimeToDateConvert(utcTime, &dateTime) == BSL_SUCCESS);
+        TestBslUtcDateCompare(&dateTime, expect);
+    }
+#else
     struct tm tempTime;
 
     utcTime = 0;
@@ -341,6 +392,7 @@ void SDV_BSL_SAL_CONVERT_TIME_API_TC001(void)
     ASSERT_TRUE(BSL_SAL_UtcTimeToDateConvert(utcTime, &dateTime) == BSL_SUCCESS);
     ASSERT_TRUE(gmtime_r((const time_t *)&utcTime, &tempTime) != NULL);
     TestBslSysTimeAndTmCompare(&dateTime, &tempTime);
+#endif
 
     ASSERT_EQ(BSL_SAL_UtcTimeToDateConvert(0, NULL), BSL_SAL_TIME_BAD_PARAM);
 
@@ -374,7 +426,10 @@ void SDV_BSL_SAL_CONVERT_TIME_API_TC001(void)
     ASSERT_EQ(dateTime.minute, 0);
     ASSERT_EQ(dateTime.second, 0);
 
-    utcTime = -62198755200LL; /* -0001-01-01 00:00:00, tm_year = -1901 -> year = -1 < 0 */
+    /* 365 days before 0000-01-01 00:00:00, i.e. -0001-12-31 00:00:00 in the
+     * proleptic calendar (0000 is a leap year, so that year has 366 days).
+     * The year is negative, which the BSL_TIME year field cannot represent. */
+    utcTime = -62198755200LL;
     ASSERT_EQ(BSL_SAL_UtcTimeToDateConvert(utcTime, &dateTime), BSL_SAL_TIME_BAD_PARAM);
 
     ASSERT_TRUE(TestIsErrStackEmpty());
@@ -649,7 +704,11 @@ void SDV_BSL_TIME_FUNC_TICK_TC001(void)
     long res = BSL_SAL_Tick();
     ASSERT_TRUE(res != 0);
     res = BSL_SAL_TicksPerSec();
+#ifdef _WIN32
+    ASSERT_EQ(res, 1000L); /* GetTickCount64 reports milliseconds. */
+#else
     ASSERT_EQ(res, sysconf(_SC_CLK_TCK));
+#endif
     BSL_SAL_Sleep(1);
 EXIT:
     return;
@@ -703,6 +762,13 @@ EXIT:
 }
 /* END_CASE */
 
+/* The Linux, Darwin and Windows SAL time backends all convert UTC values to and
+ * from civil dates with the proleptic Gregorian calendar, so this case, which
+ * only uses the platform-independent date arithmetic, applies to each of them. */
+#if defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN) || defined(HITLS_BSL_SAL_WINDOWS)
+#define TEST_SAL_TIME_HAS_DATE_ARITH
+#endif
+
 /**
  * @test SDV_BSL_TIME_ADD_DAY_SECOND_TC001
  * @title   Test of BSL_DateTimeAddDaySecond.
@@ -721,7 +787,7 @@ EXIT:
 /* BEGIN_CASE */
 void SDV_BSL_TIME_ADD_DAY_SECOND_TC001(void)
 {
-#if defined(HITLS_BSL_SAL_LINUX)
+#ifdef TEST_SAL_TIME_HAS_DATE_ARITH
     BSL_TIME base = {0};
     BSL_TIME result = {0};
     BSL_TIME inPlace;
@@ -798,6 +864,11 @@ static uint64_t TestTimeGetNSec(void)
     return 0x1122334455667788;
 }
 
+/* The Linux, Darwin and Windows SAL backends read a monotonic nanosecond clock. */
+#if defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN) || defined(HITLS_BSL_SAL_WINDOWS)
+#define TEST_SAL_TIME_HAS_NSEC
+#endif
+
 /**
  * @test   SDV_BSL_TIME_GET_NSEC_FUNC_TC001
  * @title  Test of BSL_SAL_TIME_GetNSec.
@@ -806,7 +877,7 @@ static uint64_t TestTimeGetNSec(void)
 /* BEGIN_CASE */
 void SDV_BSL_TIME_GET_NSEC_FUNC_TC001(void)
 {
-#if defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN)
+#ifdef TEST_SAL_TIME_HAS_NSEC
     ASSERT_TRUE(BSL_SAL_TIME_GetNSec() > 0);
 #else
     ASSERT_EQ(BSL_SAL_TIME_GetNSec(), 0);

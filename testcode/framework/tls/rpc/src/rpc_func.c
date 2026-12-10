@@ -34,13 +34,13 @@
 
 #define HITLS_READBUF_MAXLEN (20 * 1024) /* 20K */
 #define SUCCESS 0
-#define ERROR (-1)
+#define HLT_ERROR (-1)
 
 #define ASSERT_RETURN(condition)          \
     do {                                  \
         if (!(condition)) {               \
             LOG_ERROR("snprintf Error"); \
-            return ERROR;                 \
+            return HLT_ERROR;                 \
         }                                 \
     } while (0)
 
@@ -103,7 +103,7 @@ static int ParseProviderString(const char *providerStr, char (*providerNames)[MA
 
     if (providerLibFmts == NULL || providerCnt == NULL) {
         LOG_ERROR("Invalid input parameters");
-        return ERROR;
+        return HLT_ERROR;
     }
 
     int count = 1;
@@ -123,7 +123,7 @@ static int ParseProviderString(const char *providerStr, char (*providerNames)[MA
     char *tempStr = strdup(providerStr);
     if (tempStr == NULL) {
         LOG_ERROR("Failed to duplicate provider string");
-        return ERROR;
+        return HLT_ERROR;
     }
 
     char *saveptr1 = NULL;
@@ -138,7 +138,7 @@ static int ParseProviderString(const char *providerStr, char (*providerNames)[MA
         if (name == NULL || fmt == NULL) {
             LOG_ERROR("Invalid provider format");
             free(tempStr);
-            return ERROR;
+            return HLT_ERROR;
         }
 
         {
@@ -146,7 +146,7 @@ static int ParseProviderString(const char *providerStr, char (*providerNames)[MA
             if (n < 0 || (size_t)n >= MAX_PROVIDER_NAME_LEN) {
                 LOG_ERROR("Failed to allocate memory for provider name");
                 free(tempStr);
-                return ERROR;
+                return HLT_ERROR;
             }
         }
 
@@ -176,7 +176,7 @@ int RpcProviderTlsNewCtx(CmdData *cmdData)
     
     if (ParseProviderString(providerNames, parsedProviderNames, providerLibFmts, &providerCnt) != SUCCESS) {
         LOG_ERROR("Failed to parse provider string");
-        id = ERROR;
+        id = HLT_ERROR;
         goto EXIT;
     }
 
@@ -185,7 +185,7 @@ int RpcProviderTlsNewCtx(CmdData *cmdData)
         tlsVersion);
     if (ctx == NULL) {
         LOG_ERROR("HLT_TlsProviderNewCtx Return NULL");
-        id = ERROR;
+        id = HLT_ERROR;
         goto EXIT;
     }
 
@@ -196,7 +196,7 @@ EXIT:
     // Return Result
     n = snprintf(cmdData->result, sizeof(cmdData->result), "%s|%s|%d", cmdData->id, cmdData->funcId, id);
     if (n < 0 || (size_t)n >= sizeof(cmdData->result)) {
-        return ERROR;
+        return HLT_ERROR;
     }
     return SUCCESS;
 }
@@ -213,7 +213,7 @@ int RpcTlsNewCtx(CmdData *cmdData)
     void* ctx = HLT_TlsNewCtx(tlsVersion);
     if (ctx == NULL) {
         LOG_ERROR("HLT_TlsNewCtx Return NULL");
-        id = ERROR;
+        id = HLT_ERROR;
         goto EXIT;
     }
 
@@ -224,7 +224,7 @@ EXIT:
     // Return Result
     n = snprintf(cmdData->result, sizeof(cmdData->result), "%s|%s|%d", cmdData->id, cmdData->funcId, id);
     if (n < 0 || (size_t)n >= sizeof(cmdData->result)) {
-        return ERROR;
+        return HLT_ERROR;
     }
     return SUCCESS;
 }
@@ -240,7 +240,7 @@ int RpcTlsSetCtx(CmdData *cmdData)
     void *ctx = GetTlsResFromId(ctxList, ctxId);
     if (ctx == NULL) {
         LOG_ERROR("GetResFromId Error");
-        ret = ERROR;
+        ret = HLT_ERROR;
         goto EXIT;
     }
 
@@ -249,7 +249,7 @@ int RpcTlsSetCtx(CmdData *cmdData)
     ret = ParseCtxConfigFromString(cmdData->paras, &ctxConfig);
     if (ret != SUCCESS) {
         LOG_ERROR("ParseCtxConfigFromString Error");
-        ret = ERROR;
+        ret = HLT_ERROR;
         goto EXIT;
     }
 
@@ -274,14 +274,14 @@ int RpcTlsNewSsl(CmdData *cmdData)
     void *ctx = GetTlsResFromId(ctxList, ctxId);
     if (ctx == NULL) {
         LOG_ERROR("Not Find Ctx");
-        id = ERROR;
+        id = HLT_ERROR;
         goto EXIT;
     }
 
     void *ssl = HLT_TlsNewSsl(ctx);
     if (ssl == NULL) {
         LOG_ERROR("HLT_TlsNewSsl Return NULL");
-        id = ERROR;
+        id = HLT_ERROR;
         goto EXIT;
     }
 
@@ -306,7 +306,7 @@ int RpcTlsSetSsl(CmdData *cmdData)
     void *ssl = GetTlsResFromId(sslList, sslId);
     if (ssl == NULL) {
         LOG_ERROR("Not Find Ssl");
-        ret = ERROR;
+        ret = HLT_ERROR;
         goto EXIT;
     }
 
@@ -334,19 +334,19 @@ static int HexCharToValue(char c)
     if (c >= 'A' && c <= 'F') {
         return c - 'A' + 10;
     }
-    return ERROR;
+    return HLT_ERROR;
 }
 
 static int HexStringToBytes(const char *hex, uint8_t *buf, uint8_t bufLen)
 {
     if (hex == NULL || buf == NULL || strlen(hex) != (size_t)bufLen * 2u) {
-        return ERROR;
+        return HLT_ERROR;
     }
     for (uint8_t i = 0; i < bufLen; i++) {
         int high = HexCharToValue(hex[i * 2u]);
         int low = HexCharToValue(hex[i * 2u + 1u]);
         if (high < 0 || low < 0) {
-            return ERROR;
+            return HLT_ERROR;
         }
         buf[i] = (uint8_t)((uint32_t)high << 4u | (uint32_t)low);
     }
@@ -365,14 +365,14 @@ int RpcTlsSetDtlsCid(CmdData *cmdData)
     void *ssl = GetTlsResFromId(sslList, sslId);
     if (ssl == NULL) {
         LOG_ERROR("Not Find Ssl");
-        ret = ERROR;
+        ret = HLT_ERROR;
         goto EXIT;
     }
 
 #ifdef HITLS_TLS_FEATURE_DTLS_CID
     uint8_t cidLen = (uint8_t)atoi(cmdData->paras[1]);
     if (cidLen > HITLS_DTLS_CID_LOCAL_MAX_LEN || HexStringToBytes(cmdData->paras[2], cid, cidLen) != SUCCESS) {
-        ret = ERROR;
+        ret = HLT_ERROR;
         goto EXIT;
     }
     if (cidLen == 0) {
@@ -402,7 +402,7 @@ int RpcTlsRequestConnectionId(CmdData *cmdData)
     void *ssl = GetTlsResFromId(sslList, sslId);
     if (ssl == NULL) {
         LOG_ERROR("Not Find Ssl");
-        ret = ERROR;
+        ret = HLT_ERROR;
         goto EXIT;
     }
 
@@ -429,7 +429,7 @@ int RpcTlsListen(CmdData *cmdData)
     void *ssl = GetTlsResFromId(sslList, sslId);
     if (ssl == NULL) {
         LOG_ERROR("Not Find Ssl");
-        ret = ERROR;
+        ret = HLT_ERROR;
         goto EXIT;
     }
 
@@ -452,7 +452,7 @@ int RpcTlsAccept(CmdData *cmdData)
     void *ssl = GetTlsResFromId(sslList, sslId);
     if (ssl == NULL) {
         LOG_ERROR("Not Find Ssl");
-        ret = ERROR;
+        ret = HLT_ERROR;
         goto EXIT;
     }
 
@@ -477,7 +477,7 @@ int RpcTlsConnect(CmdData *cmdData)
     void *ssl = GetTlsResFromId(sslList, sslId);
     if (ssl == NULL) {
         LOG_ERROR("Not Find Ssl");
-        ret = ERROR;
+        ret = HLT_ERROR;
         goto EXIT;
     }
 
@@ -500,7 +500,7 @@ int RpcTlsRead(CmdData *cmdData)
     void *ssl = GetTlsResFromId(sslList, sslId);
     if (ssl == NULL) {
         LOG_ERROR("Not Find Ssl");
-        ret = ERROR;
+        ret = HLT_ERROR;
         goto ERR;
     }
 
@@ -508,13 +508,13 @@ int RpcTlsRead(CmdData *cmdData)
     uint32_t readLen = 0;
     if (dataLen == 0) {
         LOG_ERROR("dataLen is 0");
-        ret = ERROR;
+        ret = HLT_ERROR;
         goto ERR;
     }
     uint8_t *data = (uint8_t *)calloc(1u, dataLen);
     if (data == NULL) {
         LOG_ERROR("Calloc Error");
-        ret = ERROR;
+        ret = HLT_ERROR;
         goto ERR;
     }
     ret = HLT_TlsRead(ssl, data, dataLen, &readLen);
@@ -523,7 +523,7 @@ int RpcTlsRead(CmdData *cmdData)
                     cmdData->id, cmdData->funcId, ret, readLen, data);
     free(data);
     if (ret < 0 || (size_t)ret >= sizeof(cmdData->result)) {
-        return ERROR;
+        return HLT_ERROR;
     }
     return SUCCESS;
 ERR:
@@ -543,25 +543,25 @@ int RpcTlsWrite(CmdData *cmdData)
     void *ssl = GetTlsResFromId(sslList, sslId);
     if (ssl == NULL) {
         LOG_ERROR("Not Find Ssl");
-        ret = ERROR;
+        ret = HLT_ERROR;
         goto ERR;
     }
 
     int dataLen = atoi(cmdData->paras[1]); // The first parameter indicates the data length.
     if (dataLen == 0) {
         LOG_ERROR("dataLen is 0");
-        ret = ERROR;
+        ret = HLT_ERROR;
         goto ERR;
     }
     uint8_t *data = (uint8_t *)calloc(1u, dataLen);
     if (data == NULL) {
         LOG_ERROR("Calloc Error");
-        ret = ERROR;
+        ret = HLT_ERROR;
         goto ERR;
     }
     if (dataLen >= CONTROL_CHANNEL_MAX_MSG_LEN) {
         free(data);
-        ret = ERROR;
+        ret = HLT_ERROR;
         goto ERR;
     }
     // The second parameter of indicates the content of the write data.
@@ -580,7 +580,7 @@ ERR:
 
 int RpcTlsRenegotiate(CmdData *cmdData)
 {
-    int ret = ERROR;
+    int ret = HLT_ERROR;
     ResList *sslList = GetSslList();
     int sslId = (int)strtol(cmdData->paras[0], NULL, 10); // Convert to a decimal number
     void *ssl = GetTlsResFromId(sslList, sslId);
@@ -600,7 +600,7 @@ EXIT:
 
 int RpcTlsVerifyClientPostHandshake(CmdData *cmdData)
 {
-    int ret = ERROR;
+    int ret = HLT_ERROR;
     ResList *sslList = GetSslList();
     int sslId = (int)strtol(cmdData->paras[0], NULL, 10); // Convert to a decimal number
     void *ssl = GetTlsResFromId(sslList, sslId);
@@ -896,13 +896,13 @@ static uint8_t *Convert2Buf(char *buf, size_t *len)
         return NULL;
     }
     for (size_t i = 0; i < bufLen; ++i) {
-        size_t tmpVal = 0;
-#if (__SIZEOF_SIZE_T__ == 8)
-        sscanf(&buf[i * 2], "%02lx", &tmpVal);
-#else
-        sscanf(&buf[i * 2], "%02x", &tmpVal);
-#endif
-        ret[i] = tmpVal;
+        /* The %x conversion requires an unsigned int pointer. */
+        unsigned int tmpVal = 0;
+        if (sscanf(&buf[i * 2], "%2x", &tmpVal) != 1) {
+            *len = 0;
+            return NULL;
+        }
+        ret[i] = (uint8_t)tmpVal;
     }
     *len = bufLen;
     return ret;
@@ -910,15 +910,9 @@ static uint8_t *Convert2Buf(char *buf, size_t *len)
 
 static void Convert2Data(const char *buf, ExportMaterialParam *data)
 {
-#if (__SIZEOF_SIZE_T__ == 8)
-    sscanf(buf, "outLen=%lu label=%s labelLen=%lu context=%s contextLen=%lu useContext=%d",
-        &data->outLen, data->label, &data->labelLen,
-        data->context, &data->contextLen, &data->useContext);
-#else
-    sscanf(buf, "outLen=%u label=%s labelLen=%u context=%s contextLen=%u useContext=%d",
-        &data->outLen, data->label, &data->labelLen,
-        data->context, &data->contextLen, &data->useContext);
-#endif
+    _Static_assert(MAX_EXPORT_MATERIAL_BUF == 1024, "update field widths when the buffer changes");
+    sscanf(buf, "outLen=%zu label=%1023s labelLen=%zu context=%1023s contextLen=%zu useContext=%d",
+        &data->outLen, data->label, &data->labelLen, data->context, &data->contextLen, &data->useContext);
 
     size_t len = 0;
     uint8_t *value = Convert2Buf(data->label, &len);
@@ -948,7 +942,7 @@ int RpcTlsWriteExportMaterial(CmdData *cmdData)
     void *ssl = GetTlsResFromId(sslList, sslId);
     if (ssl == NULL) {
         LOG_ERROR("Not Find Ssl");
-        ret = ERROR;
+        ret = HLT_ERROR;
         goto ERR;
     }
     ExportMaterialParam param = {0};

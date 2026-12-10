@@ -19,7 +19,6 @@
 
 #define BUF_SIZE (65536 * 17)
 #define MAX_RAND_SIZE (1024 * 16)
-#define MAX_PATH 1024
 #define MAX_FILE_NAME 200
 #define MAX_IN_CASES 100000
 #define OUTPUT_LINE_LENGTH 60
@@ -35,7 +34,7 @@
 #define LOCAL_DIR "./"
 
 typedef struct {
-    char buf[MAX_DATA_LINE_LEN];
+    char *buf;
     char *arg[MAX_ARGUMENT_COUNT];
     char testVectorName[MAX_FILE_NAME];
     uint32_t argLen;
@@ -75,6 +74,12 @@ static int LoadDataFile(const char *fileName)
         Print("Error opening file\n");
         return (-1);
     }
+    /* The vector buffer can exceed the thread stack size. */
+    char *line = malloc(MAX_DATA_LINE_LEN);
+    if (line == NULL) {
+        (void)fclose(fpDatax);
+        return -1;
+    }
     int rt = 0;
     for (int i = 0; i < MAX_IN_CASES; i++) {
         g_executeCases[i] = (TestArgs *)malloc(sizeof(TestArgs));
@@ -87,19 +92,29 @@ static int LoadDataFile(const char *fileName)
             free(g_executeCases[i]);
             goto EXIT;
         }
-        if (ReadLine(fpDatax, g_executeCases[i]->buf, MAX_DATA_LINE_LEN, 1, 1) != 0) {
+        if (ReadLine(fpDatax, line, MAX_DATA_LINE_LEN, 1, 1) != 0) {
             free(g_executeCases[i]);
             Print("Read vector failed, test vector should have 2 lines, here there's only one\n");
             rt = -1;
             goto EXIT;
         }
+        size_t size = strlen(line) + 1;
+        g_executeCases[i]->buf = malloc(size);
+        if (g_executeCases[i]->buf == NULL) {
+            free(g_executeCases[i]);
+            rt = -1;
+            goto EXIT;
+        }
+        memcpy(g_executeCases[i]->buf, line, size);
         if (SplitArguments(g_executeCases[i]->buf, strlen(g_executeCases[i]->buf),
             g_executeCases[i]->arg, &(g_executeCases[i]->argLen)) != 0) {
+            free(g_executeCases[i]->buf);
             free(g_executeCases[i]);
             rt = -1;
             goto EXIT;
         }
         if (ConvertStringCase(g_executeCases[i]) == 1) {
+            free(g_executeCases[i]->buf);
             free(g_executeCases[i]);
             rt = -1;
             goto EXIT;
@@ -113,8 +128,10 @@ static int LoadDataFile(const char *fileName)
     }
 
 EXIT:
+    free(line);
     if (rt != 0) {
         for (int i = 0; i < g_executeCount; i++) {
+            free(g_executeCases[i]->buf);
             free(g_executeCases[i]);
         }
         g_executeCount = 0;

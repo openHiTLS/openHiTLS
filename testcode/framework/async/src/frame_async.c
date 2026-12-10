@@ -344,8 +344,17 @@ int32_t FRAME_TrasferMsgBetweenLink(struct FRAME_LinkObj_ *linkA, struct FRAME_L
 HITLS_Ctx *FRAME_GetTlsCtx(const struct FRAME_LinkObj_ *linkObj);
 
 #include "tls.h"
-#include <poll.h>
 #include <stdatomic.h>
+#ifdef _WIN32
+/* Winsock waits on sockets only, which is what the Windows notify object is. */
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include "frame_async_win_fdset.h"
+#include <windows.h>
+#else
+#include <poll.h>
+#endif
 
 /* Growable registration table: the frame doubles as a scalability driver, so
  * the slot count is not capped by a compile-time constant; the table doubles
@@ -360,13 +369,26 @@ static uint32_t g_linkCap = 0; /* allocated slots; free slots hold NULL */
  * at most 4 notify sources, the per-link buffer in FrameAsyncCollectHandles);
  * rebuilt from scratch every round, so growth never has to preserve it. */
 static BSL_ASYNC_NotifyHandle *g_waitHandles = NULL;
+#ifndef _WIN32
 static struct pollfd *g_waitPfds = NULL;
+#endif
 
 static uint64_t FrameAsyncNowMs(void)
 {
+#ifdef _WIN32
+    /* Same monotonic clock as the POSIX path; split so the product cannot overflow. */
+    LARGE_INTEGER frequency;
+    LARGE_INTEGER counter;
+    (void)QueryPerformanceFrequency(&frequency);
+    (void)QueryPerformanceCounter(&counter);
+    uint64_t ticks = (uint64_t)counter.QuadPart;
+    uint64_t freq = (uint64_t)frequency.QuadPart;
+    return ticks / freq * 1000u + ticks % freq * 1000u / freq;
+#else
     struct timespec ts = {0};
     (void)clock_gettime(CLOCK_MONOTONIC, &ts);
     return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
+#endif
 }
 
 /* Double the registration table. Returns false only on allocation failure or
@@ -385,19 +407,24 @@ static bool FrameAsyncGrowTable(void)
         memcpy(links, g_links, g_linkCap * sizeof(*links));
     }
     BSL_ASYNC_NotifyHandle *handles = BSL_SAL_Calloc(newCap * 4u, sizeof(*handles));
-    struct pollfd *pfds = BSL_SAL_Calloc(newCap * 4u, sizeof(*pfds));
-    if (handles == NULL || pfds == NULL) {
-        BSL_SAL_FREE(handles);
-        BSL_SAL_FREE(pfds);
+    if (handles == NULL) {
         BSL_SAL_FREE(links);
         return false;
     }
+#ifndef _WIN32
+    struct pollfd *pfds = BSL_SAL_Calloc(newCap * 4u, sizeof(*pfds));
+    if (pfds == NULL) {
+        BSL_SAL_FREE(handles);
+        BSL_SAL_FREE(links);
+        return false;
+    }
+    BSL_SAL_FREE(g_waitPfds);
+    g_waitPfds = pfds;
+#endif
     BSL_SAL_FREE(g_links);
     BSL_SAL_FREE(g_waitHandles);
-    BSL_SAL_FREE(g_waitPfds);
     g_links = links;
     g_waitHandles = handles;
-    g_waitPfds = pfds;
     g_linkCap = newCap;
     return true;
 }
@@ -564,6 +591,50 @@ int32_t FRAME_ASYNC_Pump(uint32_t timeoutMs)
             return FRAME_ASYNC_ERR_STATE;
         }
         if (count > 0) {
+#ifdef _WIN32
+            /* Wait on each connection's notify socket. Winsock's fd_set is a variable-length
+             * array at runtime, so it is sized for the whole wait-set instead of being capped
+             * by the compiled-in FD_SETSIZE. */
+            uint32_t bytes = FrameAsyncFdSetBytes(count);
+            FrameAsyncFdSet *readFds = bytes == 0 ? NULL : BSL_SAL_Calloc(1, bytes);
+            struct timeval tv;
+            if (readFds == NULL) {
+                return FRAME_ASYNC_ERR_STATE;
+            }
+            readFds->fd_count = count;
+            for (uint32_t i = 0; i < count; i++) {
+                readFds->fd_array[i] = (SOCKET)g_waitHandles[i];
+            }
+            tv.tv_sec = (long)(timeoutMs / 1000u);
+            tv.tv_usec = (long)(timeoutMs % 1000u) * 1000;
+            int pr = select(0, (fd_set *)(void *)readFds, NULL, NULL, &tv);
+            if (pr == SOCKET_ERROR) {
+                BSL_SAL_FREE(readFds);
+                return FRAME_ASYNC_ERR_STATE;
+            }
+            if (pr > 0) {
+                /* consume the signal, as the eventfd read resets its counter: a level-triggered
+                 * wait would otherwise fire again. select() leaves only the ready sockets in
+                 * the set, packed from the start. Unlike an eventfd read, one recv on a stream
+                 * socket does not clear a counter: every pending signal has to be drained, or
+                 * a leftover byte would wake the next round up spuriously and resume a request
+                 * whose completion has not arrived yet. */
+                for (uint32_t i = 0; i < count; i++) {
+                    SOCKET s = (SOCKET)g_waitHandles[i];
+                    for (u_int k = 0; k < readFds->fd_count; k++) {
+                        if (readFds->fd_array[k] == s) {
+                            uint64_t val = 0;
+                            while (recv(s, (char *)&val, sizeof(val), 0) > 0) {
+                                /* drain */
+                            }
+                            break;
+                        }
+                    }
+                }
+                signal = true;
+            }
+            BSL_SAL_FREE(readFds);
+#else
             /* handle path: wait on each connection's eventfd */
             struct pollfd *pfds = g_waitPfds;
             for (uint32_t i = 0; i < count; i++) {
@@ -586,6 +657,7 @@ int32_t FRAME_ASYNC_Pump(uint32_t timeoutMs)
                 }
                 signal = true;
             }
+#endif
         } else if (timeoutMs > 0) {
             /* pure callback setup whose completion has not arrived yet */
             uint64_t deadline = FrameAsyncNowMs() + timeoutMs;
@@ -600,7 +672,11 @@ int32_t FRAME_ASYNC_Pump(uint32_t timeoutMs)
                 if (signal || FrameAsyncNowMs() >= deadline) {
                     break;
                 }
+#ifdef _WIN32
+                Sleep(1);
+#else
                 usleep(1000);
+#endif
             }
         }
     }

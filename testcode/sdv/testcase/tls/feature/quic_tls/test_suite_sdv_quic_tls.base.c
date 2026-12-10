@@ -363,7 +363,7 @@ static int32_t QuicTlsTestTransferCurrentLevel(QuicTlsTestEndpoint *source, HITL
 /* Drive both endpoints alternately (Connect/Accept plus CRYPTO transfer in
  * both directions) until the handshake completes, a step fails, or the step
  * budget is exhausted. failedSide reports which side errored. */
-static int32_t QuicTlsTestRunHandshake(QuicTlsTestPair *pair, size_t maxChunk, uint32_t *failedSide)
+static inline int32_t QuicTlsTestRunHandshake(QuicTlsTestPair *pair, size_t maxChunk, uint32_t *failedSide)
 {
     uint32_t step;
     int32_t ret;
@@ -545,7 +545,7 @@ static void QuicTlsTestPairFree(QuicTlsTestPair *pair)
 
 /* Check that one endpoint's write secret at a level equals the peer's read
  * secret at the same level (the key-installation pairing invariant). */
-static bool QuicTlsTestSecretsMatch(const QuicTlsTestEndpoint *writer,
+static inline bool QuicTlsTestSecretsMatch(const QuicTlsTestEndpoint *writer,
     const QuicTlsTestEndpoint *reader, HITLS_QUIC_TLS_EncryptionLevel level)
 {
     size_t len = writer->writeSecretLen[level];
@@ -555,7 +555,7 @@ static bool QuicTlsTestSecretsMatch(const QuicTlsTestEndpoint *writer,
 
 /* Check that the connection's received peer transport parameters equal the
  * expected value. */
-static bool QuicTlsTestPeerParamsMatch(HITLS_Ctx *ctx, const uint8_t *expected, size_t expectedLen)
+static inline bool QuicTlsTestPeerParamsMatch(HITLS_Ctx *ctx, const uint8_t *expected, size_t expectedLen)
 {
     const uint8_t *params = NULL;
     size_t paramsLen = 0u;

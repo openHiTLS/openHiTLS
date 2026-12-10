@@ -15,10 +15,45 @@
 
 /* BEGIN_HEADER */
 #include <stdlib.h>
+#ifdef _WIN32
+#include <windows.h>
+#endif
 #include "bsl_sal.h"
 #include "bsl_errno.h"
 #include "sal_dlimpl.h"
 /* END_HEADER */
+
+#if defined(_WIN32) && defined(HITLS_CRYPTO_PROVIDER) && defined(HITLS_BSL_SAL_FILE)
+static bool TestCodePagePath(const char *source)
+{
+    const WCHAR candidates[] = {0x4e2d, 0x00e9, 0x0416, L'A'};
+    WCHAR wide[MAX_PATH];
+    WCHAR roundTrip[MAX_PATH];
+    char path[MAX_PATH];
+    for (size_t i = 0; i < sizeof(candidates) / sizeof(candidates[0]); i++) {
+        if (swprintf(wide, MAX_PATH, L".\\sdv-%lu-%lc.dll", GetCurrentProcessId(), candidates[i]) < 0) {
+            return false;
+        }
+        if (WideCharToMultiByte(CP_ACP, 0, wide, -1, path, MAX_PATH, NULL, NULL) == 0 ||
+            MultiByteToWideChar(CP_ACP, 0, path, -1, roundTrip, MAX_PATH) == 0 || wcscmp(wide, roundTrip) != 0) {
+            continue;
+        }
+        if (!CopyFileA(source, path, TRUE)) {
+            return false;
+        }
+        size_t len = 0;
+        void *handle = NULL;
+        bool ok = GetFileAttributesW(wide) != INVALID_FILE_ATTRIBUTES &&
+            BSL_SAL_FileLength(path, &len) == BSL_SUCCESS && len > 0 &&
+            BSL_SAL_LoadLib(path, &handle) == BSL_SUCCESS && handle != NULL;
+        if (handle != NULL) {
+            ok = BSL_SAL_UnLoadLib(handle) == BSL_SUCCESS && ok;
+        }
+        return DeleteFileA(path) && ok;
+    }
+    return false;
+}
+#endif
 
 /**
  * @test SDV_BSL_SAL_DL_FUNC_TC001
@@ -69,21 +104,14 @@ void SDV_BSL_SAL_DL_FUNC_TC001(char *test1, char *test2, char *testNoInit, char 
 
     /* Skip test data that doesn't match current platform */
     const char *ext = strrchr(test1, '.');
-    if (ext != NULL) {
-#if defined(HITLS_BSL_SAL_DARWIN)
-        /* On Darwin, skip .so test data */
-        if (strcmp(ext, ".so") == 0) {
-            return;
-        }
-#else  /* HITLS_BSL_SAL_LINUX and other Unix-like systems */
-        /* On Linux, skip .dylib test data */
-        if (strcmp(ext, ".dylib") == 0) {
-            return;
-        }
-#endif
+    if (ext == NULL || strcmp(ext + 1, BSL_SAL_DL_EXT) != 0) {
+        SKIP_TEST();
     }
 
     // Test BSL_SAL_LoadLib with valid input
+#if defined(_WIN32) && defined(HITLS_BSL_SAL_FILE)
+    ASSERT_TRUE(TestCodePagePath(test1));
+#endif
     ret = BSL_SAL_LoadLib(test1, &handle1);
     ASSERT_EQ(ret, BSL_SUCCESS);
     ASSERT_TRUE(handle1 != NULL);
@@ -188,18 +216,9 @@ void SDV_BSL_SAL_CONVERTER_NAME_TC001(char *name, int cmd, char *aimResult)
 
     /* Skip test data that doesn't match current platform */
     const char *ext = strrchr(aimResult, '.');
-    if (ext != NULL) {
-#if defined(HITLS_BSL_SAL_DARWIN)
-        /* On Darwin, skip .so test data */
-        if (strcmp(ext, ".so") == 0) {
-            return;
-        }
-#else  /* HITLS_BSL_SAL_LINUX and other Unix-like systems */
-        /* On Linux, skip .dylib test data */
-        if (strcmp(ext, ".dylib") == 0) {
-            return;
-        }
-#endif
+    if ((cmd == BSL_SAL_LIB_FMT_SO || cmd == BSL_SAL_LIB_FMT_LIBSO) &&
+        (ext == NULL || strcmp(ext + 1, BSL_SAL_DL_EXT) != 0)) {
+        SKIP_TEST();
     }
 
     ret = BSL_SAL_LibNameFormat(cmd, name, &convertedName);

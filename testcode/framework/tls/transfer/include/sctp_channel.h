@@ -16,7 +16,9 @@
 #ifndef SCTP_CHANNEL_H
 #define SCTP_CHANNEL_H
 
+#ifndef _WIN32
 #include <netinet/in.h>
+#endif
 #include <stdint.h>
 #include "hitls.h"
 #include "bsl_uio.h"

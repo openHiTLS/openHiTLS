@@ -19,6 +19,13 @@
 
 #include <stdio.h>
 #include <string.h>
+#if defined(HITLS_BSL_SAL_WINDOWS) && defined(HITLS_PKI_X509_VFY_LOCATION) && !defined(HITLS_DEFAULT_CA_DIR)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#include <shlobj.h>
+#endif
 #include "bsl_err_internal.h"
 #include "bsl_list.h"
 #include "bsl_types.h"
@@ -176,10 +183,38 @@ static int32_t X509_StoreAddCAPath(HITLS_X509_Store *store, const char *caPath, 
     return ret;
 }
 
+#if defined(HITLS_BSL_SAL_WINDOWS) && !defined(HITLS_DEFAULT_CA_DIR)
+static bool GetCommonFilesPath(char *path)
+{
+    typedef HRESULT(WINAPI *GetFolderPathFn)(HWND, int, HANDLE, DWORD, LPSTR);
+    /* Only default CA lookup needs Shell32. */
+    HMODULE shell = LoadLibraryExA("shell32.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    if (shell == NULL) {
+        return false;
+    }
+    GetFolderPathFn getPath = (GetFolderPathFn)(void *)GetProcAddress(shell, "SHGetFolderPathA");
+    bool ok = getPath != NULL && getPath(NULL, CSIDL_PROGRAM_FILES_COMMON, NULL, SHGFP_TYPE_CURRENT, path) == S_OK;
+    (void)FreeLibrary(shell);
+    return ok;
+}
+#endif
+
 static int32_t X509_StoreSetDefaultCAPath(HITLS_X509_Store *store)
 {
     char defaultPath[MAX_PATH_LEN] = {0};
+#ifdef HITLS_DEFAULT_CA_DIR
+    int n = snprintf(defaultPath, sizeof(defaultPath), "%s", HITLS_DEFAULT_CA_DIR);
+#elif defined(HITLS_BSL_SAL_WINDOWS)
+    /* Resolve Common Files on the target to avoid embedding host paths. */
+    char common[MAX_PATH];
+    if (!GetCommonFilesPath(common)) {
+        BSL_ERR_PUSH_ERROR(HITLS_X509_ERR_INVALID_PARAM);
+        return HITLS_X509_ERR_INVALID_PARAM;
+    }
+    int n = snprintf(defaultPath, sizeof(defaultPath), "%s/openHiTLS/ssl/certs", common);
+#else
     int n = snprintf(defaultPath, sizeof(defaultPath), "%s/ssl/certs", OPENHITLSDIR);
+#endif
     if (n < 0 || (size_t)n >= sizeof(defaultPath)) {
         BSL_ERR_PUSH_ERROR(HITLS_X509_ERR_INVALID_PARAM);
         return HITLS_X509_ERR_INVALID_PARAM;

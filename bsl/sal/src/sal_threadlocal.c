@@ -24,7 +24,7 @@
 #include "bsl_sal.h"
 #include "sal_lockimpl.h"
 
-#if defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN)
+#if defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN) || defined(HITLS_BSL_SAL_WINDOWS)
 #include "sal_threadlocalimpl.h"
 #endif
 
@@ -36,6 +36,7 @@
  *     built-in backend;
  *   - HITLS_BSL_SAL_LINUX / HITLS_BSL_SAL_DARWIN: POSIX pthread keys,
  *     posix/posix_threadlocal.c;
+ *   - HITLS_BSL_SAL_WINDOWS: Win32 TLS slots, windows/win_threadlocal.c;
  *   - otherwise: unsupported; KeyCreate reports BSL_SAL_ERR_NO_MEMORY and
  *     Get reads back NULL, so BSL_ASYNC_InitThread fails cleanly instead of
  *     running on a missing container.
@@ -88,7 +89,7 @@ int32_t BSL_SAL_ThreadLocalKeyCreate(BSL_SAL_ThreadLocalKey *key, BSL_SAL_Thread
     if (ThreadLocalCbSetActive()) {
         ret = g_threadLocalCallback.pfThreadLocalKeyCreate(key, cleanup);
     } else {
-#if defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN)
+#if defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN) || defined(HITLS_BSL_SAL_WINDOWS)
         ret = SAL_ThreadLocalKeyCreate(key, cleanup);
 #else
         ret = BSL_SAL_ERR_NO_MEMORY;
@@ -106,7 +107,7 @@ int32_t BSL_SAL_ThreadLocalKeyDelete(BSL_SAL_ThreadLocalKey key)
     if (ThreadLocalCbSetActive()) {
         ret = g_threadLocalCallback.pfThreadLocalKeyDelete(key);
     } else {
-#if defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN)
+#if defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN) || defined(HITLS_BSL_SAL_WINDOWS)
         ret = SAL_ThreadLocalKeyDelete(key);
 #else
         ret = BSL_INVALID_ARG;
@@ -123,7 +124,7 @@ void *BSL_SAL_ThreadLocalGet(BSL_SAL_ThreadLocalKey key)
     if (ThreadLocalCbSetActive()) {
         return g_threadLocalCallback.pfThreadLocalGet(key);
     }
-#if defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN)
+#if defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN) || defined(HITLS_BSL_SAL_WINDOWS)
     return SAL_ThreadLocalGet(key);
 #else
     return NULL;
@@ -136,7 +137,7 @@ int32_t BSL_SAL_ThreadLocalSet(BSL_SAL_ThreadLocalKey key, void *value)
     if (ThreadLocalCbSetActive()) {
         ret = g_threadLocalCallback.pfThreadLocalSet(key, value);
     } else {
-#if defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN)
+#if defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN) || defined(HITLS_BSL_SAL_WINDOWS)
         ret = SAL_ThreadLocalSet(key, value);
 #else
         ret = BSL_INVALID_ARG;

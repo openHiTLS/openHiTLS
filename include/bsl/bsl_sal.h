@@ -26,6 +26,16 @@
 #include <stdbool.h>
 #include <stddef.h>
 
+/* Use the DLL's function address, not the executable's import thunk, when
+ * a SAL entry point is passed back to the callback dispatcher. In DLL clients,
+ * assign these addresses at run time, not in static initializers. Pass NULL
+ * to restore the default callback. */
+#if defined(_WIN32) && !defined(HITLS_STATIC) && !defined(HITLS_BUILDING_BSL)
+#define BSL_SAL_API __declspec(dllimport)
+#else
+#define BSL_SAL_API
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -36,14 +46,23 @@ extern "C" {
  *
  * Platform-specific type for thread-safe one-time initialization.
  * - POSIX (Linux/macOS): pthread_once_t
+ * - Windows: layout-compatible with the Win32 INIT_ONCE
  * - No threading: Simple status flag
  */
 #if defined(__linux__) || defined(__APPLE__) || defined(__unix__)
     #include <pthread.h>
     typedef pthread_once_t BSL_SAL_OnceControl;
     #define BSL_SAL_ONCE_INIT PTHREAD_ONCE_INIT
+#elif defined(_WIN32)
+    // Same layout as the Win32 INIT_ONCE union (one pointer-sized field), so that the
+    // backend can use InitOnceExecuteOnce without this header including <windows.h>.
+    typedef union {
+        void *opaque;
+    } BSL_SAL_OnceControl;
+    #define BSL_SAL_ONCE_INIT {0}
 #else
     // Fallback for no threading support
+    #define BSL_SAL_ONCE_FALLBACK
     typedef struct {
         volatile int status;  // 0=not initialized, 1=initializing, 2=done
     } BSL_SAL_OnceControl;
@@ -211,7 +230,7 @@ typedef int32_t (*BslDeleteCondVar)(BSL_SAL_CondVar condVar);
  * @retval If the application is successful, returned the pointer pointing to the memory.
  * @retval If the application failed, return NULL.
  */
-void *BSL_SAL_Malloc(uint32_t size);
+BSL_SAL_API void *BSL_SAL_Malloc(uint32_t size);
 
 /**
  * @ingroup bsl_sal
@@ -247,7 +266,7 @@ void *BSL_SAL_Dump(const void *src, uint32_t size);
  * @attention NONE.
  * @param value [IN] Pointer to the memory space to be released.
  */
-void BSL_SAL_Free(void *value);
+BSL_SAL_API void BSL_SAL_Free(void *value);
 
 /**
  * @ingroup bsl_sal
@@ -308,14 +327,14 @@ void BSL_SAL_ClearFree(void *ptr, uint32_t size);
  *
  * Create a thread lock.
  *
- * @attention none
+ * @attention Windows SRW locks are non-recursive, including shared acquisitions.
  * @param lock [IN/OUT] Lock handle
  * @retval #BSL_SUCCESS, created successfully.
  * @retval #BSL_MALLOC_FAIL, memory space is insufficient and failed to apply for process lock space.
  * @retval #BSL_SAL_ERR_UNKNOWN, thread lock initialization failed.
  * @retval #BSL_SAL_ERR_BAD_PARAM, parameter error, the value of lock is NULL.
  */
-int32_t BSL_SAL_ThreadLockNew(BSL_SAL_ThreadLockHandle *lock);
+BSL_SAL_API int32_t BSL_SAL_ThreadLockNew(BSL_SAL_ThreadLockHandle *lock);
 
 /**
  * @ingroup bsl_sal
@@ -329,7 +348,7 @@ int32_t BSL_SAL_ThreadLockNew(BSL_SAL_ThreadLockHandle *lock);
  * @retval #BSL_SAL_ERR_UNKNOWN, operation failed.
  * @retval #BSL_SAL_ERR_BAD_PARAM, parameter error. The value of lock is NULL.
  */
-int32_t BSL_SAL_ThreadReadLock(BSL_SAL_ThreadLockHandle lock);
+BSL_SAL_API int32_t BSL_SAL_ThreadReadLock(BSL_SAL_ThreadLockHandle lock);
 
 /**
  * @ingroup bsl_sal
@@ -343,7 +362,7 @@ int32_t BSL_SAL_ThreadReadLock(BSL_SAL_ThreadLockHandle lock);
  * @retval #BSL_SAL_ERR_UNKNOWN, operation failed.
  * @retval #BSL_SAL_ERR_BAD_PARAM, parameter error. The value of lock is NULL.
  */
-int32_t BSL_SAL_ThreadWriteLock(BSL_SAL_ThreadLockHandle lock);
+BSL_SAL_API int32_t BSL_SAL_ThreadWriteLock(BSL_SAL_ThreadLockHandle lock);
 
 /**
  * @ingroup bsl_sal
@@ -357,7 +376,7 @@ int32_t BSL_SAL_ThreadWriteLock(BSL_SAL_ThreadLockHandle lock);
  * @retval #BSL_SAL_ERR_UNKNOWN operation failed.
  * @retval #BSL_SAL_ERR_BAD_PARAM parameter error. The value of lock is NULL.
  */
-int32_t BSL_SAL_ThreadUnlock(BSL_SAL_ThreadLockHandle lock);
+BSL_SAL_API int32_t BSL_SAL_ThreadUnlock(BSL_SAL_ThreadLockHandle lock);
 
 /**
  * @ingroup bsl_sal
@@ -368,7 +387,7 @@ int32_t BSL_SAL_ThreadUnlock(BSL_SAL_ThreadLockHandle lock);
  * @attention By default, repeated release is prohibited.
  * @param lock [IN] Lock handle.
  */
-void BSL_SAL_ThreadLockFree(BSL_SAL_ThreadLockHandle lock);
+BSL_SAL_API void BSL_SAL_ThreadLockFree(BSL_SAL_ThreadLockHandle lock);
 
 /**
  * @ingroup bsl_sal
@@ -379,7 +398,7 @@ void BSL_SAL_ThreadLockFree(BSL_SAL_ThreadLockHandle lock);
  * @attention none
  * @retval Thread ID
  */
-uint64_t BSL_SAL_ThreadGetId(void);
+BSL_SAL_API uint64_t BSL_SAL_ThreadGetId(void);
 
 /**
  * @ingroup bsl_sal
@@ -390,7 +409,7 @@ uint64_t BSL_SAL_ThreadGetId(void);
  * @attention none
  * @retval Process ID
  */
-int32_t BSL_SAL_GetPid(void);
+BSL_SAL_API int32_t BSL_SAL_GetPid(void);
 
 /**
  * @ingroup bsl_sal
@@ -406,7 +425,7 @@ int32_t BSL_SAL_GetPid(void);
  * @retval #BSL_SAL_ERR_BAD_PARAM, input parameter is abnormal.
  * @retval #BSL_SAL_ERR_UNKNOWN, the default run once failed.
  */
-int32_t BSL_SAL_ThreadRunOnce(BSL_SAL_OnceControl *onceControl, BSL_SAL_ThreadInitRoutine initFunc);
+BSL_SAL_API int32_t BSL_SAL_ThreadRunOnce(BSL_SAL_OnceControl *onceControl, BSL_SAL_ThreadInitRoutine initFunc);
 
 /**
  * @ingroup bsl_sal
@@ -422,18 +441,18 @@ int32_t BSL_SAL_ThreadRunOnce(BSL_SAL_OnceControl *onceControl, BSL_SAL_ThreadIn
  * @retval #BSL_SAL_ERR_UNKNOWN, Failed to create a thread.
  * @retval #BSL_SAL_ERR_BAD_PARAM, parameter error.
  */
-int32_t BSL_SAL_ThreadCreate(BSL_SAL_ThreadId *thread, void *(*startFunc)(void *), void *arg);
+BSL_SAL_API int32_t BSL_SAL_ThreadCreate(BSL_SAL_ThreadId *thread, void *(*startFunc)(void *), void *arg);
 
 /**
  * @ingroup bsl_sal
  * @brief Close the thread.
  *
- * Close the thread.
- *
- * @attention none
+ * On Windows the owning thread waits for termination and releases the handle.
+ * Closing the current thread from itself returns without consuming the handle;
+ * the external owner must still close it.
  * @param thread [IN] Thread ID
  */
-void BSL_SAL_ThreadClose(BSL_SAL_ThreadId thread);
+BSL_SAL_API void BSL_SAL_ThreadClose(BSL_SAL_ThreadId thread);
 
 /**
  * @ingroup bsl_sal
@@ -447,7 +466,7 @@ void BSL_SAL_ThreadClose(BSL_SAL_ThreadId thread);
  * @retval #BSL_SAL_ERR_UNKNOWN, failed to create a condition variable.
  * @retval #BSL_SAL_ERR_BAD_PARAM, parameter error. The value of condVar is NULL.
  */
-int32_t BSL_SAL_CreateCondVar(BSL_SAL_CondVar *condVar);
+BSL_SAL_API int32_t BSL_SAL_CreateCondVar(BSL_SAL_CondVar *condVar);
 
 /**
  * @ingroup bsl_sal
@@ -461,7 +480,7 @@ int32_t BSL_SAL_CreateCondVar(BSL_SAL_CondVar *condVar);
  * @retval #BSL_SAL_ERR_UNKNOWN, function failure
  * @retval #BSL_SAL_ERR_BAD_PARAM, parameter error. The value of condVar is NULL.
  */
-int32_t BSL_SAL_CondSignal(BSL_SAL_CondVar condVar);
+BSL_SAL_API int32_t BSL_SAL_CondSignal(BSL_SAL_CondVar condVar);
 
 /**
  * @ingroup bsl_sal
@@ -470,14 +489,14 @@ int32_t BSL_SAL_CondSignal(BSL_SAL_CondVar condVar);
  * The waiting time ends or the signal is obtained.
  *
  * @attention None
- * @param condMutex [IN] Mutex
+ * @param condMutex [IN] Pointer to an initialized CRITICAL_SECTION on Windows or pthread_mutex_t on POSIX.
  * @param condVar [IN] Condition variable
  * @param timeout [IN] Time
  * @retval #BSL_SUCCESS, succeeded.
  * @retval #BSL_SAL_ERR_UNKNOWN, fails.
  * @retval #BSL_SAL_ERR_BAD_PARAM, parameter error. The value of condMutex or condVar is null.
  */
-int32_t BSL_SAL_CondTimedwaitMs(BSL_SAL_Mutex condMutex, BSL_SAL_CondVar condVar, int32_t timeout);
+BSL_SAL_API int32_t BSL_SAL_CondTimedwaitMs(BSL_SAL_Mutex condMutex, BSL_SAL_CondVar condVar, int32_t timeout);
 
 /**
  * @ingroup bsl_sal
@@ -491,7 +510,7 @@ int32_t BSL_SAL_CondTimedwaitMs(BSL_SAL_Mutex condMutex, BSL_SAL_CondVar condVar
  * @retval #BSL_SAL_ERR_UNKNOWN, Failed to delete the condition variable.
  * @retval #BSL_SAL_ERR_BAD_PARAM, parameter error. The value of condVar is NULL.
  */
-int32_t BSL_SAL_DeleteCondVar(BSL_SAL_CondVar condVar);
+BSL_SAL_API int32_t BSL_SAL_DeleteCondVar(BSL_SAL_CondVar condVar);
 
 typedef void *bsl_sal_file_handle; // Pointer to file handle
 
@@ -509,7 +528,7 @@ typedef void *bsl_sal_file_handle; // Pointer to file handle
  * @retval #BSL_SAL_ERR_FILE_OPEN, failed to be opened.
  * @retval #BSL_NULL_INPUT, parameter error.
  */
-int32_t BSL_SAL_FileOpen(bsl_sal_file_handle *stream, const char *path, const char *mode);
+BSL_SAL_API int32_t BSL_SAL_FileOpen(bsl_sal_file_handle *stream, const char *path, const char *mode);
 
 /**
  * @ingroup bsl_sal
@@ -521,7 +540,7 @@ int32_t BSL_SAL_FileOpen(bsl_sal_file_handle *stream, const char *path, const ch
  * @param stream [IN] File handle
  * @retval NA
  */
-void BSL_SAL_FileClose(bsl_sal_file_handle stream);
+BSL_SAL_API void BSL_SAL_FileClose(bsl_sal_file_handle stream);
 
 /**
  * @ingroup bsl_sal
@@ -542,7 +561,7 @@ void BSL_SAL_FileClose(bsl_sal_file_handle stream);
  * @retval #BSL_SAL_ERR_UNKNOWN, fails.
  * @retval #BSL_NULL_INPUT, Incorrect parameter
  */
-int32_t BSL_SAL_FileRead(bsl_sal_file_handle stream, void *buffer, size_t size, size_t num, size_t *len);
+BSL_SAL_API int32_t BSL_SAL_FileRead(bsl_sal_file_handle stream, void *buffer, size_t size, size_t num, size_t *len);
 
 /**
  * @ingroup bsl_sal
@@ -559,7 +578,7 @@ int32_t BSL_SAL_FileRead(bsl_sal_file_handle stream, void *buffer, size_t size, 
  * @retval #BSL_SAL_ERR_UNKNOWN, fails
  * @retval #BSL_NULL_INPUT, parameter error
  */
-int32_t BSL_SAL_FileWrite(bsl_sal_file_handle stream, const void *buffer, size_t size, size_t num);
+BSL_SAL_API int32_t BSL_SAL_FileWrite(bsl_sal_file_handle stream, const void *buffer, size_t size, size_t num);
 
 /**
  * @ingroup bsl_sal
@@ -574,7 +593,7 @@ int32_t BSL_SAL_FileWrite(bsl_sal_file_handle stream, const void *buffer, size_t
  * @retval #BSL_SAL_ERR_UNKNOWN, fails
  * @retval #BSL_NULL_INPUT, parameter error
  */
-int32_t BSL_SAL_FileLength(const char *path, size_t *len);
+BSL_SAL_API int32_t BSL_SAL_FileLength(const char *path, size_t *len);
 
 /**
  * @ingroup bsl_sal
@@ -649,7 +668,7 @@ int32_t BSL_SAL_DateTimeCompare(const BSL_TIME *dateA, const BSL_TIME *dateB, in
  * @retval #BSL_SAL_ERR_BAD_PARAM, the value of cb is null.
  * @retval #BSL_INTERNAL_EXCEPTION, an exception occurred when obtaining the time.
  */
-int32_t BSL_SAL_SysTimeGet(BSL_TIME *sysTime);
+BSL_SAL_API int32_t BSL_SAL_SysTimeGet(BSL_TIME *sysTime);
 
 /**
  * @ingroup bsl_sal
@@ -659,7 +678,7 @@ int32_t BSL_SAL_SysTimeGet(BSL_TIME *sysTime);
  *
  * @retval Return the Unix time.
  */
-BslUnixTime BSL_SAL_CurrentSysTimeGet(void);
+BSL_SAL_API BslUnixTime BSL_SAL_CurrentSysTimeGet(void);
 
 /**
  * @ingroup bsl_sal
@@ -687,7 +706,7 @@ int32_t BSL_SAL_DateToUtcTimeConvert(const BSL_TIME *dateTime, int64_t *utcTime)
  * @retval #BSL_SUCCESS, time is converted successfully
  * @retval #BSL_SAL_ERR_BAD_PARAM, the value of utcTime exceeds the upper limit or the value of sysTime is null.
  */
-int32_t BSL_SAL_UtcTimeToDateConvert(int64_t utcTime, BSL_TIME *sysTime);
+BSL_SAL_API int32_t BSL_SAL_UtcTimeToDateConvert(int64_t utcTime, BSL_TIME *sysTime);
 
 /**
  * @ingroup bsl_sal
@@ -715,7 +734,7 @@ int32_t BSL_SAL_DateTimeCompareByUs(const BSL_TIME *dateA, const BSL_TIME *dateB
  * @attention none
  * @param time [IN] Sleep time
  */
-void BSL_SAL_Sleep(uint32_t time);
+BSL_SAL_API void BSL_SAL_Sleep(uint32_t time);
 
 /**
  * @ingroup bsl_sal
@@ -726,7 +745,7 @@ void BSL_SAL_Sleep(uint32_t time);
  * @attention none
  * @retval Number of ticks
  */
-long BSL_SAL_Tick(void);
+BSL_SAL_API long BSL_SAL_Tick(void);
 
 /**
  * @ingroup bsl_sal
@@ -737,7 +756,7 @@ long BSL_SAL_Tick(void);
  * @attention none
  * @retval Number of ticks per second
  */
-long BSL_SAL_TicksPerSec(void);
+BSL_SAL_API long BSL_SAL_TicksPerSec(void);
 
 /**
  * @ingroup bsl_sal
@@ -746,7 +765,7 @@ long BSL_SAL_TicksPerSec(void);
  * @attention none
  * @retval The time in nanoseconds.
  */
-uint64_t BSL_SAL_TIME_GetNSec(void);
+BSL_SAL_API uint64_t BSL_SAL_TIME_GetNSec(void);
 
 /**
  * @ingroup  bsl_sal_net
@@ -848,14 +867,15 @@ typedef void (*BslSalSockAddrCopy)(BSL_SAL_SockAddr dst, const BSL_SAL_SockAddr 
  *
  * Socket creation interface.
  *
- * @attention none
+ * @attention On Windows, pair each successful call with BSL_SAL_SockClose before
+ * unloading the library. This releases the Winsock reference owned by the socket.
  * @param af [IN] Socket specifies the protocol set.
  * @param type [IN] Socket type
  * @param protocol [IN] Protocol type
  * @retval If the creation is successful, a non-negative value is returned.
  * @retval Otherwise, a negative value is returned.
  */
-int32_t BSL_SAL_Socket(int32_t af, int32_t type, int32_t protocol);
+BSL_SAL_API int32_t BSL_SAL_Socket(int32_t af, int32_t type, int32_t protocol);
 
 /**
  * @ingroup bsl_sal
@@ -868,13 +888,14 @@ int32_t BSL_SAL_Socket(int32_t af, int32_t type, int32_t protocol);
  * @retval If the operation succeeds, BSL_SUCCESS is returned.
  * @retval If the operation fails, BSL_SAL_ERR_NET_SOCKCLOSE is returned.
  */
-int32_t BSL_SAL_SockClose(int32_t sockId);
+BSL_SAL_API int32_t BSL_SAL_SockClose(int32_t sockId);
 
 /**
  * @ingroup bsl_sal
  * @brief   Set the socket
  *
- * Set the socket
+ * Use SAL_NET_* where defined. SO_RCVTIMEO and SO_SNDTIMEO use native values:
+ * a DWORD in milliseconds on Windows, a struct timeval on POSIX.
  *
  * @attention none
  * @param sockId [IN] Socket file descriptor ID
@@ -885,7 +906,7 @@ int32_t BSL_SAL_SockClose(int32_t sockId);
  * @retval If the operation succeeds, BSL_SUCCESS is returned
  * @retval If the operation fails, BSL_SAL_ERR_NET_SETSOCKOPT is returned.
  */
-int32_t BSL_SAL_SetSockopt(int32_t sockId, int32_t level, int32_t name, const void *val, int32_t len);
+BSL_SAL_API int32_t BSL_SAL_SetSockopt(int32_t sockId, int32_t level, int32_t name, const void *val, int32_t len);
 
 #define SAL_PROTO_IP_LEVEL 0 /* IPv4 level */
 #define SAL_PROTO_IPV6_LEVEL 41 /* IPv6 level */
@@ -895,7 +916,7 @@ int32_t BSL_SAL_SetSockopt(int32_t sockId, int32_t level, int32_t name, const vo
  * @ingroup bsl_sal
  * @brief   Get the socket
  *
- * Get the socket
+ * Timeout options return a DWORD in milliseconds on Windows and a struct timeval on POSIX.
  *
  * @attention none
  * @param sockId [IN] Socket file descriptor ID
@@ -909,7 +930,7 @@ int32_t BSL_SAL_SetSockopt(int32_t sockId, int32_t level, int32_t name, const vo
  * @param len [OUT] val Length
  * @retval If the operation succeeds, BSL_SUCCESS is returned
  */
-int32_t BSL_SAL_GetSockopt(int32_t sockId, int32_t level, int32_t name, void *val, int32_t *len);
+BSL_SAL_API int32_t BSL_SAL_GetSockopt(int32_t sockId, int32_t level, int32_t name, void *val, int32_t *len);
 
 /**
  * @ingroup bsl_sal
@@ -923,7 +944,7 @@ int32_t BSL_SAL_GetSockopt(int32_t sockId, int32_t level, int32_t name, void *va
  * @retval If the operation succeeds, BSL_SUCCESS is returned.
  * @retval If the operation fails, BSL_SAL_ERR_NET_LISTEN is returned.
  */
-int32_t BSL_SAL_SockListen(int32_t sockId, int32_t backlog);
+BSL_SAL_API int32_t BSL_SAL_SockListen(int32_t sockId, int32_t backlog);
 
 /**
  * @ingroup bsl_sal
@@ -938,7 +959,7 @@ int32_t BSL_SAL_SockListen(int32_t sockId, int32_t backlog);
  * @retval If the operation succeeds, BSL_SUCCESS is returned.
  * @retval If the operation fails, BSL_SAL_ERR_NET_BIND is returned.
  */
-int32_t BSL_SAL_SockBind(int32_t sockId, BSL_SAL_SockAddr addr, size_t len);
+BSL_SAL_API int32_t BSL_SAL_SockBind(int32_t sockId, BSL_SAL_SockAddr addr, size_t len);
 
 /**
  * @ingroup bsl_sal
@@ -953,7 +974,7 @@ int32_t BSL_SAL_SockBind(int32_t sockId, BSL_SAL_SockAddr addr, size_t len);
  * @retval If the operation succeeds, BSL_SUCCESS is returned
  * @retval If the operation fails, BSL_SAL_ERR_NET_CONNECT is returned.
  */
-int32_t BSL_SAL_SockConnect(int32_t sockId, BSL_SAL_SockAddr addr, size_t len);
+BSL_SAL_API int32_t BSL_SAL_SockConnect(int32_t sockId, BSL_SAL_SockAddr addr, size_t len);
 
 /**
  * @ingroup bsl_sal
@@ -967,10 +988,10 @@ int32_t BSL_SAL_SockConnect(int32_t sockId, BSL_SAL_SockAddr addr, size_t len);
  * @param len [IN] Information length
  * @param flags [IN] is generally set to 0.
  * @retval If the operation succeeds, the length of the sent data is returned.
- * @retval If the operation fails, a negative value is returned.
- * @retval If the operation times out or the peer end disables the function, the value 0 is returned.
+ * @retval A negative value indicates failure, including a timeout before any data is transferred.
+ *         For socket errors, call BSL_SAL_SockGetLastSocketError() immediately.
  */
-int32_t BSL_SAL_SockSend(int32_t sockId, const void *msg, size_t len, int32_t flags);
+BSL_SAL_API int32_t BSL_SAL_SockSend(int32_t sockId, const void *msg, size_t len, int32_t flags);
 
 /**
  * @ingroup bsl_sal
@@ -984,10 +1005,11 @@ int32_t BSL_SAL_SockSend(int32_t sockId, const void *msg, size_t len, int32_t fl
  * @param len [IN] Length of the buffer
  * @param flags [IN] is generally set to 0.
  * @retval If the operation succeeds, the received data length is returned.
- * @retval If the operation fails, a negative value is returned.
- * @retval If the operation times out or the peer end disables the function, the value 0 is returned.
+ * @retval A negative value indicates failure, including a timeout before any data is transferred.
+ *         For socket errors, call BSL_SAL_SockGetLastSocketError() immediately.
+ * @retval Zero indicates an orderly stream shutdown or an empty datagram.
  */
-int32_t BSL_SAL_SockRecv(int32_t sockfd, void *buff, size_t len, int32_t flags);
+BSL_SAL_API int32_t BSL_SAL_SockRecv(int32_t sockfd, void *buff, size_t len, int32_t flags);
 
 typedef enum {
     BSL_SAL_MEM_MALLOC = 0x0100,
@@ -1313,8 +1335,7 @@ typedef int32_t (*BslSalSockAccept)(int32_t sockId, BSL_SAL_SockAddr addr, size_
  * @param len [IN] Length of the message data to send.
  * @param flags [IN] Flags to modify the send operation behavior.
  * @return If the operation succeeds, the length of the sent data is returned.
- *         If the operation fails, a negative value is returned.
- *         If the operation times out or the peer end disables the function, the value 0 is returned.
+ *         A negative value indicates failure, including a timeout before any data is transferred.
  * @attention
  * Thread safe     : Thread-safe function.
  * Blocking risk   : It may be blocked.
@@ -1331,8 +1352,8 @@ typedef int32_t (*BslSalSockSend)(int32_t sockId, const void *msg, size_t len, i
  * @param len [IN] The length of the message data.
  * @param flags [IN] Flags that modify the behavior of the send operation.
  * @return If the operation succeeds, the received data length is returned.
- *         If the operation fails, a negative value is returned.
- *         If the operation times out or the peer end disables the function, the value 0 is returned.
+ *         A negative value indicates failure, including a timeout before any data is transferred.
+ *         Zero indicates an orderly stream shutdown or an empty datagram.
  * @attention
  * Thread safe     : Thread-safe function.
  * Blocking risk   : It may be blocked.
@@ -1851,8 +1872,9 @@ typedef int32_t (*BslDlSym)(void *handle, const char *funcName, void **func);
  * This function is used to control and register callback functions for different SAL modules
  * such as network, time, and file operations.
  *
- * @attention For memory callbacks (BSL_SAL_MEM_MALLOC/BSL_SAL_MEM_FREE),
- * both malloc and free must be registered together.
+ * @attention Register BSL_SAL_MEM_MALLOC and BSL_SAL_MEM_FREE as a pair before allocating memory.
+ * BSL_SAL_Realloc uses this pair to allocate a new block, copy the data and free the old block.
+ * Keep the pair installed until all blocks allocated with it have been freed.
  * @attention Coroutine callbacks (BSL_SAL_COROUTINE_IS_SUPPORTED_CB_FUNC ..
  * BSL_SAL_COROUTINE_DESTROY_CB_FUNC) form one backend set that takes effect
  * only when all five callbacks are registered: while the set is incomplete
@@ -1870,7 +1892,8 @@ typedef int32_t (*BslDlSym)(void *handle, const char *funcName, void **func);
  * @attention Register lock callbacks before calling CRYPT_EAL_Init or CRYPT_EAL_Cleanup.
  * Do not re-register them afterward, even after cleanup, because the init lock persists.
  * @param funcType [IN] Type of the callback function to be controlled
- * @param funcCb [IN] Pointer to the callback function
+ * @param funcCb [IN] Pointer to the callback function, or NULL to restore the default.
+ * Recompile Windows DLL clients with the import declarations before registering SAL functions themselves.
  * @retval #BSL_SUCCESS Callback function controlled successfully
  * @retval #BSL_SAL_ERR_BAD_PARAM Invalid function type or callback pointer
  * @retval Other error codes specific to the SAL module
@@ -1893,7 +1916,7 @@ int32_t BSL_SAL_CallBack_Ctrl(BSL_SAL_CB_FUNC_TYPE funcType, void *funcCb);
  * @retval If the operation fails, a negative value is returned;
  * @retval If the operation times out, 0 is returned
  */
-int32_t BSL_SAL_Select(int32_t nfds, void *readfds, void *writefds, void *exceptfds, void *timeout);
+BSL_SAL_API int32_t BSL_SAL_Select(int32_t nfds, void *readfds, void *writefds, void *exceptfds, void *timeout);
 
 /**
  * @ingroup bsl_sal
@@ -1908,7 +1931,7 @@ int32_t BSL_SAL_Select(int32_t nfds, void *readfds, void *writefds, void *except
  * @retval If the operation succeeds, BSL_SUCCESS is returned.
  * @retval If the operation fails, BSL_SAL_ERR_NET_IOCTL is returned.
  */
-int32_t BSL_SAL_Ioctlsocket(int32_t sockId, long cmd, unsigned long *arg);
+BSL_SAL_API int32_t BSL_SAL_Ioctlsocket(int32_t sockId, long cmd, unsigned long *arg);
 
 /**
  * @ingroup bsl_sal
@@ -1919,7 +1942,7 @@ int32_t BSL_SAL_Ioctlsocket(int32_t sockId, long cmd, unsigned long *arg);
  * @attention none
  * @retval Return the corresponding error.
  */
-int32_t BSL_SAL_SockGetLastSocketError(void);
+BSL_SAL_API int32_t BSL_SAL_SockGetLastSocketError(void);
 
 /**
  * @ingroup bsl_sal
@@ -1991,7 +2014,7 @@ uint32_t BSL_SAL_Strnlen(const char *string, uint32_t count);
  * @retval If the operation is successful, BSL_SUCCESS is returned;
  * Otherwise, an error code is returned.
  */
-int32_t BSL_SAL_LoadLib(const char *fileName, void **handle);
+BSL_SAL_API int32_t BSL_SAL_LoadLib(const char *fileName, void **handle);
 
 /**
  * @ingroup bsl_sal
@@ -2004,7 +2027,7 @@ int32_t BSL_SAL_LoadLib(const char *fileName, void **handle);
  * @retval If the operation is successful, BSL_SUCCESS is returned;
  * Otherwise, an error code is returned.
  */
-int32_t BSL_SAL_UnLoadLib(void *handle);
+BSL_SAL_API int32_t BSL_SAL_UnLoadLib(void *handle);
 
 /**
  * @ingroup bsl_sal
@@ -2019,7 +2042,7 @@ int32_t BSL_SAL_UnLoadLib(void *handle);
  * @retval If the operation is successful, BSL_SUCCESS is returned;
  * Otherwise, an error code is returned.
  */
-int32_t BSL_SAL_GetFuncAddress(void *handle, const char *funcName, void **func);
+BSL_SAL_API int32_t BSL_SAL_GetFuncAddress(void *handle, const char *funcName, void **func);
 
 // Define command enumeration
 typedef enum {
@@ -2098,7 +2121,21 @@ typedef struct BSL_ASYNC_CoroutineStruct BSL_ASYNC_Coroutine;
  * @ingroup bsl_sal
  * @brief Thread local cleanup callback.
  *
- * Invoked once per thread for the value still bound when the thread exits.
+ * Invoked for a value still bound when the thread exits. On Windows, SAL
+ * threads clean up before returning and native threads use FLS notification
+ * when the owning thread exits. Thread-local values are shared by fibers on
+ * the same Windows thread; deleting a child fiber does not invoke cleanup,
+ * and the host is re-armed for its own exit notification when possible.
+ * Applications that manage their own fibers or native thread entries must
+ * finish the tasks, call BSL_ASYNC_CleanupThread() for the async domain on
+ * the host, and read and clear any other keys they own on the original
+ * thread before it exits; do not rely on key deletion to invoke cleanup.
+ * If the scheduler keeps a fiber parked beyond its thread exit, deletes an
+ * inactive fiber from another thread, or the host notification cannot be
+ * armed, the external owner is responsible for collecting those bindings.
+ * A complete custom ThreadLocal callback set must implement its own
+ * thread-exit cleanup contract. Keep exit callbacks short and release
+ * resources before unloading the library.
  *
  * @param arg [IN] Value bound to the key.
  */
@@ -2167,8 +2204,19 @@ typedef int32_t (*BslThreadLocalSet)(BSL_SAL_ThreadLocalKey key, void *value);
 * A complete thread local callback set (all four callbacks) registered
 * through BSL_SAL_CallBack_Ctrl takes precedence over the built-in backend;
 * a partial set is not used.
+* On Windows, the built-in backend arms an FLS exit notification on the
+* current fiber when a non-NULL value with a cleanup callback is bound. The
+* cleanup runs when the owning thread exits, not when a child fiber is
+* deleted. External schedulers that manage fibers or native thread entries
+* must finish tasks, call BSL_ASYNC_CleanupThread() for the async domain on
+* the host, and read and clear other owned keys on the original thread
+* before it exits; key deletion does not invoke cleanup. If a fiber remains
+* parked beyond the thread, is deleted from another thread, or the host
+* notification cannot be armed, the external owner must perform that
+* cleanup. A complete custom ThreadLocal backend must implement its own
+* thread-exit cleanup contract.
 */
-int32_t BSL_SAL_ThreadLocalKeyCreate(BSL_SAL_ThreadLocalKey *key, BSL_SAL_ThreadLocalCleanup cleanup);
+BSL_SAL_API int32_t BSL_SAL_ThreadLocalKeyCreate(BSL_SAL_ThreadLocalKey *key, BSL_SAL_ThreadLocalCleanup cleanup);
 
 /**
 * @ingroup bsl_sal
@@ -2186,7 +2234,7 @@ int32_t BSL_SAL_ThreadLocalKeyCreate(BSL_SAL_ThreadLocalKey *key, BSL_SAL_Thread
 * through BSL_SAL_CallBack_Ctrl takes precedence over the built-in backend;
 * a partial set is not used.
 */
-int32_t BSL_SAL_ThreadLocalKeyDelete(BSL_SAL_ThreadLocalKey key);
+BSL_SAL_API int32_t BSL_SAL_ThreadLocalKeyDelete(BSL_SAL_ThreadLocalKey key);
 
 /**
 * @ingroup bsl_sal
@@ -2203,7 +2251,7 @@ int32_t BSL_SAL_ThreadLocalKeyDelete(BSL_SAL_ThreadLocalKey key);
 * through BSL_SAL_CallBack_Ctrl takes precedence over the built-in backend;
 * a partial set is not used.
 */
-void *BSL_SAL_ThreadLocalGet(BSL_SAL_ThreadLocalKey key);
+BSL_SAL_API void *BSL_SAL_ThreadLocalGet(BSL_SAL_ThreadLocalKey key);
 
 /**
 * @ingroup bsl_sal
@@ -2222,7 +2270,7 @@ void *BSL_SAL_ThreadLocalGet(BSL_SAL_ThreadLocalKey key);
 * through BSL_SAL_CallBack_Ctrl takes precedence over the built-in backend;
 * a partial set is not used.
 */
-int32_t BSL_SAL_ThreadLocalSet(BSL_SAL_ThreadLocalKey key, void *value);
+BSL_SAL_API int32_t BSL_SAL_ThreadLocalSet(BSL_SAL_ThreadLocalKey key, void *value);
 
 /**
  * @ingroup bsl_sal
@@ -2298,7 +2346,7 @@ typedef void (*BslSalCoroutineDestroy)(BSL_ASYNC_Coroutine *co);
 * through BSL_SAL_CallBack_Ctrl takes precedence over the built-in
 * backend; a partial set is not used.
 */
-bool BSL_SAL_CoroutineIsSupported(void);
+BSL_SAL_API bool BSL_SAL_CoroutineIsSupported(void);
 
 /**
 * @ingroup bsl_sal
@@ -2320,7 +2368,7 @@ bool BSL_SAL_CoroutineIsSupported(void);
 * through BSL_SAL_CallBack_Ctrl takes precedence over the built-in
 * backend; a partial set is not used.
 */
-int32_t BSL_SAL_CoroutineInitCurrent(BSL_ASYNC_Coroutine **co);
+BSL_SAL_API int32_t BSL_SAL_CoroutineInitCurrent(BSL_ASYNC_Coroutine **co);
 
 /**
 * @ingroup bsl_sal
@@ -2349,7 +2397,8 @@ int32_t BSL_SAL_CoroutineInitCurrent(BSL_ASYNC_Coroutine **co);
 * through BSL_SAL_CallBack_Ctrl takes precedence over the built-in
 * backend; a partial set is not used.
 */
-int32_t BSL_SAL_CoroutineCreate(BSL_ASYNC_Coroutine **co, uint32_t stackSize, BSL_SAL_CoroutineEntry entry, void *arg);
+BSL_SAL_API int32_t BSL_SAL_CoroutineCreate(BSL_ASYNC_Coroutine **co, uint32_t stackSize, BSL_SAL_CoroutineEntry entry,
+    void *arg);
 
 /**
 * @ingroup bsl_sal
@@ -2372,7 +2421,7 @@ int32_t BSL_SAL_CoroutineCreate(BSL_ASYNC_Coroutine **co, uint32_t stackSize, BS
 * through BSL_SAL_CallBack_Ctrl takes precedence over the built-in
 * backend; a partial set is not used.
 */
-int32_t BSL_SAL_CoroutineSwitch(BSL_ASYNC_Coroutine *from, BSL_ASYNC_Coroutine *to);
+BSL_SAL_API int32_t BSL_SAL_CoroutineSwitch(BSL_ASYNC_Coroutine *from, BSL_ASYNC_Coroutine *to);
 
 /**
 * @ingroup bsl_sal
@@ -2392,7 +2441,7 @@ int32_t BSL_SAL_CoroutineSwitch(BSL_ASYNC_Coroutine *from, BSL_ASYNC_Coroutine *
 * through BSL_SAL_CallBack_Ctrl takes precedence over the built-in
 * backend; a partial set is not used.
 */
-void BSL_SAL_CoroutineDestroy(BSL_ASYNC_Coroutine *co);
+BSL_SAL_API void BSL_SAL_CoroutineDestroy(BSL_ASYNC_Coroutine *co);
 
 #ifdef __cplusplus
 }

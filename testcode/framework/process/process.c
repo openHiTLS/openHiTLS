@@ -33,13 +33,13 @@
 
 #define DOMAIN_PATH_LEN (128)
 #define SUCCESS 0
-#define ERROR (-1)
+#define HLT_ERROR (-1)
 
 #define ASSERT_RETURN(condition, log) \
     do {                              \
         if (!(condition)) {           \
             LOG_ERROR(log);           \
-            return ERROR;             \
+            return HLT_ERROR;             \
         }                             \
     } while (0)
 
@@ -59,7 +59,7 @@ int IsFeedbackResult(ControlChannelRes *channelInfo)
         if (len >= CONTROL_CHANNEL_MAX_MSG_LEN) {
             LOG_ERROR("MemCpy Error");
             OsUnLock(channelInfo->sendBufferLock);
-            return ERROR;
+            return HLT_ERROR;
         }
         memcpy(dataBuf.data, channelInfo->sendBuffer[i], len + 1);
         dataBuf.dataLen = len;
@@ -68,7 +68,7 @@ int IsFeedbackResult(ControlChannelRes *channelInfo)
         if (ret != 0) {
             LOG_ERROR("ControlChannelWrite Error, Msg is %s, ret is %d\n", dataBuf.data, ret);
             OsUnLock(channelInfo->sendBufferLock);
-            return ERROR;
+            return HLT_ERROR;
         }
         LOG_DEBUG("Remote Process Send Result %s Success", dataBuf.data);
         channelInfo->sendBufferNum--;
@@ -110,8 +110,16 @@ int main(int argc, char **argv)
     CmdData exitCmdData = {0};
     CmdData* cmdData = NULL;
     Process* process = NULL;
+#ifdef _WIN32
+    if (argc != 7 || WinControlAttach(argv[3], argv[5], argv[6]) != 0) {
+        return EXIT_FAILURE;
+    }
+#else
+    if (argc != 5) {
+        return EXIT_FAILURE;
+    }
     pid_t ppid = atoi(argv[4]);
-    (void)ppid;
+#endif
     // Do not set the output buffer
     setbuf(stdout, NULL);
 
@@ -154,10 +162,16 @@ int main(int argc, char **argv)
     // The message is sent to the peer end, indicating that the process is started successfully
     PushResultToChannelSendBuffer(channelInfo, "0|HEART");
     while (1) {
+#ifdef _WIN32
+        if (!WinControlParentAlive()) {
+            break;
+        }
+#else
         if (kill(ppid, 0) != 0) {
             LOG_DEBUG("\nthe parent process [%u] does not exist, I want to exist\n", ppid);
             break;
         }
+#endif
         // Waiting for the command from the peer end
         ret = ControlChannelRead(channelInfo->sockFd, &dataBuf);
         if (ret == 0) {
@@ -198,7 +212,11 @@ int main(int argc, char **argv)
     FreeTlsResList();
     FreeProcess();
     if (sctpFd > 0) {
+#ifdef _WIN32
+        closesocket(sctpFd);
+#else
         close(sctpFd);
+#endif
     }
     return SUCCESS;
 }
