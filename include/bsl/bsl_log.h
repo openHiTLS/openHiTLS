@@ -108,7 +108,8 @@ typedef struct {
 /**
  * @ingroup bsl_log
  * @brief   Set the fixed-length and variable-length callback function for binlogs.
- *
+ * @attention This function updates process-global configuration and is thread-safe
+ * with concurrent callers that read or write the same setting.
  * @attention The input parameter can be NULL.
  * @param   funcs [IN] Callback function pointer collection of the binlog.
  *          The parameter cannot be null, but the member of the structure can be null.
@@ -120,6 +121,8 @@ int32_t BSL_LOG_RegBinLogFunc(const BSL_LOG_BinLogFuncs *funcs);
  * @ingroup bsl_log
  * @brief   Set the level of binlogs.
  *
+ * @attention This function updates process-global configuration and is thread-safe
+ * with concurrent callers that read or write the same setting.
  * @attention The level must be valid.
  * @param   level [IN] Level of the binlogs. The valid values are BSL_LOG_LEVEL_SEC, BSL_LOG_LEVEL_FATAL,
  *          BSL_LOG_LEVEL_ERR, BSL_LOG_LEVEL_WARN, BSL_LOG_LEVEL_INFO, BSL_LOG_LEVEL_DEBUG
@@ -132,6 +135,8 @@ int32_t BSL_LOG_SetBinLogLevel(uint32_t level);
  * @ingroup bsl_log
  * @brief   Obtain the level of binlogs.
  *
+ * @attention This function updates process-global configuration and is thread-safe
+ * with concurrent callers that read or write the same setting.
  * @retval  Level of the binlog. The value can be BSL_LOG_LEVEL_SEC, BSL_LOG_LEVEL_FATAL, BSL_LOG_LEVEL_ERR,
  *          BSL_LOG_LEVEL_WARN, BSL_LOG_LEVEL_INFO, BSL_LOG_LEVEL_DEBUG
  */

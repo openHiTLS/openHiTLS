@@ -122,6 +122,15 @@ static void RegThreadFunc(void)
     BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_GET_ID_CB_FUNC, PthreadGetId);
 }
 
+/* Run-once callback that simulates a platform without once support, forcing the
+ * fallback path in BSL_ERR_Init to call BSL_SAL_ThreadLockNew directly. */
+static int32_t RunOnceReturnNoReg(BSL_SAL_OnceControl *onceControl, BSL_SAL_ThreadInitRoutine initFunc)
+{
+    (void)onceControl;
+    (void)initFunc;
+    return BSL_SAL_THREAD_LOCK_NO_REG_FUNC;
+}
+
 /* END_HEADER */
 
 /**
@@ -230,6 +239,7 @@ EXIT:
 void SDV_BSL_ERR_STACK_FUNC_TC001(int isRemoveAll)
 {
     TestMemInit();
+    BSL_ERR_DeInit();
     ASSERT_TRUE(BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_LOCK_NEW_CB_FUNC, PthreadRWLockNew) == BSL_SUCCESS);
     ASSERT_TRUE(BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_LOCK_FREE_CB_FUNC, PthreadRWLockFree) == BSL_SUCCESS);
     ASSERT_TRUE(BSL_SAL_CallBack_Ctrl(BSL_SAL_THREAD_LOCK_READ_LOCK_CB_FUNC, PthreadRWLockReadLock) == BSL_SUCCESS);

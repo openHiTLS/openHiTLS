@@ -3490,8 +3490,8 @@ EXIT:
 
 static BslUnixTime CmsCertChainVerifyTime(void)
 {
-    /* 2025-12-08 UTC is within the fixture certificate validity period. */
-    return 1765152000;
+    /* 2026-12-09 UTC is within the fixture certificate validity period. */
+    return 1796774400;
 }
 
 /**

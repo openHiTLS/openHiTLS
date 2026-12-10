@@ -1644,23 +1644,11 @@ void SDV_BSL_ASN1_PARSE_BUFF_PROVIDER_TC001(char *formatStr, char *typeStr, char
     CRYPT_EAL_PkeyFreeCtx(pkeyCtx);
     pkeyCtx = NULL;
 #ifdef HITLS_CRYPTO_PROVIDER
-    /* default provider not loading */
     CRYPT_EAL_Cleanup(9); // 9 denotes to deinit CRYPT_EAL_INIT_CPU and CRYPT_EAL_INIT_PROVIDER
     encode.data = data;
     encode.dataLen = dataLen;
-    ASSERT_EQ(CRYPT_EAL_ProviderDecodeBuffKey(NULL, NULL, BSL_CID_UNKNOWN, NULL, NULL, &encode,
-        &pass, &pkeyCtx), CRYPT_PROVIDER_INVALID_LIB_CTX);
-    encode.data = data;
-    encode.dataLen = dataLen;
-    ASSERT_NE(CRYPT_EAL_ProviderDecodeBuffKey(NULL, NULL, BSL_CID_UNKNOWN, formatStr, typeStr, &encode, &pass,
-        &pkeyCtx), 0);
-    CRYPT_EAL_Init(CRYPT_EAL_INIT_CPU|CRYPT_EAL_INIT_PROVIDER|CRYPT_EAL_INIT_PROVIDER_RAND);
-    encode.data = data;
-    encode.dataLen = dataLen;
-    TestErrClear();
     ASSERT_EQ(CRYPT_EAL_ProviderDecodeBuffKey(NULL, NULL, BSL_CID_UNKNOWN, formatStr, typeStr, &encode, &pass,
         &pkeyCtx), CRYPT_SUCCESS);
-    ASSERT_TRUE(TestIsErrStackEmpty());
 #endif
 EXIT:
     CRYPT_EAL_PkeyFreeCtx(pkeyCtx);

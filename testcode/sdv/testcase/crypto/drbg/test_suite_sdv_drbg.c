@@ -2449,3 +2449,187 @@ EXIT:
 #endif
 }
 /* END_CASE */
+
+/**
+ * @test   SDV_CRYPT_EAL_PROVIDER_RAND_REPEAT_INIT_TC001
+ * @title  Repeated CRYPT_EAL_ProviderRandInitCtx returns REPEAT_INIT without leak
+ * @precon Provider and DRBG are enabled.
+ * @brief
+ *    1. Initialize the provider DRBG with a valid seed method. Expected result 1.
+ *    2. Call CRYPT_EAL_ProviderRandInitCtx again without clearing the DRBG. Expected result 2.
+ *    3. Generate random bytes to confirm the first instance is still usable. Expected result 3.
+ * @expect
+ *    1. CRYPT_SUCCESS
+ *    2. CRYPT_EAL_ERR_DRBG_REPEAT_INIT
+ *    3. CRYPT_SUCCESS
+ */
+/* BEGIN_CASE */
+void SDV_CRYPT_EAL_PROVIDER_RAND_REPEAT_INIT_TC001(void)
+{
+#ifndef HITLS_CRYPTO_PROVIDER
+    SKIP_TEST();
+#else
+    if (IsRandAlgDisabled(CRYPT_RAND_SHA256)) {
+        SKIP_TEST();
+    }
+    uint8_t output[DRBG_OUTPUT_SIZE];
+    CRYPT_RandSeedMethod seedMeth = {
+        .getEntropy = getEntropyWithoutSeedCtx,
+        .cleanEntropy = cleanEntropyError,
+        .getNonce = getNonceWithoutSeedCtx,
+        .cleanNonce = cleanNonceError,
+    };
+    TestMemInit();
+
+    BSL_Param param[6] = {0};
+    ASSERT_EQ(BSL_PARAM_InitValue(&param[0],
+        CRYPT_PARAM_RAND_SEEDCTX, BSL_PARAM_TYPE_CTX_PTR, NULL, 0), BSL_SUCCESS);
+    ASSERT_EQ(BSL_PARAM_InitValue(&param[1],
+        CRYPT_PARAM_RAND_SEED_GETENTROPY, BSL_PARAM_TYPE_FUNC_PTR, seedMeth.getEntropy, 0), BSL_SUCCESS);
+    ASSERT_EQ(BSL_PARAM_InitValue(&param[2],
+        CRYPT_PARAM_RAND_SEED_CLEANENTROPY, BSL_PARAM_TYPE_FUNC_PTR, seedMeth.cleanEntropy, 0), BSL_SUCCESS);
+    ASSERT_EQ(BSL_PARAM_InitValue(&param[3],
+        CRYPT_PARAM_RAND_SEED_GETNONCE, BSL_PARAM_TYPE_FUNC_PTR, seedMeth.getNonce, 0), BSL_SUCCESS);
+    ASSERT_EQ(BSL_PARAM_InitValue(&param[4],
+        CRYPT_PARAM_RAND_SEED_CLEANNONCE, BSL_PARAM_TYPE_FUNC_PTR, seedMeth.cleanNonce, 0), BSL_SUCCESS);
+
+    /* Step 1: first init succeeds. */
+    ASSERT_EQ(CRYPT_EAL_ProviderRandInitCtx(NULL, CRYPT_RAND_SHA256, "provider=default", NULL, 0, param),
+        CRYPT_SUCCESS);
+    /* Step 2: second init is rejected by the double-check (drbg != NULL). */
+    ASSERT_EQ(CRYPT_EAL_ProviderRandInitCtx(NULL, CRYPT_RAND_SHA256, "provider=default", NULL, 0, param),
+        CRYPT_EAL_ERR_DRBG_REPEAT_INIT);
+    BSL_ERR_ClearError();
+    /* Step 3: the original instance is still usable. */
+    ASSERT_EQ(CRYPT_EAL_RandbytesEx(NULL, output, sizeof(output)), CRYPT_SUCCESS);
+    ASSERT_TRUE(TestIsErrStackEmpty());
+EXIT:
+    CRYPT_EAL_RandDeinitEx(NULL);
+    return;
+#endif
+}
+/* END_CASE */
+
+#define PROVIDER_RAND_CONC_THREADS (8)
+
+typedef struct {
+    int32_t ret;
+} ProviderRandConcArg;
+
+static pthread_mutex_t g_provRandMutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t g_provRandCond = PTHREAD_COND_INITIALIZER;
+static uint32_t g_provRandWaiting;
+static bool g_provRandStart;
+
+static void ProviderRandWaitForStart(void)
+{
+    pthread_mutex_lock(&g_provRandMutex);
+    g_provRandWaiting++;
+    pthread_cond_broadcast(&g_provRandCond);
+    while (!g_provRandStart) {
+        pthread_cond_wait(&g_provRandCond, &g_provRandMutex);
+    }
+    pthread_mutex_unlock(&g_provRandMutex);
+}
+
+static void ProviderRandReleaseThreads(uint32_t started)
+{
+    pthread_mutex_lock(&g_provRandMutex);
+    while (g_provRandWaiting < started) {
+        pthread_cond_wait(&g_provRandCond, &g_provRandMutex);
+    }
+    g_provRandStart = true;
+    pthread_cond_broadcast(&g_provRandCond);
+    pthread_mutex_unlock(&g_provRandMutex);
+}
+
+static void *ProviderRandConcThread(void *ptr)
+{
+    ProviderRandConcArg *arg = (ProviderRandConcArg *)ptr;
+    CRYPT_RandSeedMethod seedMeth = {
+        .getEntropy = getEntropyWithoutSeedCtx,
+        .cleanEntropy = cleanEntropyError,
+        .getNonce = getNonceWithoutSeedCtx,
+        .cleanNonce = cleanNonceError,
+    };
+    BSL_Param param[6] = {0};
+    (void)BSL_PARAM_InitValue(&param[0],
+        CRYPT_PARAM_RAND_SEEDCTX, BSL_PARAM_TYPE_CTX_PTR, NULL, 0);
+    (void)BSL_PARAM_InitValue(&param[1],
+        CRYPT_PARAM_RAND_SEED_GETENTROPY, BSL_PARAM_TYPE_FUNC_PTR, seedMeth.getEntropy, 0);
+    (void)BSL_PARAM_InitValue(&param[2],
+        CRYPT_PARAM_RAND_SEED_CLEANENTROPY, BSL_PARAM_TYPE_FUNC_PTR, seedMeth.cleanEntropy, 0);
+    (void)BSL_PARAM_InitValue(&param[3],
+        CRYPT_PARAM_RAND_SEED_GETNONCE, BSL_PARAM_TYPE_FUNC_PTR, seedMeth.getNonce, 0);
+    (void)BSL_PARAM_InitValue(&param[4],
+        CRYPT_PARAM_RAND_SEED_CLEANNONCE, BSL_PARAM_TYPE_FUNC_PTR, seedMeth.cleanNonce, 0);
+
+    ProviderRandWaitForStart();
+    arg->ret = CRYPT_EAL_ProviderRandInitCtx(NULL, CRYPT_RAND_SHA256, "provider=default", NULL, 0, param);
+    return NULL;
+}
+
+/**
+ * @test   SDV_CRYPT_EAL_PROVIDER_RAND_CONCURRENT_INIT_TC001
+ * @title  Concurrent CRYPT_EAL_ProviderRandInitCtx initializes exactly one DRBG
+ * @precon Provider and DRBG are enabled; pthread support is available.
+ * @brief
+ *    1. Spawn N threads that simultaneously call CRYPT_EAL_ProviderRandInitCtx.
+ *    2. Wait for all threads to finish and count results.
+ *    3. Generate random bytes to confirm the single instance is usable.
+ * @expect
+ *    1. Exactly one thread returns CRYPT_SUCCESS.
+ *    2. All other threads return CRYPT_EAL_ERR_DRBG_REPEAT_INIT.
+ *    3. No crash or double free; random bytes can be generated.
+ */
+/* BEGIN_CASE */
+void SDV_CRYPT_EAL_PROVIDER_RAND_CONCURRENT_INIT_TC001(void)
+{
+#if !defined(HITLS_CRYPTO_PROVIDER) || !defined(HITLS_BSL_SAL_THREAD)
+    SKIP_TEST();
+#else
+    if (IsRandAlgDisabled(CRYPT_RAND_SHA256)) {
+        SKIP_TEST();
+    }
+    TestMemInit();
+    CRYPT_EAL_RandDeinitEx(NULL);
+    CRYPT_EAL_Cleanup(CRYPT_EAL_INIT_ALL);
+
+    pthread_t thrd[PROVIDER_RAND_CONC_THREADS];
+    ProviderRandConcArg arg[PROVIDER_RAND_CONC_THREADS];
+    uint32_t started = 0;
+    g_provRandWaiting = 0;
+    g_provRandStart = false;
+    for (; started < PROVIDER_RAND_CONC_THREADS; started++) {
+        arg[started].ret = CRYPT_SUCCESS;
+        ASSERT_EQ(pthread_create(&thrd[started], NULL, ProviderRandConcThread, &arg[started]), 0);
+    }
+    ProviderRandReleaseThreads(started);
+    uint32_t successCount = 0;
+    uint32_t joined = 0;
+    for (uint32_t i = 0; i < started; i++) {
+        ASSERT_EQ(pthread_join(thrd[i], NULL), 0);
+        joined = i + 1;
+        if (arg[i].ret == CRYPT_SUCCESS) {
+            successCount++;
+        } else {
+            ASSERT_EQ(arg[i].ret, CRYPT_EAL_ERR_DRBG_REPEAT_INIT);
+        }
+    }
+    ASSERT_EQ(successCount, 1u);
+    BSL_ERR_ClearError();
+
+    uint8_t output[DRBG_OUTPUT_SIZE];
+    ASSERT_EQ(CRYPT_EAL_RandbytesEx(NULL, output, sizeof(output)), CRYPT_SUCCESS);
+EXIT:
+    /* Release any workers waiting after a partial thread-creation failure. */
+    ProviderRandReleaseThreads(started);
+    for (uint32_t i = joined; i < started; i++) {
+        pthread_join(thrd[i], NULL);
+    }
+    CRYPT_EAL_RandDeinitEx(NULL);
+    CRYPT_EAL_Cleanup(CRYPT_EAL_INIT_ALL);
+    return;
+#endif
+}
+/* END_CASE */

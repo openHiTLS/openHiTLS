@@ -334,6 +334,8 @@ void CRYPT_EAL_FreePreDefinedProviders(void)
     // Free the libctx structure itself
     BSL_SAL_Free(libCtx);
     g_libCtx = NULL;
+    // Reset the once-state so lazy provider creation works after cleanup.
+    CRYPT_EAL_ResetProviderOnceState();
 }
 
 #endif /* HITLS_CRYPTO_PROVIDER */

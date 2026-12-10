@@ -87,7 +87,7 @@ CRYPT_EAL_LibCtx *GetCurrentProviderLibCtx(CRYPT_EAL_LibCtx *libCtx)
     CRYPT_EAL_LibCtx *curLibCtx = libCtx;
     if (curLibCtx == NULL) {
         int32_t ret = BSL_SAL_ThreadRunOnce(&g_threadRunOnce, InitPreDefinedProviders);
-        if (ret != CRYPT_SUCCESS) {
+        if (ret != BSL_SUCCESS) {
             BSL_ERR_PUSH_ERROR(ret);
             return NULL;
         }
@@ -95,6 +95,11 @@ CRYPT_EAL_LibCtx *GetCurrentProviderLibCtx(CRYPT_EAL_LibCtx *libCtx)
     }
 
     return curLibCtx;
+}
+
+void CRYPT_EAL_ResetProviderOnceState(void)
+{
+    memset(&g_threadRunOnce, 0, sizeof(g_threadRunOnce));
 }
 
 // Write a function to search for providers according to BSL_LIST_Search requirements,

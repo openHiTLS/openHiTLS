@@ -19,6 +19,9 @@ SDV_CRYPTO_RISCV_SHA2_ASM_CHECK_FUNC_TC001:
 Concurrent CRYPT_EAL_Init after exclusive cleanup
 SDV_CRYPT_INIT_THREAD_SAFETY_TC001:
 
+Concurrent CRYPT_EAL_Init with the other init entry points
+SDV_CRYPT_INIT_CONCURRENT_API_TC001:
+
 Rollback frees a provider created by Provider RAND
 SDV_CRYPT_INIT_ROLLBACK_TC003:
 
@@ -27,6 +30,9 @@ SDV_CRYPT_INIT_CLEANUP_TC001:
 
 Cleanup frees a lazily loaded provider
 SDV_CRYPT_INIT_LAZY_PROVIDER_CLEANUP_TC001:
+
+After cleanup, lazy provider creation works again
+SDV_CRYPT_INIT_LAZY_PROVIDER_RECREATE_TC001:
 
 Cleanup frees a directly initialized DRBG
 SDV_CRYPT_INIT_DIRECT_RAND_CLEANUP_TC001:

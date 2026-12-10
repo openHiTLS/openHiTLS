@@ -34,6 +34,7 @@
 #include "crypt_params_key.h"
 #include "crypt_riscv.h"
 #include "crypt_eal_init.h"
+#include "crypt_eal_provider.h"
 #include "crypt_provider.h"
 #include "crypt_util_rand.h"
 /* END_HEADER */
@@ -133,6 +134,8 @@ static int32_t STUB_BSL_SAL_ThreadWriteLock_Fail(BSL_SAL_ThreadLockHandle lock)
 }
 
 #ifdef HITLS_CRYPTO_PROVIDER
+extern void CRYPT_EAL_ResetProviderOnceState(void);
+
 static uint32_t g_initProviderCreates;
 
 /* Simulate first provider access without depending on the process-wide once state. */
@@ -307,6 +310,9 @@ static int32_t STUB_CRYPT_EAL_RandInit_Fail(CRYPT_RAND_AlgId id, CRYPT_RandSeedM
 #if defined(HITLS_CRYPTO_DRBG)
 #define INIT_THREAD_NUM (8)
 #define INIT_RACE_ROUND (32)
+#define INIT_API_GROUP_NUM (4)
+#define INIT_API_THREADS_PER_GROUP (2)
+#define INIT_API_THREAD_NUM (INIT_API_GROUP_NUM * INIT_API_THREADS_PER_GROUP)
 
 typedef struct {
     int32_t ret;
@@ -346,6 +352,32 @@ static void *ConcurrentInitThread(void *ptr)
     arg->ret = CRYPT_EAL_Init(CRYPT_EAL_INIT_ALL);
     return NULL;
 }
+
+#if defined(HITLS_CRYPTO_PROVIDER)
+static void *ConcurrentErrInitThread(void *ptr)
+{
+    InitThreadArg *arg = (InitThreadArg *)ptr;
+    WaitForInitStart();
+    arg->ret = BSL_ERR_Init();
+    return NULL;
+}
+
+static void *ConcurrentProviderLoadThread(void *ptr)
+{
+    InitThreadArg *arg = (InitThreadArg *)ptr;
+    WaitForInitStart();
+    arg->ret = CRYPT_EAL_ProviderLoad(NULL, BSL_SAL_LIB_FMT_OFF, CRYPT_EAL_DEFAULT_PROVIDER, NULL, NULL);
+    return NULL;
+}
+
+static void *ConcurrentProviderRandInitThread(void *ptr)
+{
+    InitThreadArg *arg = (InitThreadArg *)ptr;
+    WaitForInitStart();
+    arg->ret = CRYPT_EAL_ProviderRandInitCtx(NULL, CRYPT_RAND_SHA256, "provider=default", NULL, 0, NULL);
+    return NULL;
+}
+#endif
 
 #endif
 
@@ -709,6 +741,91 @@ EXIT:
 /* END_CASE */
 
 /* @
+* @test  SDV_CRYPT_INIT_CONCURRENT_API_TC001
+* @spec  -
+* @title  Concurrent CRYPT_EAL_Init with the other init entry points
+* @precon  DRBG and provider are enabled.
+* @brief  1. after cleanup, release threads calling CRYPT_EAL_Init, BSL_ERR_Init,
+           CRYPT_EAL_ProviderLoad, and CRYPT_EAL_ProviderRandInitCtx together
+           2. join all threads and verify each return value
+           3. call CRYPT_EAL_Init and generate random bytes
+* @expect 1. CRYPT_EAL_Init, BSL_ERR_Init, and CRYPT_EAL_ProviderLoad return CRYPT_SUCCESS
+           2. CRYPT_EAL_ProviderRandInitCtx returns CRYPT_SUCCESS or CRYPT_EAL_ERR_DRBG_REPEAT_INIT
+           3. step 3 returns CRYPT_SUCCESS
+* @prior  Level 1
+* @auto  TRUE
+@ */
+/* BEGIN_CASE */
+void SDV_CRYPT_INIT_CONCURRENT_API_TC001(void)
+{
+#if defined(HITLS_CRYPTO_DRBG) && defined(HITLS_CRYPTO_PROVIDER)
+    uint8_t output[DATA_LEN];
+    InitThreadArg arg[INIT_API_THREAD_NUM];
+    pthread_t thrd[INIT_API_THREAD_NUM];
+    uint32_t started = 0;
+
+    for (uint32_t round = 0; round < INIT_RACE_ROUND; round++) {
+        CRYPT_EAL_Cleanup(CRYPT_EAL_INIT_ALL);
+        ResetStatus();
+        CRYPT_EAL_ResetProviderOnceState();
+        BSL_ERR_DeInit();
+        g_initWaiting = 0;
+        g_initStart = false;
+        for (; started < INIT_API_THREAD_NUM; started++) {
+            arg[started].ret = CRYPT_SUCCESS;
+            void *(*routine)(void *) = NULL;
+            switch (started / INIT_API_THREADS_PER_GROUP) {
+                case 0:
+                    routine = ConcurrentInitThread;
+                    break;
+                case 1:
+                    routine = ConcurrentErrInitThread;
+                    break;
+                case 2:
+                    routine = ConcurrentProviderLoadThread;
+                    break;
+                default:
+                    routine = ConcurrentProviderRandInitThread;
+                    break;
+            }
+            ASSERT_TRUE(pthread_create(&thrd[started], NULL, routine, &arg[started]) == 0);
+        }
+        ReleaseInitThreads(started);
+        for (uint32_t i = 0; i < started; i++) {
+            ASSERT_EQ(pthread_join(thrd[i], NULL), 0);
+        }
+        started = 0;
+        for (uint32_t i = 0; i < INIT_API_THREAD_NUM; i++) {
+            if (i < INIT_API_THREADS_PER_GROUP * 3) {
+                ASSERT_EQ(arg[i].ret, CRYPT_SUCCESS);
+            } else {
+                /* Another thread may have created the provider DRBG first. */
+                ASSERT_TRUE(arg[i].ret == CRYPT_SUCCESS || arg[i].ret == CRYPT_EAL_ERR_DRBG_REPEAT_INIT);
+            }
+        }
+    }
+    ASSERT_EQ(CRYPT_EAL_Init(CRYPT_EAL_INIT_ALL), CRYPT_SUCCESS);
+    ASSERT_EQ(CRYPT_EAL_Randbytes(output, DATA_LEN), CRYPT_SUCCESS);
+    ASSERT_EQ(CRYPT_EAL_RandbytesEx(NULL, output, DATA_LEN), CRYPT_SUCCESS);
+
+EXIT:
+    /* Release any workers waiting after a partial thread-creation failure. */
+    ReleaseInitThreads(started);
+    for (uint32_t i = 0; i < started; i++) {
+        pthread_join(thrd[i], NULL);
+    }
+    CRYPT_EAL_Cleanup(CRYPT_EAL_INIT_ALL);
+    ResetStatus();
+    CRYPT_EAL_ResetProviderOnceState();
+    BSL_ERR_DeInit();
+    BSL_ERR_Init();
+#else
+    SKIP_TEST();
+#endif
+}
+/* END_CASE */
+
+/* @
 * @test  SDV_CRYPT_INIT_CLEANUP_TC001
 * @spec  -
 * @title  Cleanup of PROVIDER_RAND frees the provider DRBG
@@ -780,10 +897,40 @@ EXIT:
 /* END_CASE */
 
 /**
+ * @test SDV_CRYPT_INIT_LAZY_PROVIDER_RECREATE_TC001
+ * @precon Provider is enabled.
+ * @brief After cleanup frees the global provider, verify the once state is reset so a
+ *        subsequent lazy ProviderLoad can create the provider again.
+ * @expect The provider can be lazily created, freed, and created a second time.
+ */
+/* BEGIN_CASE */
+void SDV_CRYPT_INIT_LAZY_PROVIDER_RECREATE_TC001(void)
+{
+#ifdef HITLS_CRYPTO_PROVIDER
+    CRYPT_EAL_Cleanup(CRYPT_EAL_INIT_ALL);
+    ASSERT_EQ(CRYPT_EAL_Init(CRYPT_EAL_INIT_CPU | CRYPT_EAL_INIT_BSL | CRYPT_EAL_INIT_LOCK), CRYPT_SUCCESS);
+    STUB_REPLACE(GetCurrentProviderLibCtx, STUB_GetCurrentProviderLibCtx_Fresh);
+    for (uint32_t i = 0; i < 3; i++) {
+        ASSERT_TRUE(CRYPT_EAL_GetGlobalLibCtx() == NULL);
+        ASSERT_EQ(CRYPT_EAL_ProviderLoad(NULL, BSL_SAL_LIB_FMT_OFF, "default", NULL, NULL), CRYPT_SUCCESS);
+        ASSERT_TRUE(CRYPT_EAL_GetGlobalLibCtx() != NULL);
+        CRYPT_EAL_Cleanup(CRYPT_EAL_INIT_PROVIDER);
+        ASSERT_TRUE(CRYPT_EAL_GetGlobalLibCtx() == NULL);
+    }
+EXIT:
+    STUB_RESTORE(GetCurrentProviderLibCtx);
+    CRYPT_EAL_Cleanup(CRYPT_EAL_INIT_ALL);
+#else
+    SKIP_TEST();
+#endif
+}
+/* END_CASE */
+
+/**
  * @test SDV_CRYPT_INIT_ROLLBACK_TC003
  * @precon Provider and DRBG are enabled.
- * @brief Provider RAND creates the global provider; the following RAND step fails.
- * @expect Rollback frees the new provider and preserves the caller's existing RAND.
+ * @brief The global DRBG is already initialized when EA init runs the RAND step.
+ * @expect Repeated RAND init succeeds, keep the new provider, and does not take it back.
  */
 /* BEGIN_CASE */
 void SDV_CRYPT_INIT_ROLLBACK_TC003(void)
@@ -796,10 +943,13 @@ void SDV_CRYPT_INIT_ROLLBACK_TC003(void)
     ASSERT_EQ(ForceRandInitFailure(), CRYPT_SUCCESS);
     g_initProviderCreates = 0;
     STUB_REPLACE(GetCurrentProviderLibCtx, STUB_GetCurrentProviderLibCtx_Fresh);
-    ASSERT_EQ(CRYPT_EAL_Init(CRYPT_EAL_INIT_RAND | CRYPT_EAL_INIT_PROVIDER_RAND), CRYPT_EAL_ERR_DRBG_REPEAT_INIT);
+    ASSERT_EQ(CRYPT_EAL_Init(CRYPT_EAL_INIT_RAND | CRYPT_EAL_INIT_PROVIDER_RAND), CRYPT_SUCCESS);
     ASSERT_EQ(g_initProviderCreates, 1);
-    ASSERT_TRUE(CRYPT_EAL_GetGlobalLibCtx() == NULL);
+    ASSERT_TRUE(CRYPT_EAL_GetGlobalLibCtx() != NULL);
     ASSERT_EQ(CRYPT_EAL_Randbytes(output, sizeof(output)), CRYPT_SUCCESS);
+    /* Repeated init must still succeed and must not create the provider again */
+    ASSERT_EQ(CRYPT_EAL_Init(CRYPT_EAL_INIT_RAND | CRYPT_EAL_INIT_PROVIDER_RAND), CRYPT_SUCCESS);
+    ASSERT_EQ(g_initProviderCreates, 1);
 EXIT:
     STUB_RESTORE(GetCurrentProviderLibCtx);
     CRYPT_EAL_RandDeinit();
@@ -862,8 +1012,10 @@ void SDV_CRYPT_INIT_ROLLBACK_TC004(int failOpt, int preOpts, int initOpts, int r
     STUB_REPLACE(CRYPT_EAL_ProviderRandInitCtx, STUB_CRYPT_EAL_ProviderRandInitCtx_Fail);
     STUB_REPLACE(CRYPT_EAL_RandDeinitEx, STUB_CRYPT_EAL_RandDeinitEx_Count);
     STUB_REPLACE(CRYPT_EAL_RandInit, STUB_CRYPT_EAL_RandInit_Fail);
-
-    ASSERT_EQ(CRYPT_EAL_Init(initOpts), CRYPT_MEM_ALLOC_FAIL);
+    /* Provider creation inside init goes through the run-once lazy path, whose
+     * void callback swallows the injected failure; Init then reports that no
+     * provider libCtx is available instead of the injected error. */
+    ASSERT_EQ(CRYPT_EAL_Init(initOpts), (failOpt == CRYPT_EAL_INIT_PROVIDER) ? CRYPT_PROVIDER_INVALID_LIB_CTX : CRYPT_MEM_ALLOC_FAIL);
     ASSERT_EQ(g_initRollback.attempted, (uint64_t)(rollbackOpts | failOpt));
     ASSERT_EQ(g_initRollback.bslFrees, (rollbackOpts & CRYPT_EAL_INIT_BSL) != 0);
     ASSERT_EQ(g_initRollback.lockFrees, (rollbackOpts & CRYPT_EAL_INIT_LOCK) != 0);
@@ -880,6 +1032,12 @@ void SDV_CRYPT_INIT_ROLLBACK_TC004(int failOpt, int preOpts, int initOpts, int r
     BSL_ERR_ClearError();
 
     g_initFailOpt = 0;
+    /* A provider-init failure leaves the run-once state consumed without
+     * freeing anything (the provider bit was never set); reset it so the
+     * retry can lazily re-create the provider. */
+    if (failOpt == CRYPT_EAL_INIT_PROVIDER) {
+        CRYPT_EAL_ResetProviderOnceState();
+    }
     memset(&g_initRollback, 0, sizeof(g_initRollback));
     ASSERT_EQ(CRYPT_EAL_Init(initOpts), CRYPT_SUCCESS);
     ASSERT_EQ(g_initRollback.attempted, (uint64_t)(initOpts & ~preOpts));

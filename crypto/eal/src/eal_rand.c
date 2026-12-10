@@ -498,7 +498,6 @@ int32_t CRYPT_EAL_RandInit(CRYPT_RAND_AlgId id, CRYPT_RandSeedMethod *seedMeth, 
 {
     CRYPT_EAL_RndCtx *ctx = NULL;
     if (g_globalRndCtx != NULL) { // Prevent DRBG repeated Init
-        BSL_ERR_PUSH_ERROR(CRYPT_EAL_ERR_DRBG_REPEAT_INIT);
         return CRYPT_EAL_ERR_DRBG_REPEAT_INIT;
     }
     int32_t ret = DrbgParaIsValid(id, seedMeth, seedCtx, pers, persLen);
@@ -767,10 +766,9 @@ int32_t CRYPT_EAL_ProviderRandInitCtxInner(CRYPT_EAL_LibCtx *libCtx, int32_t alg
         return CRYPT_PROVIDER_INVALID_LIB_CTX;
     }
     if (localLibCtx->drbg != NULL) { // Prevent DRBG repeated Init
-        BSL_ERR_PUSH_ERROR(CRYPT_EAL_ERR_DRBG_REPEAT_INIT);
         return CRYPT_EAL_ERR_DRBG_REPEAT_INIT;
     }
-
+    //internal invocation of localLibCtx->lock
     ctx = EAL_ProvRandInitDrbg(libCtx, algId, attrName, param);
     if (ctx == NULL) {
         EAL_ERR_REPORT(CRYPT_EVENT_ERR, CRYPT_ALGO_RAND, algId, CRYPT_EAL_ERR_DRBG_INIT_FAIL);
@@ -785,11 +783,23 @@ int32_t CRYPT_EAL_ProviderRandInitCtxInner(CRYPT_EAL_LibCtx *libCtx, int32_t alg
         EAL_RandDeinit(ctx);
         return ret;
     }
+    ret = BSL_SAL_ThreadWriteLock(localLibCtx->lock);
+    if (ret != BSL_SUCCESS) {
+        EAL_RandDeinit(ctx);
+        BSL_ERR_PUSH_ERROR(ret);
+        return ret;
+    }
+    if (localLibCtx->drbg != NULL) {
+        EAL_RandDeinit(ctx);
+        (void) BSL_SAL_ThreadUnlock(localLibCtx->lock);
+        return CRYPT_EAL_ERR_DRBG_REPEAT_INIT;
+    }
     ctx->working = true;
     CRYPT_RandRegist(CRYPT_EAL_Randbytes);
     // provide a random number generation function for BigNum.
     CRYPT_RandRegistEx((CRYPT_EAL_RandFuncEx)CRYPT_EAL_RandbytesEx);
     localLibCtx->drbg = ctx;
+    (void) BSL_SAL_ThreadUnlock(localLibCtx->lock);
     return CRYPT_SUCCESS;
 }
 #endif // end of HITLS_CRYPTO_PROVIDER

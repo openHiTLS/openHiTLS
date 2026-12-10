@@ -28,11 +28,42 @@
 extern "C" {
 #endif // __cplusplus
 
+/* Detects and caches CPU instruction-set support (GetCpuInstrSupportState).
+ * No dynamic resource are allocated. */
 #define CRYPT_EAL_INIT_CPU              0x01
+/* Calls BSL_GLOBAL_Init, which initializes the BSL error module: create the
+ * error-stack thread lock (g_errLock via BSL_ERR_Init) and prepares the
+ * per-thread error AVL tree. Cleanup calls BSL_GLOBAL_DeInit, which frees the
+ * error string batch, removes all error stacks, and frees g_errLock. */
 #define CRYPT_EAL_INIT_BSL              0x02
+/* Creates and instantiates the global DRBG (g_globalRandCtx via
+ * CRYPT_EAL_RandInit): allocates a CRYPT_EAL_RandCtx, its method struct, a
+ * DRBG instance, and an internal lock; registers CRYPT_EAL_Randbytes as the
+ * BigNum random source. Cleanup calls CRYPT_EAL_RandDeinit, which frees the
+ * DRBG instance, method, lock, and context, then clears g_globalRndCtx. */
 #define CRYPT_EAL_INIT_RAND             0x04
+/* Creates the predefined provider (CRYPT_EAL_InitPreDefinedProviders):
+ * allocates a global CRYPT_EAL_LibCtx (g_libCtx) containing a provider list
+ * and a read-write lock, then registers the default provider into it.
+ * Cleanup calls CRYPT_EAL_FreePreDefinedProviders, which frees every
+ * provider manager context, the provider list, the libCtx lock, and g_libCtx. */
 #define CRYPT_EAL_INIT_PROVIDER         0x08
+/* Creates the entropy seed lock (g_seedLock via EAL_SeedDrbgLockInit).
+ * This lock must exist before DRBG instantiation, because
+ * EAL_GetDefaultSeed() can be called during DRBG instantiate and acquires
+ * this lock. Cleanup calls EAL_SeedDrbgLockDeInit, which frees g_seedLock. */
 #define CRYPT_EAL_INIT_LOCK             0x10
+/* Instantiates the provider-scoped DRBG (CRYPT_EAL_ProviderRandInitCtx):
+ * allocates a CRYPT_EAL_RndCtx with its method, a DRBG instance, and an
+ * internal lock, then stores it in g_libCtx->drbg; registers
+ * CRYPT_EAL_RandbytesEx as the BigNum random source.
+ * if the predefined provider does not yet exist, it is created implicitly
+ * (same resources as CRYPT_EAL_INIT_PROVIDER) and the PROVIDER bit is set.
+ * Cleanup with CRYPT_EAL_INIT_PROVIDER_RAND alone only deinitializes the
+ * provider DRBG (CRYPT_EAL_RandDeinitEx); it does NOT free the provider.
+ * To fully release all resources, call Cleanup with
+ * CRYPT_EAL_INIT_PROVIDER | CRYPT_EAL_INIT_PROVIDER_RAND, or simply
+ * CRYPT_EAL_INIT_ALL. */
 #define CRYPT_EAL_INIT_PROVIDER_RAND    0x20
 
 #define CRYPT_EAL_INIT_ALL (CRYPT_EAL_INIT_CPU | CRYPT_EAL_INIT_BSL | CRYPT_EAL_INIT_RAND | \

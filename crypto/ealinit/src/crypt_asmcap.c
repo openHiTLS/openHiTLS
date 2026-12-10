@@ -25,7 +25,6 @@
 #include "crypt_ealinit.h"
 #include "crypt_util_rand.h"
 #ifdef HITLS_CRYPTO_PROVIDER
-#include "crypt_eal_provider.h"
 #include "crypt_provider.h"
 #endif
 #include "crypt_eal_init.h"
@@ -79,9 +78,8 @@ static int32_t ProviderModuleInit(uint64_t initOpt, int32_t alg)
     (void) alg;
     int32_t ret = CRYPT_SUCCESS;
     if ((initOpt & CRYPT_EAL_INIT_PROVIDER) && ((g_ealInitOpts & CRYPT_EAL_INIT_PROVIDER) == 0)) {
-        ret = CRYPT_EAL_InitPreDefinedProviders();
-        if (ret != CRYPT_SUCCESS) {
-            return ret;
+        if (GetCurrentProviderLibCtx(NULL) == NULL) {
+            return CRYPT_PROVIDER_INVALID_LIB_CTX;
         }
         g_ealInitOpts |= CRYPT_EAL_INIT_PROVIDER;
     }
@@ -89,6 +87,12 @@ static int32_t ProviderModuleInit(uint64_t initOpt, int32_t alg)
     if ((initOpt & CRYPT_EAL_INIT_PROVIDER_RAND) && ((g_ealInitOpts & CRYPT_EAL_INIT_PROVIDER_RAND) == 0)) {
         bool hadProvider = CRYPT_EAL_GetGlobalLibCtx() != NULL;
         ret = CRYPT_EAL_ProviderRandInitCtx(NULL, alg, "provider=default", NULL, 0, NULL);
+        /* Another thread may have already initialized the provider DRBG;
+         * treat REPEAT_INIT ad success so we don't roll back and free the
+         * provider that the other thread is concurrently using */
+        if (ret == CRYPT_EAL_ERR_DRBG_REPEAT_INIT) {
+            ret = CRYPT_SUCCESS;
+        }
         if (ret != CRYPT_SUCCESS) {
             return ret;
         }
@@ -143,8 +147,9 @@ static int32_t RandModuleInit(uint64_t initOpt, int32_t alg)
         return BSL_SUCCESS;
     }
     int32_t ret = CRYPT_EAL_RandInit(alg, NULL, NULL, NULL, 0);
-    if (ret == CRYPT_SUCCESS) {
+    if (ret == CRYPT_SUCCESS || ret == CRYPT_EAL_ERR_DRBG_REPEAT_INIT) {
         g_ealInitOpts |= CRYPT_EAL_INIT_RAND;
+        return CRYPT_SUCCESS;
     }
     return ret;
 }
@@ -225,9 +230,11 @@ static bool g_ealInitOptsFlags = false;
 #endif
 
 #if defined(HITLS_EAL_INIT_OPTS)
-__attribute__((constructor)) int32_t CRYPT_EAL_Init(uint64_t opts)
+// The Inner function does not proactively create lock resources to
+// prevents subsequent lock registration and failure to release the lock.
+__attribute__((constructor)) int32_t CRYPT_EAL_InitInner(uint64_t opts)
 #else
-int32_t CRYPT_EAL_Init(uint64_t opts)
+int32_t CRYPT_EAL_InitInner(uint64_t opts)
 #endif
 {
     int32_t ret = CRYPT_SUCCESS;
@@ -244,11 +251,6 @@ int32_t CRYPT_EAL_Init(uint64_t opts)
 #else
     int32_t alg = CRYPT_RAND_SHA256;
 #endif
-
-    ret = EalInitWriteLock();
-    if (ret != CRYPT_SUCCESS) {
-        return ret;
-    }
 
     /*
      * Init order: CPU → BSL → Lock → Provider → ProviderRand → Rand.
@@ -283,9 +285,20 @@ ERR:
         BslModuleFree(newBits);
         g_ealInitOpts = done;
     }
+    return ret;
+}
+
+int32_t CRYPT_EAL_Init(uint64_t opts)
+{
+    int32_t ret = EalInitWriteLock();
+    if (ret != CRYPT_SUCCESS) {
+        return ret;
+    }
+    ret = CRYPT_EAL_InitInner(opts);
     EalInitUnlock();
     return ret;
 }
+
 
 /* Cleanup must not overlap any other library call, including Init or Cleanup. */
 #if defined(HITLS_EAL_INIT_OPTS)

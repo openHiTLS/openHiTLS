@@ -3214,6 +3214,7 @@ void SDV_TLS_SESSION_PHA_VERIFY_RESULT_TC001(int rejectPha, int failCopy, int pe
     ASSERT_EQ(HITLS_CFG_SetCertVerifyCb(serverConfig, rejectPha ? NULL : RejectSessionPeerCert, NULL), HITLS_SUCCESS);
 
     for (uint32_t round = 0; round < 3; round++) {
+        TestErrClear();
         client = FRAME_CreateLink(clientConfig, BSL_UIO_TCP);
         server = FRAME_CreateLink(serverConfig, BSL_UIO_TCP);
         ASSERT_TRUE(client != NULL && server != NULL);

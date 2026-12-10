@@ -63,6 +63,7 @@ int32_t CRYPT_EAL_InitPreDefinedProviders(void);
  *            unconditionally, ignoring reference counts.
  */
 void CRYPT_EAL_FreePreDefinedProviders(void);
+void CRYPT_EAL_ResetProviderOnceState(void);
 
 int32_t CRYPT_EAL_DefaultProvInit(CRYPT_EAL_ProvMgrCtx *mgrCtx, BSL_Param *param,
     CRYPT_EAL_Func *capFuncs, CRYPT_EAL_Func **outFuncs, void **provCtx);
