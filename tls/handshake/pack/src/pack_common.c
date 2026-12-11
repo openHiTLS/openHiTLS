@@ -274,6 +274,14 @@ int32_t PackAppendUint64ToBuf(PackPacket *pkt, uint64_t value)
 
 int32_t PackAppendDataToBuf(PackPacket *pkt, const uint8_t *data, uint32_t size)
 {
+    if (size == 0) {
+        return HITLS_SUCCESS;
+    }
+    if (data == NULL) {
+        BSL_ERR_PUSH_ERROR(HITLS_NULL_INPUT);
+        return HITLS_NULL_INPUT;
+    }
+
     int32_t ret = PackMsBufferPrepare(pkt, size);
     if (ret != HITLS_SUCCESS) {
         return ret;
