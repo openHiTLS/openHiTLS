@@ -20,5 +20,6 @@
 ^test_suite_sdv_frame_tls_cm_1$
 ^test_suite_sdv_frame_tls_config_1$
 ^test_suite_sdv_frame_tls_fallback_scsv_rfc7507$
+^test_suite_sdv_lws$
 ^test_suite_sdv_recordsize_limit$
 ^test_suite_sdv_tls_record_size_limit$

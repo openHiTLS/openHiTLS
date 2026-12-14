@@ -115,9 +115,9 @@ struct BSL_ASYNC_NotifyCtxStruct {
 };
 
 /**
- * Resume-point consumption: consume the previous change window
- * and reset the submit status. Contains no fallible step; a NULL ctx is
- * skipped by the caller. Implemented in bsl_async_notify.c.
+ * Resume-point consumption: consume the previous change window.
+ * Contains no fallible step; a NULL ctx is skipped by the caller. 
+ * Implemented in bsl_async_notify.c.
  */
 void BSL_ASYNC_NotifyCtxConsumeChanges(BSL_ASYNC_NotifyCtx *ctx);
 

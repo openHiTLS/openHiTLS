@@ -219,7 +219,6 @@ BSL_ASYNC_NotifyCtx *BSL_ASYNC_TaskGetNotifyCtx(const BSL_ASYNC_Task *task);
  * @brief   Pause the current task and switch back to the host call stack
  *
  * @retval #BSL_SUCCESS The task was paused and later resumed at this call site.
- * @retval #BSL_ASYNC_ERR_NOT_INITIALIZED No execution domain is initialized.
  * @retval #BSL_ASYNC_ERR_STATE_CONFLICT Called on the host call stack.
  * @retval #BSL_ASYNC_ERR_COROUTINE_SWITCH The platform context switch failed.
  * @attention
