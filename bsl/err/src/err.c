@@ -91,8 +91,11 @@ static void ErrLockCreate(void)
 
 int32_t BSL_ERR_Init(void)
 {
-    /* Serialize both direct callers (e.g. BSL_GLOBAL_Init) and implicit callers (error APIs). */
-    return BSL_SAL_ThreadRunOnce(&g_isErrInit, ErrLockCreate);
+    int32_t ret = BSL_SAL_ThreadRunOnce(&g_isErrInit, ErrLockCreate);
+    if (ret != BSL_SUCCESS) {
+        return ret;
+    }
+    return g_errLockInitRet;
 }
 
 void BSL_ERR_DeInit(void)
