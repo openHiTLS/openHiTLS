@@ -80,7 +80,8 @@ extern "c" {
                                                               \
         macroTmpX1 += BN_UINT_HI(macroTmpX0);                             \
         macroTmpX1 += macroTmpX2;                                         \
-        macroTmpX3 += ((BN_UINT)(macroTmpX1 < macroTmpX2)) << BN_UINT_HALF_BITS; \
+        BN_UINT macroTmpW = (BN_UINT)(macroTmpX1 < macroTmpX2);               \
+        macroTmpX3 += macroTmpW << BN_UINT_HALF_BITS;                         \
                                                               \
         (wh) = macroTmpX3 + BN_UINT_HI(macroTmpX1);                       \
         (wl) = (macroTmpX1 << (BN_UINT_BITS >> 1)) | BN_UINT_LO(macroTmpX0); \
@@ -97,7 +98,8 @@ extern "c" {
                                                \
         BN_UINT macroTmpT = macroTmpX1 << 1;               \
         macroTmpT += BN_UINT_HI(macroTmpX0);                                \
-        macroTmpX2 += ((BN_UINT)(macroTmpT < macroTmpX1)) << BN_UINT_HALF_BITS; \
+        BN_UINT macroTmpW = (BN_UINT)(macroTmpT < macroTmpX1);               \
+        macroTmpX2 += macroTmpW << BN_UINT_HALF_BITS;                         \
                                                                 \
         (wh) = macroTmpX2 + BN_UINT_HI(macroTmpT);                          \
         (wl) = (macroTmpT << (BN_UINT_BITS >> 1)) | BN_UINT_LO(macroTmpX0); \
@@ -107,9 +109,9 @@ extern "c" {
 #define ADD_ABC(carry, r, a, b, c)      \
     do {                                \
         BN_UINT macroTmpS = (b) + (c);        \
-        carry = (macroTmpS < (c)) ? 1 : 0;    \
+        carry = (BN_UINT)(macroTmpS < (c));   \
         (r) = macroTmpS + (a);                \
-        carry += ((r) < macroTmpS) ? 1 : 0;   \
+        carry += (BN_UINT)((r) < macroTmpS);  \
     } while (0)
 
 // (hi, lo) = a * b
@@ -142,7 +144,8 @@ extern "c" {
             \
         (l) += macroTmpX0; \
         \
-        if (macroTmpX1 < macroTmpX2) { macroTmpX3 += BN_UINT_HC; }    \
+        BN_UINT macroTmpW = (BN_UINT)(macroTmpX1 < macroTmpX2); \
+        macroTmpX3 += macroTmpW * BN_UINT_HC; \
         macroTmpX3 += ((l) < macroTmpX0); \
         (m) += macroTmpX3; \
         (h) += ((m) < macroTmpX3);  \
@@ -172,10 +175,11 @@ do { \
         \
     (l) += macroTmpX0; \
     \
-    if (macroTmpX1 < macroTmpX2) { macroTmpX3 += BN_UINT_HC; }              \
-    if ((l) < macroTmpX0) { macroTmpX3 += 1; } \
+        BN_UINT macroTmpW = (BN_UINT)(macroTmpX1 < macroTmpX2); \
+        macroTmpX3 += macroTmpW * BN_UINT_HC; \
+    macroTmpX3 += (BN_UINT)((l) < macroTmpX0); \
     (m) += macroTmpX3; \
-    if ((m) < macroTmpX3) { (h)++; } \
+    (h) += (BN_UINT)((m) < macroTmpX3); \
 } while (0)
 
 // Modular operation, satisfy d < (1 << BN_UINT_HALF_BITS) r = nh | nl % d
@@ -200,3 +204,4 @@ do { \
 #endif
 
 #endif
+

@@ -20,6 +20,7 @@
 #include "bsl_sal.h"
 #include "bsl_err_internal.h"
 #include "crypt_errno.h"
+#include "bsl_bytes.h"
 #include "bn_bincal.h"
 #include "bn_basic.h"
 
@@ -48,8 +49,8 @@ void BN_Destroy(BN_BigNum *a)
     if (a == NULL) {
         return;
     }
-    // clear sensitive information
-    BSL_SAL_CleanseData((void *)(a->data), a->size * sizeof(BN_UINT));
+    // clear sensitive information; the whole room, so stale limbs above size go too and the length is public
+    BSL_SAL_CleanseData((void *)(a->data), a->room * sizeof(BN_UINT));
     if (a->flag == CRYPT_BN_FLAG_STATIC) {
         return;
     }
@@ -316,10 +317,12 @@ bool BN_GetBit(const BN_BigNum *a, uint32_t n)
     }
     uint32_t nw = n / BN_UINT_BITS;
     uint32_t nb = n % BN_UINT_BITS;
-    if (nw >= a->size) {
+    if (nw >= a->room) {
         return false;
     }
-    return (uint32_t)(((a->data[nw]) >> nb) & ((BN_UINT)1));
+    /* Mask instead of branching on a->size, so a secret scalar does not leak its limb count. */
+    BN_UINT mask = (BN_UINT)0 - (BN_UINT)(Uint32ConstTimeLt(nw, a->size) >> 31);
+    return (uint32_t)(((a->data[nw] & mask) >> nb) & ((BN_UINT)1));
 }
 
 int32_t BN_SetBit(BN_BigNum *a, uint32_t n)
@@ -423,10 +426,23 @@ int32_t BnExtend(BN_BigNum *a, uint32_t words)
     if (a->size > 0) {
         memcpy(tmp, a->data, a->size * sizeof(BN_UINT));
     }
-    BSL_SAL_ClearFree(a->data, a->size * sizeof(BN_UINT));
+    BSL_SAL_ClearFree(a->data, a->room * sizeof(BN_UINT));
     a->data = tmp;
     a->room = words;
     return CRYPT_SUCCESS;
+}
+
+void BnReadLimbsConsttime(BN_UINT *dst, const BN_BigNum *a, uint32_t words)
+{
+    uint32_t avail = (a->room < words) ? a->room : words;
+    uint32_t i;
+    for (i = 0; i < avail; i++) {
+        BN_UINT mask = (BN_UINT)0 - (BN_UINT)(Uint32ConstTimeLt(i, a->size) >> 31);
+        dst[i] = a->data[i] & mask;
+    }
+    for (; i < words; i++) {
+        dst[i] = 0;
+    }
 }
 
 // ref. NIST.SP.800-57 Section 5.6.1.1

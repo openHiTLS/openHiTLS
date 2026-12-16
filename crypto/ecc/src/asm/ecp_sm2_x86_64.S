@@ -940,6 +940,42 @@ ECP_Sm2FromMont:
 	ret
 .size	ECP_Sm2FromMont,.-ECP_Sm2FromMont
 
+### C-callable Montgomery multiply: r = a * b / R mod p ###
+.globl	ECP_Sm2MontMul
+.type	ECP_Sm2MontMul,@function
+.align	32
+ECP_Sm2MontMul:
+	REGISTER_SAVE
+	movq	0(%rsi), %r9
+	movq	8(%rsi), %r10
+	movq	16(%rsi), %r11
+	movq	24(%rsi), %r12
+	movq	%rdx, %rbx
+	movq	0(%rdx), %rax
+
+	call	ECP_Sm2MulMont
+
+	REGISTER_POP
+	ret
+.size	ECP_Sm2MontMul,.-ECP_Sm2MontMul
+
+### C-callable Montgomery square: r = a^2 / R mod p ###
+.globl	ECP_Sm2MontSqr
+.type	ECP_Sm2MontSqr,@function
+.align	32
+ECP_Sm2MontSqr:
+	REGISTER_SAVE
+	movq	0(%rsi), %rax
+	movq	8(%rsi), %r14
+	movq	16(%rsi), %r15
+	movq	24(%rsi), %r8
+
+	call	ECP_Sm2SqrMont
+
+	REGISTER_POP
+	ret
+.size	ECP_Sm2MontSqr,.-ECP_Sm2MontSqr
+
 .type	ECP_Sm2SqrMont,@function
 .align	32
 ECP_Sm2SqrMont:

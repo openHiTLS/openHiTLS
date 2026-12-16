@@ -427,6 +427,10 @@ void ECC_ReCodeFree(ReCodeData *code);
 /**
  * @brief Calculate r = 1/a mod para->n
  *
+ * @attention If a has CRYPT_BN_FLAG_CONSTTIME, invert in constant time by Fermat's little theorem using
+ * constant-time windowed Montgomery exponentiation. The caller must ensure that the order n is prime,
+ * 0 < a < 2 * n and a->size <= n->size. Otherwise use the curve-specific or variable-time order inverse.
+ *
  * @param para [IN] Curve parameter information
  * @param r [OUT] Output modulus inverse value
  * @param a [IN] Input BigNum that needs to be inverted.

@@ -122,12 +122,47 @@ int32_t BN_Extend(BN_BigNum *a, uint32_t words)
     return BnExtend(a, words);
 }
 
+// Serialize a at the fixed public width binLen. Every limb is read masked and every byte is written,
+// so the byte length of a secret stays secret.
+static int32_t BN_Bn2BinFixZeroConstTime(const BN_BigNum *a, uint8_t *bin, uint32_t binLen)
+{
+    if (a->room == 0) { // A value without limbs is zero and the room is public.
+        memset(bin, 0, binLen);
+        return CRYPT_SUCCESS;
+    }
+    // A valid operand always fits in binLen bytes, so the outcome of this guard is not secret.
+    uint32_t full = binLen / (uint32_t)sizeof(BN_UINT);
+    uint32_t rem = binLen % (uint32_t)sizeof(BN_UINT);
+    uint32_t tooWide = Uint32ConstTimeGt(a->size, full + (rem != 0 ? 1u : 0u));
+    if (rem != 0 && full < a->room) {
+        BN_UINT excess = a->data[full] >> (8u * rem);
+        tooWide |= Uint32ConstTimeGt(a->size, full) & (uint32_t)~BN_IsZeroUintConsttime(excess);
+    }
+    if (tooWide != 0) {
+        BSL_ERR_PUSH_ERROR(CRYPT_BN_SPACE_NOT_ENOUGH);
+        return CRYPT_BN_SPACE_NOT_ENOUGH;
+    }
+    for (uint32_t i = 0; i < binLen; i++) {
+        uint32_t pos = binLen - 1 - i; // Distance of the byte from the least significant end.
+        uint32_t limb = pos / sizeof(BN_UINT);
+        // The load address depends on the public binLen and room only. Limbs past the room read limb zero.
+        BN_UINT v = a->data[(limb < a->room) ? limb : 0u];
+        // Mask limbs above the significant size. Limbs above the size can hold garbage.
+        BN_UINT mask = (BN_UINT)0 - (BN_UINT)(Uint32ConstTimeLt(limb, a->size) >> 31);
+        bin[i] = (uint8_t)(((v & mask) >> (8 * (pos % sizeof(BN_UINT)))) & 0xFF);
+    }
+    return CRYPT_SUCCESS;
+}
+
 // Padded 0s before bin to obtain the output data whose length is binLen.
 int32_t BN_Bn2BinFixZero(const BN_BigNum *a, uint8_t *bin, uint32_t binLen)
 {
     if (a == NULL || bin == NULL) {
         BSL_ERR_PUSH_ERROR(CRYPT_NULL_INPUT);
         return CRYPT_NULL_INPUT;
+    }
+    if ((a->flag & CRYPT_BN_FLAG_CONSTTIME) != 0) {
+        return BN_Bn2BinFixZeroConstTime(a, bin, binLen);
     }
     uint32_t bytes = BN_Bytes(a);
     if (binLen < bytes) {
@@ -248,8 +283,10 @@ int32_t BN_Array2BN(BN_BigNum *dst, const BN_UINT *src, const uint32_t size)
     if (ret != CRYPT_SUCCESS) {
         return ret;
     }
-    // No error code is returned because the src has been checked NULL.
-    (void)BN_Zeroize(dst);
+    // Clear the limbs above the copy with the public room rather than the old limb count, so a limb count
+    // derived from secret data never steers the memset.
+    BSL_SAL_CleanseData(dst->data + size, (dst->room - size) * sizeof(BN_UINT));
+    dst->sign = false;
     for (uint32_t i = 0; i < size; i++) {
         dst->data[i] = src[i];
     }

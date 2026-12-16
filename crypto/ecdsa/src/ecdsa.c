@@ -182,18 +182,21 @@ static int32_t EcdsaSignCore(const CRYPT_ECDSA_Ctx *ctx, const BN_BigNum *paraN,
     BN_BigNum *k = BN_Create(keyBits);
     ECC_Point *pt = ECC_NewPoint(ctx->para);
     BN_BigNum *ptX = BN_Create(keyBits);
+    BN_Mont *mont = BN_MontCreate(paraN);
     BN_Optimizer *opt = BN_OptimizerCreate();
     int32_t ret;
     int32_t i;
 
-    if ((k == NULL) || (pt == NULL) || (opt == NULL) || (ptX == NULL)) {
+    if ((k == NULL) || (pt == NULL) || (opt == NULL) || (ptX == NULL) || (mont == NULL)) {
         BSL_ERR_PUSH_ERROR(CRYPT_MEM_ALLOC_FAIL);
         ret = CRYPT_MEM_ALLOC_FAIL;
         goto ERR;
     }
 
+    GOTO_ERR_IF_EX(BN_Mod(d, d, paraN, opt), ret); // Reduce the public hash before the secret operations.
     (void)BN_SetFlag(ctx->prvkey, CRYPT_BN_FLAG_CONSTTIME);
     (void)BN_SetFlag(k, CRYPT_BN_FLAG_CONSTTIME);
+    (void)BN_SetFlag(s, CRYPT_BN_FLAG_CONSTTIME);
     for (i = 0; i < CRYPT_ECC_TRY_MAX_CNT; i++) {
         GOTO_ERR_IF(BN_RandRangeEx(ctx->libCtx, k, paraN), ret);
         if (BN_IsZero(k)) {
@@ -202,7 +205,7 @@ static int32_t EcdsaSignCore(const CRYPT_ECDSA_Ctx *ctx, const BN_BigNum *paraN,
         // pt = k * G
         GOTO_ERR_IF(ECC_PointMul(ctx->para, pt, k, NULL), ret);
 
-        // r = pt->x mod n
+        // r = pt->x mod n. r is part of the signature, so x1 is public as well.
         GOTO_ERR_IF_EX(ECC_GetPointDataX(ctx->para, pt, ptX), ret);
         GOTO_ERR_IF(BN_Mod(r, ptX, paraN, opt), ret);
 
@@ -212,18 +215,18 @@ static int32_t EcdsaSignCore(const CRYPT_ECDSA_Ctx *ctx, const BN_BigNum *paraN,
         }
 
         // prvkey * r mod n
-        GOTO_ERR_IF(BN_ModMul(s, ctx->prvkey, r, paraN, opt), ret);
+        GOTO_ERR_IF_EX(BN_ModMulMont(s, ctx->prvkey, r, mont, opt), ret);
 
         // hash + prvkey * r mod n
-        GOTO_ERR_IF(BN_ModAddQuick(s, d, s, paraN), ret);
+        GOTO_ERR_IF_EX(BN_ModAdd(s, d, s, paraN, opt), ret);
 
         // 1/k mod n
         GOTO_ERR_IF_EX(ECC_ModOrderInv(ctx->para, k, k), ret);
 
         // s = (1/k) * (hash + prvkey * r) mod n
-        GOTO_ERR_IF(BN_ModMul(s, k, s, paraN, opt), ret);
+        GOTO_ERR_IF_EX(BN_ModMulMont(s, k, s, mont, opt), ret);
 
-        // if s == 0, then restart
+        // s is part of the signature; if s == 0, then restart
         if (BN_IsZero(s) != true) {
             break;
         }
@@ -238,6 +241,7 @@ ERR:
     BN_Destroy(k);
     BN_Destroy(ptX);
     ECC_FreePoint(pt);
+    BN_MontDestroy(mont);
     BN_OptimizerDestroy(opt);
     return ret;
 }

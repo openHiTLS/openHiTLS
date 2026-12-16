@@ -1107,3 +1107,81 @@ EXIT:
 #endif
 }
 /* END_CASE */
+/**
+ * @test   SDV_CRYPTO_RSA_CRT_DEC_TC001
+ * @title  RSA: CRT decryption when q spans nearly twice p.
+ * @precon A fixed key pair where p and q have the same bit length while q is near twice p.
+ * @brief
+ *    1. Set the private key with all CRT parts.
+ *    2. Decrypt a fixed ciphertext without padding many times.
+ *    3. Compare each output with the known plaintext.
+ * @expect
+ *    1-3. CRYPT_SUCCESS and every plaintext matches.
+ */
+/* BEGIN_CASE */
+void SDV_CRYPTO_RSA_CRT_DEC_TC001(
+    Hex *n, Hex *e, Hex *d, Hex *p, Hex *q, Hex *dP, Hex *dQ, Hex *qInv, Hex *cipher, Hex *plain, int isProvider)
+{
+#if !defined(HITLS_CRYPTO_RSA_DECRYPT) || !defined(HITLS_CRYPTO_RSA_NO_PAD)
+    (void)n;
+    (void)e;
+    (void)d;
+    (void)p;
+    (void)q;
+    (void)dP;
+    (void)dQ;
+    (void)qInv;
+    (void)cipher;
+    (void)plain;
+    (void)isProvider;
+    SKIP_TEST();
+#else
+    TestMemInit();
+#ifdef HITLS_CRYPTO_DRBG
+    TestRandInit();
+#endif
+    CRYPT_EAL_PkeyPrv prvkey = {0};
+    CRYPT_EAL_PkeyCtx *pkey = NULL;
+    uint8_t pt[MAX_CIPHERTEXT_LEN] = {0};
+    uint32_t ptLen = MAX_CIPHERTEXT_LEN;
+    int32_t noPad = CRYPT_RSA_NO_PAD;
+
+    prvkey.id = CRYPT_PKEY_RSA;
+    prvkey.key.rsaPrv.n = n->x;
+    prvkey.key.rsaPrv.nLen = n->len;
+    prvkey.key.rsaPrv.e = e->x;
+    prvkey.key.rsaPrv.eLen = e->len;
+    prvkey.key.rsaPrv.d = d->x;
+    prvkey.key.rsaPrv.dLen = d->len;
+    prvkey.key.rsaPrv.p = p->x;
+    prvkey.key.rsaPrv.pLen = p->len;
+    prvkey.key.rsaPrv.q = q->x;
+    prvkey.key.rsaPrv.qLen = q->len;
+    prvkey.key.rsaPrv.dP = dP->x;
+    prvkey.key.rsaPrv.dPLen = dP->len;
+    prvkey.key.rsaPrv.dQ = dQ->x;
+    prvkey.key.rsaPrv.dQLen = dQ->len;
+    prvkey.key.rsaPrv.qInv = qInv->x;
+    prvkey.key.rsaPrv.qInvLen = qInv->len;
+
+    pkey = TestPkeyNewCtx(NULL, CRYPT_PKEY_RSA, CRYPT_EAL_PKEY_CIPHER_OPERATE,
+        "provider=default", isProvider);
+    ASSERT_TRUE(pkey != NULL);
+    ASSERT_EQ(CRYPT_EAL_PkeySetPrv(pkey, &prvkey), CRYPT_SUCCESS);
+    ASSERT_EQ(CRYPT_EAL_PkeyCtrl(pkey, CRYPT_CTRL_SET_RSA_PADDING, &noPad, sizeof(noPad)), CRYPT_SUCCESS);
+    /* Blinding changes the CRT input every run, so repeat and require every output to match. */
+    for (uint32_t i = 0; i < 64; i++) {
+        ptLen = MAX_CIPHERTEXT_LEN;
+        ASSERT_EQ(CRYPT_EAL_PkeyDecrypt(pkey, cipher->x, cipher->len, pt, &ptLen), CRYPT_SUCCESS);
+        ASSERT_EQ(ptLen, plain->len);
+        ASSERT_EQ(memcmp(pt, plain->x, ptLen), 0);
+    }
+EXIT:
+#ifdef HITLS_CRYPTO_DRBG
+    CRYPT_EAL_RandDeinit();
+#endif
+    CRYPT_EAL_PkeyFreeCtx(pkey);
+#endif
+}
+/* END_CASE */
+

@@ -18,6 +18,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include "bsl_sal.h"
+#include "bsl_bytes.h"
+#include "bsl_err.h"
 #include "bsl_errno.h"
 #include "crypt_errno.h"
 #include "crypt_bn.h"
@@ -52,6 +54,7 @@ extern int32_t ModExpInputCheck(
 extern int32_t ModExpCore(BN_BigNum *x, BN_BigNum *y, const BN_BigNum *e, const BN_BigNum *m, BN_Optimizer *opt);
 extern int32_t BnGcdCheckInput(const BN_BigNum *r, const BN_BigNum *a, const BN_BigNum *b, const BN_Optimizer *opt);
 extern int32_t InverseInputCheck(const BN_BigNum *r, const BN_BigNum *x, const BN_BigNum *m, const BN_Optimizer *opt);
+extern BN_BigNum *OptimizerGetBn(BN_Optimizer *opt, uint32_t room);
 
 static int32_t TEST_Random(uint8_t *r, uint32_t randLen)
 {
@@ -106,6 +109,68 @@ int32_t TEST_BnTestCaseInit(void)
     return CRYPT_SUCCESS;
 }
 /* END_HEADER */
+
+/**
+ * @test SDV_CRYPTO_BN_MOD_QUICK_384_TC001
+ * @brief Compare six-limb add and subtract with the non-Quick operations.
+ * @expect Carry, borrow and zero results agree when the output aliases an operand.
+ * @precon ECC and 64-bit limbs are enabled.
+ */
+/* BEGIN_CASE */
+void SDV_CRYPTO_BN_MOD_QUICK_384_TC001(Hex *modulus)
+{
+#if !defined(HITLS_CRYPTO_ECC) || !defined(HITLS_SIXTY_FOUR_BITS)
+    (void)modulus;
+    SKIP_TEST();
+#else
+    TestMemInit();
+    BN_BigNum *m = BN_Create(384);
+    BN_BigNum *a = BN_Create(384);
+    BN_BigNum *b = BN_Create(384);
+    BN_BigNum *sum = BN_Create(384);
+    BN_BigNum *diff = BN_Create(384);
+    BN_Optimizer *opt = BN_OptimizerCreate();
+    ASSERT_TRUE(m != NULL && a != NULL && b != NULL && sum != NULL && diff != NULL && opt != NULL);
+    ASSERT_EQ(BN_Bin2Bn(m, modulus->x, modulus->len), CRYPT_SUCCESS);
+    for (uint32_t i = 0; i < 4; i++) {
+        ASSERT_EQ(BN_SubLimb(a, m, i < 2 ? 1 : 2), CRYPT_SUCCESS);
+        if (i == 0 || i == 3) {
+            ASSERT_EQ(BN_SubLimb(b, m, 1), CRYPT_SUCCESS);
+        } else {
+            ASSERT_EQ(BN_SetLimb(b, 1), CRYPT_SUCCESS);
+        }
+        ASSERT_EQ(BN_ModAdd(sum, a, b, m, opt), CRYPT_SUCCESS);
+        ASSERT_EQ(BN_ModSub(diff, a, b, m, opt), CRYPT_SUCCESS);
+
+        HITLS_CT_SECRET_MARK(a->data, a->room * sizeof(BN_UINT));
+        HITLS_CT_SECRET_MARK(b->data, b->room * sizeof(BN_UINT));
+        int32_t ret = BN_ModAddQuick(a, a, b, m);
+        HITLS_CT_SECRET_UNMARK(a->data, a->room * sizeof(BN_UINT));
+        HITLS_CT_SECRET_UNMARK(b->data, b->room * sizeof(BN_UINT));
+        HITLS_CT_SECRET_UNMARK(&a->size, sizeof(a->size));
+        ASSERT_EQ(ret, CRYPT_SUCCESS);
+        ASSERT_EQ(BN_Cmp(a, sum), 0);
+
+        ASSERT_EQ(BN_SubLimb(a, m, i < 2 ? 1 : 2), CRYPT_SUCCESS);
+        HITLS_CT_SECRET_MARK(a->data, a->room * sizeof(BN_UINT));
+        HITLS_CT_SECRET_MARK(b->data, b->room * sizeof(BN_UINT));
+        ret = BN_ModSubQuick(b, a, b, m);
+        HITLS_CT_SECRET_UNMARK(a->data, a->room * sizeof(BN_UINT));
+        HITLS_CT_SECRET_UNMARK(b->data, b->room * sizeof(BN_UINT));
+        HITLS_CT_SECRET_UNMARK(&b->size, sizeof(b->size));
+        ASSERT_EQ(ret, CRYPT_SUCCESS);
+        ASSERT_EQ(BN_Cmp(b, diff), 0);
+    }
+EXIT:
+    BN_OptimizerDestroy(opt);
+    BN_Destroy(diff);
+    BN_Destroy(sum);
+    BN_Destroy(b);
+    BN_Destroy(a);
+    BN_Destroy(m);
+#endif
+}
+/* END_CASE */
 
 /**
  * @test   SDV_CRYPTO_BN_CREATE_API_TC001
@@ -498,6 +563,7 @@ EXIT:
     BN_OptimizerDestroy(opt);
 }
 /* END_CASE */
+
 
 /**
  * @test   SDV_CRYPTO_BN_MODINV_FUNC_TC002
@@ -1957,6 +2023,61 @@ EXIT:
 }
 /* END_CASE */
 
+/**
+ * @test   SDV_CRYPTO_BN_TO_BIN_FIX_ZERO_CT_TC001
+ * @title  BN_Bn2BinFixZero constant-time flag width check.
+ * @precon nan
+ * @brief
+ *    1. Set CRYPT_BN_FLAG_CONSTTIME and serialize values whose byte length equals or is below binLen.
+ *    2. Serialize values that need more bytes than binLen.
+ * @expect
+ *    1. CRYPT_SUCCESS and the output is big-endian zero-padded.
+ *    2. CRYPT_BN_SPACE_NOT_ENOUGH.
+ */
+/* BEGIN_CASE */
+void SDV_CRYPTO_BN_TO_BIN_FIX_ZERO_CT_TC001(void)
+{
+    TestMemInit();
+    uint8_t bin[sizeof(BN_UINT)] = {0};
+    BN_BigNum *bn = BN_Create(BN_UINT_BITS * 2);
+    ASSERT_TRUE(bn != NULL);
+    ASSERT_EQ(BN_SetFlag(bn, CRYPT_BN_FLAG_CONSTTIME), CRYPT_SUCCESS);
+
+    ASSERT_EQ(BN_Bn2BinFixZero(NULL, bin, 1), CRYPT_NULL_INPUT);
+    ASSERT_EQ(BN_Bn2BinFixZero(bn, NULL, 1), CRYPT_NULL_INPUT);
+
+    ASSERT_EQ(BN_SetLimb(bn, 0x0100), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_Bn2BinFixZero(bn, bin, 1), CRYPT_BN_SPACE_NOT_ENOUGH);
+    ASSERT_EQ(BN_Bn2BinFixZero(bn, bin, 2), CRYPT_SUCCESS);
+    ASSERT_EQ(bin[0], 0x01);
+    ASSERT_EQ(bin[1], 0x00);
+
+    ASSERT_EQ(BN_Zeroize(bn), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_SetBit(bn, BN_UINT_BITS - 8), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_Bn2BinFixZero(bn, bin, (uint32_t)(sizeof(BN_UINT) - 1)),
+        CRYPT_BN_SPACE_NOT_ENOUGH);
+    ASSERT_EQ(BN_Bn2BinFixZero(bn, bin, (uint32_t)sizeof(BN_UINT)), CRYPT_SUCCESS);
+    ASSERT_EQ(bin[0], 0x01);
+    for (uint32_t i = 1; i < sizeof(BN_UINT); i++) {
+        ASSERT_EQ(bin[i], 0);
+    }
+
+    ASSERT_EQ(BN_Zeroize(bn), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_SetBit(bn, BN_UINT_BITS), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_Bn2BinFixZero(bn, bin, (uint32_t)sizeof(BN_UINT)), CRYPT_BN_SPACE_NOT_ENOUGH);
+
+    ASSERT_EQ(BN_Zeroize(bn), CRYPT_SUCCESS);
+    memset(bin, 0xa5, sizeof(bin));
+    ASSERT_EQ(BN_Bn2BinFixZero(bn, bin, (uint32_t)sizeof(bin)), CRYPT_SUCCESS);
+    for (uint32_t i = 0; i < sizeof(bin); i++) {
+        ASSERT_EQ(bin[i], 0);
+    }
+EXIT:
+    TestErrClear();
+    BN_Destroy(bn);
+}
+/* END_CASE */
+
 /* BEGIN_CASE */
 void SDV_CRYPTO_BN_Rand_API_TC001(void)
 {
@@ -2548,5 +2669,414 @@ EXIT:
     BN_Destroy(m);
     BN_Destroy(expected);
     BN_Destroy(r);
+}
+/* END_CASE */
+
+#ifdef HITLS_CRYPTO_ECC
+/* Fill every limb above the significant size with ones, so a size-independent reader must mask them. */
+static void TEST_PoisonHighLimbs(BN_BigNum *a)
+{
+    for (uint32_t i = a->size; i < a->room; i++) {
+        a->data[i] = BN_MASK;
+    }
+}
+
+static int32_t TEST_WidePoisonedCopy(BN_BigNum *wide, const BN_BigNum *a)
+{
+    int32_t ret = BN_Copy(wide, a);
+    if (ret != CRYPT_SUCCESS) {
+        return ret;
+    }
+    TEST_PoisonHighLimbs(wide);
+    return CRYPT_SUCCESS;
+}
+#endif
+
+/**
+ * @test SDV_CRYPTO_BN_CONSTTIME_MOD_FUNC_TC001
+ * @brief Check the fixed-width constant-time modular add, sub and mul against vectors and the generic operations,
+ *        including aliased outputs and operands whose limbs above the significant size hold garbage.
+ * @expect Every result matches the vector; BN_Bn2ArrayConstTime and BN_GetBit ignore the garbage limbs.
+ * @precon Nonnegative operands below an odd modulus.
+ */
+/* BEGIN_CASE */
+void SDV_CRYPTO_BN_CONSTTIME_MOD_FUNC_TC001(Hex *valueA, Hex *valueB, Hex *modulus, Hex *sum, Hex *diff, Hex *product)
+{
+#ifndef HITLS_CRYPTO_ECC
+    (void)valueA;
+    (void)valueB;
+    (void)modulus;
+    (void)sum;
+    (void)diff;
+    (void)product;
+    SKIP_TEST();
+#else
+    TestMemInit();
+    BN_BigNum *a = TEST_VectorToBN(0, valueA->x, valueA->len);
+    BN_BigNum *b = TEST_VectorToBN(0, valueB->x, valueB->len);
+    BN_BigNum *m = TEST_VectorToBN(0, modulus->x, modulus->len);
+    BN_BigNum *sumExpected = TEST_VectorToBN(0, sum->x, sum->len);
+    BN_BigNum *diffExpected = TEST_VectorToBN(0, diff->x, diff->len);
+    BN_BigNum *mulExpected = TEST_VectorToBN(0, product->x, product->len);
+    BN_BigNum *r = BN_Create(modulus->len * 8);
+    BN_BigNum *ref = BN_Create(modulus->len * 8);
+    BN_BigNum *wideA = BN_Create(modulus->len * 8 * 2);
+    BN_BigNum *wideB = BN_Create(modulus->len * 8 * 2);
+    BN_Optimizer *opt = BN_OptimizerCreate();
+    BN_Mont *mont = NULL;
+    BN_UINT *limbs = NULL;
+    ASSERT_TRUE(a != NULL && b != NULL && m != NULL && sumExpected != NULL && diffExpected != NULL &&
+                mulExpected != NULL && r != NULL && ref != NULL && wideA != NULL && wideB != NULL && opt != NULL);
+    mont = BN_MontCreate(m);
+    ASSERT_TRUE(mont != NULL);
+    limbs = BSL_SAL_Calloc(m->size, sizeof(BN_UINT));
+    ASSERT_TRUE(limbs != NULL);
+
+    /* The generic variable-time operations agree with the vectors. */
+    ASSERT_EQ(BN_ModAdd(ref, a, b, m, opt), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_Cmp(ref, sumExpected), 0);
+    ASSERT_EQ(BN_ModSub(ref, a, b, m, opt), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_Cmp(ref, diffExpected), 0);
+    ASSERT_EQ(BN_ModMul(ref, a, b, m, opt), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_Cmp(ref, mulExpected), 0);
+
+    /* Input flags select the constant-time paths. */
+    ASSERT_EQ(BN_SetFlag(a, CRYPT_BN_FLAG_CONSTTIME), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_SetFlag(b, CRYPT_BN_FLAG_CONSTTIME), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_ModAdd(r, a, b, m, opt), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_Cmp(r, sumExpected), 0);
+    ASSERT_EQ(BN_ModSub(r, a, b, m, opt), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_Cmp(r, diffExpected), 0);
+    ASSERT_EQ(BN_ModMulMont(r, a, b, mont, opt), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_Cmp(r, mulExpected), 0);
+
+    /* Aliased outputs and poisoned limbs above the size: the readers must mask by size, not trust zero fill. */
+    ASSERT_EQ(TEST_WidePoisonedCopy(wideA, a), CRYPT_SUCCESS);
+    ASSERT_EQ(TEST_WidePoisonedCopy(wideB, b), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_SetFlag(wideA, CRYPT_BN_FLAG_CONSTTIME), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_SetFlag(wideB, CRYPT_BN_FLAG_CONSTTIME), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_ModAdd(wideA, wideA, wideB, m, opt), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_Cmp(wideA, sumExpected), 0);
+    ASSERT_EQ(TEST_WidePoisonedCopy(wideA, a), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_ModSub(wideB, wideA, wideB, m, opt), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_Cmp(wideB, diffExpected), 0);
+    ASSERT_EQ(TEST_WidePoisonedCopy(wideB, b), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_ModMulMont(wideA, wideA, wideB, mont, opt), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_Cmp(wideA, mulExpected), 0);
+    ASSERT_EQ(TEST_WidePoisonedCopy(wideA, a), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_ModMulMont(wideB, wideA, wideB, mont, opt), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_Cmp(wideB, mulExpected), 0);
+
+    ASSERT_EQ(BN_Bn2ArrayConstTime(wideA, limbs, m->size), CRYPT_SUCCESS);
+    for (uint32_t i = 0; i < m->size; i++) {
+        ASSERT_EQ(limbs[i], (i < a->size) ? a->data[i] : 0);
+    }
+    for (uint32_t bit = wideA->size * BN_UINT_BITS; bit < wideA->room * BN_UINT_BITS; bit++) {
+        ASSERT_EQ(BN_GetBit(wideA, bit), false);
+    }
+    for (uint32_t bit = 0; bit < wideA->size * BN_UINT_BITS; bit++) {
+        ASSERT_EQ(BN_GetBit(wideA, bit), BN_GetBit(a, bit));
+    }
+    ASSERT_TRUE(TestIsErrStackEmpty());
+EXIT:
+    BSL_SAL_Free(limbs);
+    BN_MontDestroy(mont);
+    BN_Destroy(a);
+    BN_Destroy(b);
+    BN_Destroy(m);
+    BN_Destroy(sumExpected);
+    BN_Destroy(diffExpected);
+    BN_Destroy(mulExpected);
+    BN_Destroy(r);
+    BN_Destroy(ref);
+    BN_Destroy(wideA);
+    BN_Destroy(wideB);
+    BN_OptimizerDestroy(opt);
+#endif
+}
+/* END_CASE */
+
+/**
+ * @test SDV_CRYPTO_BN_CONSTTIME_MOD_API_TC001
+ * @brief Check the parameter validation of the fixed-width constant-time modular helpers.
+ * @expect Null pointers, a zero modulus and operands wider than the modulus are rejected.
+ * @precon nan
+ */
+/* BEGIN_CASE */
+void SDV_CRYPTO_BN_CONSTTIME_MOD_API_TC001(void)
+{
+#ifndef HITLS_CRYPTO_ECC
+    SKIP_TEST();
+#else
+    TestMemInit();
+    BN_UINT limbs[2] = {0};
+    BN_BigNum *one = BN_Create(BN_UINT_BITS);
+    BN_BigNum *wide = BN_Create(BN_UINT_BITS * 2);
+    BN_BigNum *m = BN_Create(BN_UINT_BITS);
+    BN_BigNum *zero = BN_Create(BN_UINT_BITS);
+    BN_BigNum *r = BN_Create(BN_UINT_BITS * 2);
+    BN_Optimizer *opt = BN_OptimizerCreate();
+    BN_Mont *mont = NULL;
+    ASSERT_TRUE(one != NULL && wide != NULL && m != NULL && zero != NULL && r != NULL && opt != NULL);
+    ASSERT_EQ(BN_SetLimb(one, 1), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_SetLimb(m, 0xFFFFFFC5), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_SetBit(wide, BN_UINT_BITS), CRYPT_SUCCESS);
+    mont = BN_MontCreate(m);
+    ASSERT_TRUE(mont != NULL);
+    ASSERT_EQ(BN_SetFlag(wide, CRYPT_BN_FLAG_CONSTTIME), CRYPT_SUCCESS);
+
+    ASSERT_EQ(BN_ModAdd(NULL, one, one, m, opt), CRYPT_NULL_INPUT);
+    ASSERT_EQ(BN_ModAdd(r, NULL, one, m, opt), CRYPT_NULL_INPUT);
+    ASSERT_EQ(BN_ModAdd(r, one, NULL, m, opt), CRYPT_NULL_INPUT);
+    ASSERT_EQ(BN_ModAdd(r, one, one, NULL, opt), CRYPT_NULL_INPUT);
+    ASSERT_EQ(BN_ModAdd(r, one, one, m, NULL), CRYPT_NULL_INPUT);
+    ASSERT_EQ(BN_ModAdd(r, one, one, zero, opt), CRYPT_BN_ERR_DIVISOR_ZERO);
+    ASSERT_EQ(BN_ModAdd(r, wide, one, m, opt), CRYPT_BN_SPACE_NOT_ENOUGH);
+    ASSERT_EQ(BN_ModAdd(r, one, wide, m, opt), CRYPT_BN_SPACE_NOT_ENOUGH);
+    ASSERT_EQ(BN_ModAdd(NULL, wide, one, m, opt), CRYPT_NULL_INPUT);
+    ASSERT_EQ(BN_ModAdd(r, NULL, wide, m, opt), CRYPT_NULL_INPUT);
+    ASSERT_EQ(BN_ModAdd(r, wide, NULL, m, opt), CRYPT_NULL_INPUT);
+    ASSERT_EQ(BN_ModAdd(r, wide, one, NULL, opt), CRYPT_NULL_INPUT);
+    ASSERT_EQ(BN_ModAdd(r, wide, one, m, NULL), CRYPT_NULL_INPUT);
+    ASSERT_EQ(BN_ModAdd(r, wide, one, zero, opt), CRYPT_BN_ERR_DIVISOR_ZERO);
+
+    ASSERT_EQ(BN_ModSub(NULL, one, one, m, opt), CRYPT_NULL_INPUT);
+    ASSERT_EQ(BN_ModSub(r, one, one, m, NULL), CRYPT_NULL_INPUT);
+    ASSERT_EQ(BN_ModSub(r, one, one, zero, opt), CRYPT_BN_ERR_DIVISOR_ZERO);
+    ASSERT_EQ(BN_ModSub(r, wide, one, m, opt), CRYPT_BN_SPACE_NOT_ENOUGH);
+    ASSERT_EQ(BN_ModSub(r, one, wide, m, opt), CRYPT_BN_SPACE_NOT_ENOUGH);
+    ASSERT_EQ(BN_ModSub(NULL, wide, one, m, opt), CRYPT_NULL_INPUT);
+    ASSERT_EQ(BN_ModSub(r, NULL, wide, m, opt), CRYPT_NULL_INPUT);
+    ASSERT_EQ(BN_ModSub(r, wide, NULL, m, opt), CRYPT_NULL_INPUT);
+    ASSERT_EQ(BN_ModSub(r, wide, one, NULL, opt), CRYPT_NULL_INPUT);
+    ASSERT_EQ(BN_ModSub(r, wide, one, m, NULL), CRYPT_NULL_INPUT);
+    ASSERT_EQ(BN_ModSub(r, wide, one, zero, opt), CRYPT_BN_ERR_DIVISOR_ZERO);
+
+    ASSERT_EQ(BN_ModMulMont(NULL, one, one, mont, opt), CRYPT_NULL_INPUT);
+    ASSERT_EQ(BN_ModMulMont(r, NULL, one, mont, opt), CRYPT_NULL_INPUT);
+    ASSERT_EQ(BN_ModMulMont(r, one, NULL, mont, opt), CRYPT_NULL_INPUT);
+    ASSERT_EQ(BN_ModMulMont(r, one, one, NULL, opt), CRYPT_NULL_INPUT);
+    ASSERT_EQ(BN_ModMulMont(r, one, one, mont, NULL), CRYPT_NULL_INPUT);
+    ASSERT_EQ(BN_ModMulMont(r, wide, one, mont, opt), CRYPT_BN_SPACE_NOT_ENOUGH);
+    ASSERT_EQ(BN_ModMulMont(r, one, wide, mont, opt), CRYPT_BN_SPACE_NOT_ENOUGH);
+
+    ASSERT_EQ(BN_Bn2ArrayConstTime(NULL, limbs, 2), CRYPT_NULL_INPUT);
+    ASSERT_EQ(BN_Bn2ArrayConstTime(one, NULL, 2), CRYPT_NULL_INPUT);
+    ASSERT_EQ(BN_Bn2ArrayConstTime(wide, limbs, 1), CRYPT_BN_SPACE_NOT_ENOUGH);
+    ASSERT_EQ(BN_Bn2ArrayConstTime(wide, limbs, 2), CRYPT_SUCCESS);
+    ASSERT_EQ(limbs[0], 0);
+    ASSERT_EQ(limbs[1], 1);
+    ASSERT_EQ(BN_Bn2ArrayConstTime(zero, limbs, 2), CRYPT_SUCCESS);
+    ASSERT_EQ(limbs[0], 0);
+    ASSERT_EQ(limbs[1], 0);
+
+    /* A legal call after the failures still works and leaves the result reduced. */
+    ASSERT_EQ(BN_ModMulMont(r, one, one, mont, opt), CRYPT_SUCCESS);
+    ASSERT_TRUE(BN_IsOne(r));
+EXIT:
+    TestErrClear();
+    BN_MontDestroy(mont);
+    BN_Destroy(one);
+    BN_Destroy(wide);
+    BN_Destroy(m);
+    BN_Destroy(zero);
+    BN_Destroy(r);
+    BN_OptimizerDestroy(opt);
+#endif
+}
+/* END_CASE */
+
+/**
+ * @test SDV_CRYPTO_BN_MOD_FLAG_DISPATCH_TC001
+ * @brief Check flag-selected paths, aliased outputs and public-width flagged reduction.
+ * @expect Input flags select the constant-time paths; output and modulus flags do not.
+ * @precon Positive modulus and reduced operands for the constant-time contracts.
+ */
+/* BEGIN_CASE */
+void SDV_CRYPTO_BN_MOD_FLAG_DISPATCH_TC001(void)
+{
+    TestMemInit();
+    BN_Optimizer *opt = BN_OptimizerCreate();
+    BN_Optimizer *opt2 = BN_OptimizerCreate();
+    BN_BigNum *m7 = BN_Create(BN_UINT_BITS);
+    BN_BigNum *m11 = BN_Create(BN_UINT_BITS);
+    BN_BigNum *neg2 = BN_Create(BN_UINT_BITS);
+    BN_BigNum *small = BN_Create(BN_UINT_BITS);
+    BN_BigNum *wide = BN_Create(BN_UINT_BITS * 2);
+    BN_BigNum *roomy = BN_Create(BN_UINT_BITS * 4);
+    BN_BigNum *oneLimb = BN_Create(BN_UINT_BITS);
+    BN_BigNum *m15 = BN_Create(BN_UINT_BITS);
+    BN_BigNum *out = BN_Create(BN_UINT_BITS * 2);
+    BN_BigNum *outInv = BN_Create(BN_UINT_BITS);
+    BN_BigNum *a2 = NULL;
+    BN_BigNum *b3 = NULL;
+    BN_BigNum *inPlace = NULL;
+    BN_Mont *mont7 = NULL;
+    ASSERT_TRUE(opt != NULL && opt2 != NULL && m7 != NULL && m11 != NULL && neg2 != NULL && small != NULL &&
+                wide != NULL && roomy != NULL && oneLimb != NULL && m15 != NULL && out != NULL && outInv != NULL);
+    ASSERT_EQ(BN_SetLimb(m7, 7), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_SetLimb(m11, 11), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_SetLimb(neg2, 2), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_SetSign(neg2, true), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_SetLimb(small, 2), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_SetBit(wide, BN_UINT_BITS), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_SetLimb(roomy, 0x1234), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_SetLimb(oneLimb, 0xFFFFFFC5), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_SetLimb(m15, 15), CRYPT_SUCCESS);
+#ifdef HITLS_CRYPTO_ECC
+    mont7 = BN_MontCreate(m7);
+    ASSERT_TRUE(mont7 != NULL);
+#endif
+
+    /* BN_Mod: variable path keeps signed dividend semantics; flags on r or m do not dispatch. */
+    ASSERT_EQ(BN_Mod(out, neg2, m7, opt), CRYPT_SUCCESS);
+    ASSERT_TRUE(BN_IsLimb(out, 5));
+    ASSERT_EQ(BN_SetFlag(out, CRYPT_BN_FLAG_CONSTTIME), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_Mod(out, neg2, m7, opt), CRYPT_SUCCESS);
+    ASSERT_TRUE(BN_IsLimb(out, 5));
+    BN_BigNum m7View = *m7;
+    ASSERT_EQ(BN_SetFlag(&m7View, CRYPT_BN_FLAG_CONSTTIME), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_Mod(out, neg2, &m7View, opt), CRYPT_SUCCESS);
+    ASSERT_TRUE(BN_IsLimb(out, 5));
+    /* The a flag selects the narrow non-negative constant-time path. */
+    ASSERT_EQ(BN_SetFlag(neg2, CRYPT_BN_FLAG_CONSTTIME), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_Mod(out, neg2, m7, opt), CRYPT_INVALID_ARG);
+    TestErrClear();
+
+    /* BN_ModInv: input flag selects the prime inverse; flags on r or m keep the Euclidean path. */
+    ASSERT_EQ(BN_ModInv(outInv, neg2, m11, opt), CRYPT_BN_ERR_DIVISOR_ZERO);
+    TestErrClear();
+    neg2->flag &= (~CRYPT_BN_FLAG_CONSTTIME);
+    ASSERT_EQ(BN_SetFlag(outInv, CRYPT_BN_FLAG_CONSTTIME), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_ModInv(outInv, neg2, m11, opt), CRYPT_SUCCESS);
+    ASSERT_TRUE(BN_IsLimb(outInv, 5));
+    BN_BigNum m11View = *m11;
+    ASSERT_EQ(BN_SetFlag(&m11View, CRYPT_BN_FLAG_CONSTTIME), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_ModInv(outInv, neg2, &m11View, opt), CRYPT_SUCCESS);
+    ASSERT_TRUE(BN_IsLimb(outInv, 5));
+
+    /* RSA blinding keeps flagged composite inputs on the explicit Euclidean inverse. */
+    ASSERT_EQ(BN_SetFlag(small, CRYPT_BN_FLAG_CONSTTIME), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_SetFlag(outInv, CRYPT_BN_FLAG_CONSTTIME), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_ModInvEuclid(outInv, small, m15, opt), CRYPT_SUCCESS);
+    ASSERT_TRUE(BN_IsLimb(outInv, 8));
+    ASSERT_TRUE(BN_IsFlag(small, CRYPT_BN_FLAG_CONSTTIME));
+    ASSERT_TRUE(BN_IsFlag(outInv, CRYPT_BN_FLAG_CONSTTIME));
+    small->flag &= (~CRYPT_BN_FLAG_CONSTTIME);
+    ASSERT_EQ(BN_SetFlag(neg2, CRYPT_BN_FLAG_CONSTTIME), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_ModInvEuclid(outInv, neg2, m11, opt), CRYPT_SUCCESS);
+    ASSERT_TRUE(BN_IsLimb(outInv, 5));
+    neg2->flag &= (~CRYPT_BN_FLAG_CONSTTIME);
+
+    /* BN_ModAdd and BN_ModSub: only operand flags select the fixed-width paths. */
+    ASSERT_EQ(BN_ModAdd(out, wide, small, m7, opt), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_ModSub(out, wide, small, m7, opt), CRYPT_SUCCESS);
+    BN_SetFlag(out, CRYPT_BN_FLAG_CONSTTIME);
+    BN_BigNum m7Flag = *m7;
+    ASSERT_EQ(BN_SetFlag(&m7Flag, CRYPT_BN_FLAG_CONSTTIME), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_ModAdd(out, wide, small, &m7Flag, opt), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_ModSub(out, wide, small, &m7Flag, opt), CRYPT_SUCCESS);
+#ifdef HITLS_CRYPTO_ECC
+    /* Unflagged BN_ModMulMont uses the known variable-time Mont path; input flags select CT. */
+    ASSERT_EQ(BN_ModMulMont(out, wide, small, mont7, opt), CRYPT_INVALID_ARG);
+    TestErrClear();
+    ASSERT_EQ(BN_SetFlag(out, CRYPT_BN_FLAG_CONSTTIME), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_ModMulMont(out, wide, small, mont7, opt), CRYPT_INVALID_ARG);
+    TestErrClear();
+#endif
+    ASSERT_EQ(BN_SetFlag(wide, CRYPT_BN_FLAG_CONSTTIME), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_ModAdd(out, wide, small, m7, opt), CRYPT_BN_SPACE_NOT_ENOUGH);
+    TestErrClear();
+    ASSERT_EQ(BN_ModAdd(out, small, wide, m7, opt), CRYPT_BN_SPACE_NOT_ENOUGH);
+    TestErrClear();
+    ASSERT_EQ(BN_ModSub(out, wide, small, m7, opt), CRYPT_BN_SPACE_NOT_ENOUGH);
+    TestErrClear();
+    ASSERT_EQ(BN_ModSub(out, small, wide, m7, opt), CRYPT_BN_SPACE_NOT_ENOUGH);
+    TestErrClear();
+#ifdef HITLS_CRYPTO_ECC
+    ASSERT_EQ(BN_ModMulMont(out, wide, small, mont7, opt), CRYPT_BN_SPACE_NOT_ENOUGH);
+    TestErrClear();
+    ASSERT_EQ(BN_ModMulMont(out, small, wide, mont7, opt), CRYPT_BN_SPACE_NOT_ENOUGH);
+    TestErrClear();
+#endif
+
+    /* Flagged reduction loops over the public room and masks stale limbs above size. */
+    for (uint32_t i = roomy->size; i < roomy->room; i++) {
+        roomy->data[i] = BN_MASK;
+    }
+    ASSERT_EQ(BN_SetFlag(roomy, CRYPT_BN_FLAG_CONSTTIME), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_Mod(out, roomy, oneLimb, opt), CRYPT_SUCCESS);
+    ASSERT_TRUE(BN_IsLimb(out, 0x1234));
+    ASSERT_EQ(BN_Mod(roomy, roomy, oneLimb, opt), CRYPT_SUCCESS);
+    ASSERT_TRUE(BN_IsLimb(roomy, 0x1234));
+    ASSERT_EQ(BN_Zeroize(roomy), CRYPT_SUCCESS);
+    for (uint32_t i = roomy->size; i < roomy->room; i++) {
+        roomy->data[i] = BN_MASK;
+    }
+    ASSERT_EQ(BN_Mod(out, roomy, oneLimb, opt), CRYPT_SUCCESS);
+    ASSERT_TRUE(BN_IsZero(out));
+
+    /* In-place constant-time add, subtract and inverse on reduced operands. */
+    a2 = BN_Create(BN_UINT_BITS);
+    b3 = BN_Create(BN_UINT_BITS);
+    inPlace = BN_Create(BN_UINT_BITS);
+    ASSERT_TRUE(a2 != NULL && b3 != NULL && inPlace != NULL);
+    ASSERT_EQ(BN_SetLimb(a2, 2), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_SetLimb(b3, 3), CRYPT_SUCCESS);
+#ifdef HITLS_CRYPTO_ECC
+    ASSERT_EQ(BN_Copy(inPlace, a2), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_ModMulMont(inPlace, inPlace, b3, mont7, opt), CRYPT_SUCCESS);
+    ASSERT_TRUE(BN_IsLimb(inPlace, 6));
+    ASSERT_EQ(BN_Copy(inPlace, b3), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_ModMulMont(inPlace, a2, inPlace, mont7, opt), CRYPT_SUCCESS);
+    ASSERT_TRUE(BN_IsLimb(inPlace, 6));
+#endif
+    ASSERT_EQ(BN_SetFlag(a2, CRYPT_BN_FLAG_CONSTTIME), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_Copy(inPlace, a2), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_SetFlag(inPlace, CRYPT_BN_FLAG_CONSTTIME), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_ModAdd(inPlace, inPlace, b3, m7, opt), CRYPT_SUCCESS);
+    ASSERT_TRUE(BN_IsLimb(inPlace, 5));
+    ASSERT_EQ(BN_Copy(inPlace, b3), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_SetFlag(inPlace, CRYPT_BN_FLAG_CONSTTIME), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_ModAdd(inPlace, a2, inPlace, m7, opt), CRYPT_SUCCESS);
+    ASSERT_TRUE(BN_IsLimb(inPlace, 5));
+    ASSERT_EQ(BN_Copy(inPlace, a2), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_SetFlag(inPlace, CRYPT_BN_FLAG_CONSTTIME), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_ModSub(inPlace, inPlace, b3, m7, opt), CRYPT_SUCCESS);
+    ASSERT_TRUE(BN_IsLimb(inPlace, 6));
+    ASSERT_EQ(BN_SetLimb(inPlace, 2), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_SetFlag(inPlace, CRYPT_BN_FLAG_CONSTTIME), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_ModInv(inPlace, inPlace, m11, opt), CRYPT_SUCCESS);
+    ASSERT_TRUE(BN_IsLimb(inPlace, 6));
+    /* Reused optimizer temporaries must not inherit a previous CONSTTIME flag. */
+    ASSERT_EQ(BN_SetFlag(small, CRYPT_BN_FLAG_CONSTTIME), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_ModInv(outInv, small, m11, opt2), CRYPT_SUCCESS);
+    small->flag &= (~CRYPT_BN_FLAG_CONSTTIME);
+    ASSERT_EQ(OptimizerStart(opt2), CRYPT_SUCCESS);
+    for (uint32_t i = 0; i < 4; i++) {
+        BN_BigNum *tmp = OptimizerGetBn(opt2, 1);
+        ASSERT_TRUE(tmp != NULL);
+        ASSERT_TRUE(BN_IsFlag(tmp, CRYPT_BN_FLAG_CONSTTIME) == false);
+    }
+    OptimizerEnd(opt2);
+    ASSERT_TRUE(TestIsErrStackEmpty());
+EXIT:
+    TestErrClear();
+    BN_Destroy(a2);
+    BN_Destroy(b3);
+    BN_Destroy(inPlace);
+    BN_Destroy(m7);
+    BN_Destroy(m11);
+    BN_Destroy(neg2);
+    BN_Destroy(small);
+    BN_Destroy(wide);
+    BN_Destroy(roomy);
+    BN_Destroy(oneLimb);
+    BN_Destroy(m15);
+    BN_Destroy(out);
+    BN_Destroy(outInv);
+    BN_MontDestroy(mont7);
+    BN_OptimizerDestroy(opt2);
+    BN_OptimizerDestroy(opt);
 }
 /* END_CASE */

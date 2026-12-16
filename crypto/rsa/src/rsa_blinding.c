@@ -139,8 +139,8 @@ int32_t RSA_BlindCreateParam(void *libCtx, RSA_Blind *b, BN_BigNum *e, BN_BigNum
         goto END;
     }
 
-    // b->rInv = inverse_mod(r, n)
-    ret = BN_ModInv(b->rInv, b->r, n, opt);
+    // b->rInv = inverse_mod(r, n), with the flagged composite inputs kept on the Euclidean path.
+    ret = BN_ModInvEuclid(b->rInv, b->r, n, opt);
     if (ret != CRYPT_SUCCESS) {
         BSL_ERR_PUSH_ERROR(ret);
         goto END;

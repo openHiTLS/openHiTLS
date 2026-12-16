@@ -120,8 +120,6 @@ typedef struct {
     int32_t (*pointDouble)(const ECC_Para *para, ECC_Point *r, const ECC_Point *a);
     // point Multi-double Calculate r = (2^m)*a, a can be the jacobi coordinate.
     int32_t (*pointMultDouble)(const ECC_Para *para, ECC_Point *r, const ECC_Point *a, uint32_t m);
-    // Module inverse
-    int32_t (*modInv)(BN_BigNum *r, const BN_BigNum *a, const BN_BigNum *p, BN_Optimizer *opt);
     // Convert the point information to affine coordinates.
     int32_t (*point2Affine)(const ECC_Para *para, ECC_Point *r, const ECC_Point *a);
     // Calculate r = (a*b) % mod
@@ -386,18 +384,6 @@ int32_t ECP_NistPointAdd(const ECC_Para *para, ECC_Point *r, const ECC_Point *a,
  * @retval For details about other errors, see crypt_errno.h
  */
 int32_t ECP_GetEncodeDataLen(const ECC_Para *para, ECC_Point *pt, CRYPT_PKEY_PointFormat format, uint32_t *dataLen);
-
-/**
- * @brief   Calculate r = 1/a mod para->n
- *
- * @param   para [IN] Curve parameter information
- * @param   r [OUT] Output modulus inverse value
- * @param   a [IN] BigNum that needs to be inverted.
- *
- * @retval CRYPT_SUCCESS    set successfully
- * @retval For details about other errors, see crypt_errno.h
- */
-int32_t ECP_ModOrderInv(const ECC_Para *para, BN_BigNum *r, const BN_BigNum *a);
 
 #ifdef HITLS_CRYPTO_CURVE_MONT
 

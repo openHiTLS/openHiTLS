@@ -1631,13 +1631,4 @@ ERR:
     return ret;
 }
 
-int32_t ECP256_ModOrderInv(const ECC_Para *para, BN_BigNum *r, const BN_BigNum *a)
-{
-    if (BN_IsZero(a)) {
-        BSL_ERR_PUSH_ERROR(CRYPT_ECC_INVERSE_INPUT_ZERO);
-        return CRYPT_ECC_INVERSE_INPUT_ZERO;
-    }
-    return ECP_ModOrderInv(para, r, a);
-}
-
 #endif /* defined(HITLS_CRYPTO_CURVE_NISTP256) && defined(HITLS_CRYPTO_NIST_USE_ACCEL) */

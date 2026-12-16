@@ -627,6 +627,56 @@ AARCH64_AUTIASP
 	ret
 CRYPT_AARCH64_FUNC_END(ECP_Sm2FromMont)
 
+### C-callable Montgomery multiply: r = a * b / R mod p ###
+CRYPT_AARCH64_FUNC_START(ECP_Sm2MontMul)
+AARCH64_PACIASP
+	stp		x29, x30,[sp, #-32]!
+	add		x29,sp, #0
+	stp		x19, x20,[sp, #16]
+
+	ldr	    x3,[x2]
+
+	ldp		x4, x5,[x1]
+	ldp		x6, x7,[x1, #16]
+
+    CRYPT_AARCH64_GET_RELA(x14, .Lpoly+8)
+	ldr	    x14,[x14]
+
+    CRYPT_AARCH64_GET_RELA(x15, .Lpoly+24)
+	ldr	    x15,[x15]
+
+	bl CRYPT_AARCH64_SYM(ECP_Sm2MulMont)
+
+	ldp		x19, x20,[sp, #16]
+	ldp		x29, x30,[sp], #32
+AARCH64_AUTIASP
+	ret
+CRYPT_AARCH64_FUNC_END(ECP_Sm2MontMul)
+
+### C-callable Montgomery square: r = a^2 / R mod p ###
+CRYPT_AARCH64_FUNC_START(ECP_Sm2MontSqr)
+AARCH64_PACIASP
+	stp		x29, x30,[sp, #-32]!
+	add		x29,sp, #0
+	stp		x19, x20,[sp, #16]
+
+	ldp		x4, x5,[x1]
+	ldp		x6, x7,[x1, #16]
+
+    CRYPT_AARCH64_GET_RELA(x14, .Lpoly+8)
+	ldr	    x14,[x14]
+
+    CRYPT_AARCH64_GET_RELA(x15, .Lpoly+24)
+	ldr	    x15,[x15]
+
+	bl CRYPT_AARCH64_SYM(ECP_Sm2SqrMont)
+
+	ldp		x19, x20,[sp, #16]
+	ldp		x29, x30,[sp], #32
+AARCH64_AUTIASP
+	ret
+CRYPT_AARCH64_FUNC_END(ECP_Sm2MontSqr)
+
 CRYPT_AARCH64_LOCAL_FUNC_START(ECP_Sm2MulMont)
 AARCH64_PACIASP
 

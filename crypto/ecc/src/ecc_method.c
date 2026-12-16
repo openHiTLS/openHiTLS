@@ -43,11 +43,9 @@ static const ECC_Method EC_METHOD_NIST = {
     .pointAddAffine = ECP_NistPointAddAffine,
     .pointDouble = ECP_NistPointDouble,
     .pointMultDouble = ECP_NistPointMultDouble,
-    .modInv = BN_ModInv,
     .point2Affine = ECP_Point2Affine,
     .bnModNistEccMul = BN_ModNistEccMul,
     .bnModNistEccSqr = BN_ModNistEccSqr,
-    .modOrdInv = ECP_ModOrderInv,
     .pointAdd = ECP_NistPointAdd,
 };
 #endif
@@ -60,11 +58,9 @@ static const ECC_Method EC_METHOD_NIST_MONT = {
     .pointMulFast = ECP_PointMulFast,
     .pointDouble = ECP_NistPointDoubleMont,
     .pointMultDouble = ECP_NistPointMultDoubleMont,
-    .modInv = BN_ModInv,
     .point2Affine = ECP_Point2AffineMont,
     .bnModNistEccMul = BN_EcPrimeMontMul,
     .bnModNistEccSqr = BN_EcPrimeMontSqr,
-    .modOrdInv = ECP_ModOrderInv,
     .pointAdd = ECP_NistPointAddMont,
     .pointAddAffine = ECP_NistPointAddAffineMont,
     .bnMontEnc = BnMontEnc,
@@ -81,7 +77,6 @@ static const ECC_Method EC_METHOD_SM2_ASM = {
     .pointAddAffine = ECP_Sm2PointAddAffine,
     .pointDouble = ECP_Sm2PointDouble,
     .pointMultDouble = ECP_NistPointMultDouble,
-    .modInv = BN_ModInv,
     .point2Affine = ECP_Sm2Point2Affine,
     .bnModNistEccMul = BN_ModSm2EccMul,
     .bnModNistEccSqr = BN_ModSm2EccSqr,
@@ -98,11 +93,9 @@ static const ECC_Method EC_METHOD_SM2_NIST = {
     .pointAddAffine = ECP_NistPointAddAffine,
     .pointDouble = ECP_NistPointDouble,
     .pointMultDouble = ECP_NistPointMultDouble,
-    .modInv = BN_ModInv,
     .point2Affine = ECP_Point2Affine,
     .bnModNistEccMul = BN_ModSm2EccMul,
     .bnModNistEccSqr = BN_ModSm2EccSqr,
-    .modOrdInv = ECP_ModOrderInv,
     .pointAdd = ECP_NistPointAdd,
 };
 #endif
@@ -116,11 +109,9 @@ static const ECC_Method EC_METHOD_PRIME_MONT = {
     .pointDouble = ECP_PrimePointDoubleMont,
     .pointMulFast = ECP_PointMulMont,
     .pointMultDouble = ECP_PrimePointMultDoubleMont,
-    .modInv = BN_ModInv,
     .point2Affine = ECP_Point2AffineMont,
     .bnModNistEccMul = BN_EcPrimeMontMul,
     .bnModNistEccSqr = BN_EcPrimeMontSqr,
-    .modOrdInv = ECP_ModOrderInv,
     .pointAdd = ECP_PrimePointAddMont,
     .pointAddAffine = ECP_PrimePointAddAffineMont,
     .bnMontEnc = BnMontEnc,
@@ -137,11 +128,9 @@ static const ECC_Method EC_METHOD_NIST_P224 = {
     .pointAddAffine = ECP_NistPointAddAffine,
     .pointDouble = ECP_NistPointDouble,
     .pointMultDouble = ECP_NistPointMultDouble,
-    .modInv = BN_ModInv,
     .point2Affine = ECP224_Point2Affine,
     .bnModNistEccMul = BN_ModNistEccMul,
     .bnModNistEccSqr = BN_ModNistEccSqr,
-    .modOrdInv = ECP_ModOrderInv,
     .pointAdd = ECP_NistPointAdd,
 };
 #endif
@@ -154,11 +143,9 @@ static const ECC_Method EC_METHOD_NIST_P521 = {
     .pointAddAffine = ECP_NistPointAddAffine,
     .pointDouble = ECP_NistPointDouble,
     .pointMultDouble = ECP_NistPointMultDouble,
-    .modInv = BN_ModInv,
     .point2Affine = ECP521_Point2Affine,
     .bnModNistEccMul = BN_ModNistEccMul,
     .bnModNistEccSqr = BN_ModNistEccSqr,
-    .modOrdInv = ECP_ModOrderInv,
     .pointAdd = ECP_NistPointAdd,
 };
 #endif
@@ -174,11 +161,12 @@ static const ECC_Method EC_METHOD_NIST_P256 = {
     .pointAddAffine = ECP_NistPointAddAffine,
     .pointDouble = ECP_NistPointDouble,
     .pointMultDouble = ECP_NistPointMultDouble,
-    .modInv = BN_ModInv,
     .point2Affine = ECP256_Point2Affine,
     .bnModNistEccMul = BN_ModNistEccMul,
     .bnModNistEccSqr = BN_ModNistEccSqr,
+#if defined(HITLS_CRYPTO_CURVE_NISTP256_ASM) && defined(HITLS_CRYPTO_NIST_ECC_ACCELERATE)
     .modOrdInv = ECP256_ModOrderInv,
+#endif
     .pointAdd = ECP_NistPointAdd,
 };
 #endif

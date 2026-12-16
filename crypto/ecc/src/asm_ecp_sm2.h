@@ -21,6 +21,7 @@
 
 #include <stdint.h>
 #include "crypt_bn.h"
+#include "crypt_ecc.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -30,7 +31,6 @@ extern "C" {
 #define SM2_BITSOFBYTES 8
 #define SM2_BYTES_NUM 32
 #define SM2_LIMBS      (SM2_BYTES_NUM / sizeof(BN_UINT)) /* = 4 or 8 */
-
 typedef struct SM2_point {
     BN_UINT x[SM2_LIMBS];
     BN_UINT y[SM2_LIMBS];
@@ -48,6 +48,10 @@ void ECP_Sm2Mul(BN_UINT *r, const BN_UINT *a, const BN_UINT *b);
 void ECP_Sm2Sqr(BN_UINT *r, const BN_UINT *a);
 /* sub: r = p - b */
 void ECP_Sm2Neg(BN_UINT *r, const BN_UINT *b);
+/* Montgomery mul: r = a*b/R mod p, for operands already in Montgomery form */
+void ECP_Sm2MontMul(BN_UINT *r, const BN_UINT *a, const BN_UINT *b);
+/* Montgomery sqr: r = a^2/R mod p */
+void ECP_Sm2MontSqr(BN_UINT *r, const BN_UINT *a);
 
 const BN_UINT *ECP_Sm2Precomputed(void);
 

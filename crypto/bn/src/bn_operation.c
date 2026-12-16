@@ -30,6 +30,17 @@
 
 #define SMALL_CONQUER_SIZE 8
 
+static inline bool ModConstTimeInput(const BN_BigNum *a)
+{
+    return a != NULL && BN_IsFlag(a, CRYPT_BN_FLAG_CONSTTIME);
+}
+
+static int32_t ModAddConstTime(BN_BigNum *r, const BN_BigNum *a, const BN_BigNum *b, const BN_BigNum *mod,
+    BN_Optimizer *opt);
+static int32_t ModSubConstTime(BN_BigNum *r, const BN_BigNum *a, const BN_BigNum *b, const BN_BigNum *mod,
+    BN_Optimizer *opt);
+static int32_t ModConstTime(BN_BigNum *r, const BN_BigNum *a, const BN_BigNum *m, BN_Optimizer *opt);
+
 int32_t BN_Cmp(const BN_BigNum *a, const BN_BigNum *b)
 {
     if (a == NULL || b == NULL) {
@@ -89,13 +100,9 @@ int32_t BN_AddLimb(BN_BigNum *r, const BN_BigNum *a, BN_UINT w)
             return ret;
         }
         BN_UINT carry = BinInc(r->data, a->data, a->size, w);
-        if (carry != 0) {
-            uint32_t size = a->size;
-            r->size = size + 1;
-            r->data[size] = carry;
-        } else {
-            r->size = a->size;
-        }
+        // The carry decides the size, so write both without a branch.
+        r->data[a->size] = carry;
+        r->size = a->size + (uint32_t)(carry != 0);
         r->sign = false;
         return CRYPT_SUCCESS;
     }
@@ -520,7 +527,7 @@ FREE_XTMP:
     return ret;
 }
 
-int32_t BN_Mod(BN_BigNum *r, const BN_BigNum *a, const BN_BigNum *m, BN_Optimizer *opt)
+int32_t BnModNormal(BN_BigNum *r, const BN_BigNum *a, const BN_BigNum *m, BN_Optimizer *opt)
 {
     // check input parameters
     if (r == NULL || a == NULL || m == NULL || opt == NULL) {
@@ -569,6 +576,14 @@ int32_t BN_Mod(BN_BigNum *r, const BN_BigNum *a, const BN_BigNum *m, BN_Optimize
     }
     OptimizerEnd(opt);
     return ret;
+}
+
+int32_t BN_Mod(BN_BigNum *r, const BN_BigNum *a, const BN_BigNum *m, BN_Optimizer *opt)
+{
+    if (ModConstTimeInput(a)) {
+        return ModConstTime(r, a, m, opt);
+    }
+    return BnModNormal(r, a, m, opt);
 }
 
 int32_t BN_ModLimb(BN_UINT *r, const BN_BigNum *a, const BN_UINT m)
@@ -620,6 +635,9 @@ int32_t ModBaseInputCheck(BN_BigNum *r, const BN_BigNum *a, const BN_BigNum *b,
 
 int32_t BN_ModSub(BN_BigNum *r, const BN_BigNum *a, const BN_BigNum *b, const BN_BigNum *mod, BN_Optimizer *opt)
 {
+    if (ModConstTimeInput(a) || ModConstTimeInput(b)) {
+        return ModSubConstTime(r, a, b, mod, opt);
+    }
     int32_t ret = ModBaseInputCheck(r, a, b, mod, opt);
     if (ret != CRYPT_SUCCESS) {
         return ret;
@@ -649,6 +667,9 @@ ERR:
 
 int32_t BN_ModAdd(BN_BigNum *r, const BN_BigNum *a, const BN_BigNum *b, const BN_BigNum *mod, BN_Optimizer *opt)
 {
+    if (ModConstTimeInput(a) || ModConstTimeInput(b)) {
+        return ModAddConstTime(r, a, b, mod, opt);
+    }
     int32_t ret = ModBaseInputCheck(r, a, b, mod, opt);
     if (ret != CRYPT_SUCCESS) {
         return ret;
@@ -958,5 +979,159 @@ int32_t BN_SwapWithMask(BN_BigNum *a, BN_BigNum *b, BN_UINT mask)
     return CRYPT_SUCCESS;
 }
 #endif // HITLS_CRYPTO_ECC
+
+int32_t BN_Bn2ArrayConstTime(const BN_BigNum *a, BN_UINT *dst, uint32_t words)
+{
+    if (a == NULL || dst == NULL) {
+        BSL_ERR_PUSH_ERROR(CRYPT_NULL_INPUT);
+        return CRYPT_NULL_INPUT;
+    }
+    // A valid operand never has more limbs than words, so the outcome of this guard is not secret.
+    uint32_t tooWide = Uint32ConstTimeGt(a->size, words);
+    if (tooWide != 0) {
+        BSL_ERR_PUSH_ERROR(CRYPT_BN_SPACE_NOT_ENOUGH);
+        return CRYPT_BN_SPACE_NOT_ENOUGH;
+    }
+    BnReadLimbsConsttime(dst, a, words);
+    return CRYPT_SUCCESS;
+}
+
+#define MOD_CT_STACK_LIMBS 16
+
+static int32_t ModConstTimePrepare(BN_BigNum *r, const BN_BigNum *a, const BN_BigNum *b,
+    const BN_BigNum *mod, const BN_Optimizer *opt, BN_UINT **scratch)
+{
+    if (r == NULL || a == NULL || b == NULL || mod == NULL || opt == NULL) {
+        BSL_ERR_PUSH_ERROR(CRYPT_NULL_INPUT);
+        return CRYPT_NULL_INPUT;
+    }
+    if (BN_IsZero(mod)) {
+        BSL_ERR_PUSH_ERROR(CRYPT_BN_ERR_DIVISOR_ZERO);
+        return CRYPT_BN_ERR_DIVISOR_ZERO;
+    }
+    // The operands are read as mod->size limbs; a wider operand cannot be below mod. A valid operand never
+    // has more limbs than mod, so the outcome of this guard is not secret even when the limb counts are.
+    uint32_t tooWide = Uint32ConstTimeGt(a->size, mod->size) | Uint32ConstTimeGt(b->size, mod->size);
+    if (tooWide != 0) {
+        BSL_ERR_PUSH_ERROR(CRYPT_BN_SPACE_NOT_ENOUGH);
+        return CRYPT_BN_SPACE_NOT_ENOUGH;
+    }
+    int32_t ret = BnExtend(r, mod->size);
+    if (ret != CRYPT_SUCCESS) {
+        return ret;
+    }
+    if (mod->size > MOD_CT_STACK_LIMBS) {
+        *scratch = BSL_SAL_Malloc(mod->size * sizeof(BN_UINT));
+        RETURN_RET_IF(*scratch == NULL, CRYPT_MEM_ALLOC_FAIL);
+    }
+    return CRYPT_SUCCESS;
+}
+
+static inline void ModConstTimeFinish(BN_BigNum *r, BN_UINT *scratch, uint32_t words, BN_UINT keepScratch)
+{
+    BN_UINT *data = r->data;
+    uint32_t size = 0;
+    for (uint32_t i = 0; i < words; i++) {
+        BN_UINT limb = (keepScratch & scratch[i]) | (~keepScratch & data[i]);
+        data[i] = limb;
+        ((volatile BN_UINT *)scratch)[i] = 0;
+        uint32_t zero = (uint32_t)BN_IsZeroUintConsttime(limb);
+        size = Uint32ConstTimeSelect(zero, size, i + 1);
+    }
+    r->size = size;
+    r->sign = false;
+    if (words > MOD_CT_STACK_LIMBS) {
+        BSL_SAL_ClearFree(scratch, words * sizeof(BN_UINT));
+    }
+}
+
+// Read by public capacity and mask limbs above the significant size.
+static inline BN_UINT ModConstTimeLimb(const BN_BigNum *a, uint32_t i)
+{
+    BN_UINT mask = (BN_UINT)0 - (BN_UINT)((i - a->size) >> 31);
+    return (i < a->room) ? a->data[i] & mask : 0;
+}
+
+static int32_t ModAddConstTime(BN_BigNum *r, const BN_BigNum *a, const BN_BigNum *b, const BN_BigNum *mod,
+    BN_Optimizer *opt)
+{
+    BN_UINT stack[MOD_CT_STACK_LIMBS] ALIGN32;
+    BN_UINT *sum = stack;
+    int32_t ret = ModConstTimePrepare(r, a, b, mod, opt, &sum);
+    if (ret != CRYPT_SUCCESS) {
+        return ret;
+    }
+    uint32_t words = mod->size;
+    BN_UINT carry = 0;
+    for (uint32_t i = 0; i < words; i++) {
+        BN_UINT ta = ModConstTimeLimb(a, i);
+        BN_UINT tb = ModConstTimeLimb(b, i);
+        ADD_ABC(carry, sum[i], tb, ta, carry);
+    }
+    // Keep the sum if it is below the modulus. See OpenSSL bn_mod_add_fixed_top.
+    BN_UINT keep = carry - BinSub(r->data, sum, mod->data, words);
+    ModConstTimeFinish(r, sum, words, keep);
+    return CRYPT_SUCCESS;
+}
+
+static int32_t ModSubConstTime(BN_BigNum *r, const BN_BigNum *a, const BN_BigNum *b, const BN_BigNum *mod,
+    BN_Optimizer *opt)
+{
+    BN_UINT stack[MOD_CT_STACK_LIMBS] ALIGN32;
+    BN_UINT *diff = stack;
+    int32_t ret = ModConstTimePrepare(r, a, b, mod, opt, &diff);
+    if (ret != CRYPT_SUCCESS) {
+        return ret;
+    }
+    uint32_t words = mod->size;
+    BN_UINT borrow = 0;
+    for (uint32_t i = 0; i < words; i++) {
+        BN_UINT ta = ModConstTimeLimb(a, i);
+        BN_UINT tb = ModConstTimeLimb(b, i);
+        SUB_ABC(borrow, diff[i], ta, tb, borrow);
+    }
+    (void)BinAdd(r->data, diff, mod->data, words);
+    ModConstTimeFinish(r, diff, words, borrow - (BN_UINT)1);
+    return CRYPT_SUCCESS;
+}
+
+static int32_t ModConstTime(BN_BigNum *r, const BN_BigNum *a, const BN_BigNum *m, BN_Optimizer *opt)
+{
+    RETURN_RET_IF(r == NULL || a == NULL || m == NULL || opt == NULL, CRYPT_NULL_INPUT);
+    RETURN_RET_IF(BN_IsZero(m), CRYPT_BN_ERR_DIVISOR_ZERO);
+    RETURN_RET_IF(a->sign || m->sign, CRYPT_INVALID_ARG);
+    uint32_t mSize = m->size;
+    int32_t ret = BnExtend(r, mSize);
+    if (ret != CRYPT_SUCCESS) {
+        return ret;
+    }
+    ret = OptimizerStart(opt);
+    if (ret != CRYPT_SUCCESS) {
+        return ret;
+    }
+    BN_BigNum *rem = OptimizerGetBn(opt, mSize + 1);
+    BN_BigNum *tmp = OptimizerGetBn(opt, mSize);
+    if (rem == NULL || tmp == NULL) {
+        OptimizerEnd(opt);
+        BSL_ERR_PUSH_ERROR(CRYPT_BN_OPTIMIZER_GET_FAIL);
+        return CRYPT_BN_OPTIMIZER_GET_FAIL;
+    }
+    // Bound the loop by the public capacity; BN_Bits(a) would disclose the secret magnitude.
+    uint32_t bits = a->room * BN_UINT_BITS;
+    for (uint32_t bit = bits; bit > 0; bit--) {
+        (void)BinLshift(rem->data, rem->data, mSize, 1);
+        rem->data[0] |= (BN_UINT)BN_GetBit(a, bit - 1);
+        /* A carry from doubling also requires subtraction. */
+        BN_UINT borrow = BinSub(tmp->data, rem->data, m->data, mSize);
+        BN_UINT geq = rem->data[mSize] | (borrow ^ 1);
+        BN_UINT mask = (BN_UINT)0 - geq;
+        BinSelectByMaskConsttime(rem->data, tmp->data, rem->data, mSize, mask);
+    }
+    memcpy(r->data, rem->data, mSize * sizeof(BN_UINT));
+    r->size = BinFixSizeConsttime(r->data, mSize);
+    r->sign = false;
+    OptimizerEnd(opt);
+    return CRYPT_SUCCESS;
+}
 
 #endif /* HITLS_CRYPTO_BN */

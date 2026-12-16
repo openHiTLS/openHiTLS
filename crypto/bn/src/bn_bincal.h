@@ -37,7 +37,7 @@ extern "c" {
 #define ADD_AB(carry, r, a, b)       \
     do {                             \
         BN_UINT macroTmpT = (a) + (b);     \
-        (carry) = macroTmpT < (a) ? 1 : 0; \
+        (carry) = (BN_UINT)(macroTmpT < (a)); \
         (r) = macroTmpT;                   \
     } while (0)
 
@@ -45,7 +45,7 @@ extern "c" {
 #define SUB_AB(borrow, r, a, b)         \
     do {                                \
         BN_UINT macroTmpT = (a) - (b);        \
-        (borrow) = ((a) < (b)) ? 1 : 0; \
+        (borrow) = (BN_UINT)((a) < (b)); \
         (r) = macroTmpT;                      \
     } while (0)
 
@@ -53,8 +53,8 @@ extern "c" {
 #define SUB_ABC(borrow, r, a, b, c)         \
     do {                                    \
         BN_UINT macroTmpS = (a) - (b);            \
-        BN_UINT macroTmpB = ((a) < (b)) ? 1 : 0;  \
-        macroTmpB += (macroTmpS < (c)) ? 1 : 0;         \
+        BN_UINT macroTmpB = (BN_UINT)((a) < (b)); \
+        macroTmpB += (BN_UINT)(macroTmpS < (c));        \
         (r) = macroTmpS - (c);                    \
         borrow = macroTmpB;                       \
     } while (0)
@@ -133,25 +133,26 @@ do {                                            \
     BN_UINT macroTmpX1 = macroTmpAl * macroTmpBh;                 \
     BN_UINT macroTmpX0 = macroTmpAl * macroTmpBl;                 \
     (r) += (c);                                 \
-    (c) = ((r) < (c)) ? 1 : 0;                  \
+    (c) = (BN_UINT)((r) < (c));                 \
     macroTmpX1 += macroTmpX2;                               \
-    (c) += (macroTmpX1 < macroTmpX2) ? BN_UINT_HC : 0;      \
+    BN_UINT macroTmpW = (BN_UINT)(macroTmpX1 < macroTmpX2); \
+    (c) += macroTmpW * BN_UINT_HC; \
     macroTmpX2 = macroTmpX0;                                \
     macroTmpX0 += macroTmpX1 << BN_UINT_HALF_BITS;        \
-    (c) += (macroTmpX0 < macroTmpX2) ? 1 : 0;               \
+    (c) += (BN_UINT)(macroTmpX0 < macroTmpX2);              \
     (c) += BN_UINT_HI(macroTmpX1);                    \
     (c) += macroTmpX3;                                \
     (r) += macroTmpX0;                                \
-    (c) += ((r) < macroTmpX0) ? 1 : 0;                \
+    (c) += (BN_UINT)((r) < macroTmpX0);               \
 } while (0)
 
 /* r = a + b + c, input 'carry' means carry. Note that a and carry cannot be the same variable. */
 #define ADD_ABC(carry, r, a, b, c)      \
     do {                                \
         BN_UINT macroTmpS = (b) + (c);        \
-        carry = (macroTmpS < (c)) ? 1 : 0;    \
+        carry = (BN_UINT)(macroTmpS < (c));   \
         (r) = macroTmpS + (a);                \
-        carry += ((r) < macroTmpS) ? 1 : 0;   \
+        carry += (BN_UINT)((r) < macroTmpS);  \
     } while (0)
 
 BN_UINT BinAdd(BN_UINT *r, const BN_UINT *a, const BN_UINT *b, uint32_t n);

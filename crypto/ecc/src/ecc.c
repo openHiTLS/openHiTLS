@@ -86,9 +86,10 @@ void ECC_FreePoint(ECC_Point *pt)
     if (pt == NULL) {
         return;
     }
-    BSL_SAL_ClearFree((void *)(pt->x.data), pt->x.size * sizeof(BN_UINT));
-    BSL_SAL_ClearFree((void *)(pt->y.data), pt->y.size * sizeof(BN_UINT));
-    BSL_SAL_ClearFree((void *)(pt->z.data), pt->z.size * sizeof(BN_UINT));
+    // Wipe the whole allocation: the limb count may be derived from secret data and stale limbs may sit above it.
+    BSL_SAL_ClearFree((void *)(pt->x.data), pt->x.room * sizeof(BN_UINT));
+    BSL_SAL_ClearFree((void *)(pt->y.data), pt->y.room * sizeof(BN_UINT));
+    BSL_SAL_ClearFree((void *)(pt->z.data), pt->z.room * sizeof(BN_UINT));
     BSL_SAL_Free(pt);
 }
 
@@ -142,7 +143,6 @@ ECC_Point *ECC_DupPoint(const ECC_Point *pt)
     return newPt;
 }
 
-// Convert to Cartesian coordinates
 int32_t ECC_GetPoint(const ECC_Para *para, ECC_Point *pt, CRYPT_Data *x, CRYPT_Data *y)
 {
     int32_t ret;
@@ -171,10 +171,10 @@ int32_t ECC_GetPoint(const ECC_Para *para, ECC_Point *pt, CRYPT_Data *x, CRYPT_D
     if (!BN_IsOne(&pt->z)) {
         GOTO_ERR_IF(para->method->point2Affine(para, pt, pt), ret);
     }
-    GOTO_ERR_IF(BN_Bn2BinFixZero(&pt->x, x->data, pBytes), ret);
+    GOTO_ERR_IF_EX(BN_Bn2BinFixZero(&pt->x, x->data, pBytes), ret);
     x->len = pBytes;
     if (y != NULL) {
-        GOTO_ERR_IF(BN_Bn2BinFixZero(&pt->y, y->data, pBytes), ret);
+        GOTO_ERR_IF_EX(BN_Bn2BinFixZero(&pt->y, y->data, pBytes), ret);
         y->len = pBytes;
     }
 ERR:
@@ -234,6 +234,8 @@ int32_t ECC_GetPointDataX(const ECC_Para *para, ECC_Point *pt, BN_BigNum *x)
         BSL_ERR_PUSH_ERROR(CRYPT_ECC_NOT_SUPPORT);
         return CRYPT_ECC_NOT_SUPPORT;
     }
+    // A mul output has z == 1 by construction (Montgomery ladder) or a random Jacobian z
+    // (ECP_PointMul), so this shortcut keeps one fixed direction per producer.
     if (!BN_IsOne(&pt->z)) {
         GOTO_ERR_IF(para->method->point2Affine(para, pt, pt), ret);
     }
@@ -418,15 +420,23 @@ int32_t ECC_PointCheck(const ECC_Point *pt)
 
 int32_t ECC_ModOrderInv(const ECC_Para *para, BN_BigNum *r, const BN_BigNum *a)
 {
-    if (para == NULL || r == NULL || a == NULL) {
+    if (para == NULL || para->n == NULL || r == NULL || a == NULL) {
         BSL_ERR_PUSH_ERROR(CRYPT_NULL_INPUT);
         return CRYPT_NULL_INPUT;
     }
-    if (para->method->modOrdInv == NULL) {
-        BSL_ERR_PUSH_ERROR(CRYPT_ECC_NOT_SUPPORT);
-        return CRYPT_ECC_NOT_SUPPORT;
+    bool consttime = BN_IsFlag(a, CRYPT_BN_FLAG_CONSTTIME);
+    if (!consttime && para->method->modOrdInv != NULL) {
+        return para->method->modOrdInv(para, r, a);
     }
-    return para->method->modOrdInv(para, r, a);
+    // Public callers, such as verify, use the variable-time Euclidean path when the input is not flagged.
+    BN_Optimizer *opt = BN_OptimizerCreate();
+    if (opt == NULL) {
+        BSL_ERR_PUSH_ERROR(CRYPT_MEM_ALLOC_FAIL);
+        return CRYPT_MEM_ALLOC_FAIL;
+    }
+    int32_t ret = BN_ModInv(r, a, para->n, opt);
+    BN_OptimizerDestroy(opt);
+    return ret;
 }
 
 int32_t ECC_PointToMont(const ECC_Para *para, ECC_Point *pt, BN_Optimizer *opt)

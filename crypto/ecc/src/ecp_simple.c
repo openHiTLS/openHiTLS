@@ -88,26 +88,37 @@ int32_t ECP_Point2Affine(const ECC_Para *para, ECC_Point *r, const ECC_Point *pt
 {
     int32_t ret;
     uint32_t bits = BN_Bits(para->p);
+    BN_BigNum z = pt->z;
     BN_Optimizer *opt = BN_OptimizerCreate();
-    BN_BigNum *zz = BN_Create(bits);
-    BN_BigNum *inv = BN_Create(bits);
-    if (opt == NULL || zz == NULL || inv == NULL) {
+    RETURN_RET_IF(opt == NULL, CRYPT_MEM_ALLOC_FAIL);
+
+    BN_Mont *mont = BN_MontCreate(para->p);
+    BN_BigNum *zz = NULL;
+    BN_BigNum *inv = NULL;
+    if (mont == NULL || (zz = BN_Create(bits)) == NULL || (inv = BN_Create(bits)) == NULL) {
         ret = CRYPT_MEM_ALLOC_FAIL;
-        BSL_ERR_PUSH_ERROR(ret);
         goto ERR;
     }
-    if ((ret = BN_ModInv(inv, &pt->z, para->p, opt)) != CRYPT_SUCCESS ||
-        (ret = BN_ModSqr(zz, inv, para->p, opt)) != CRYPT_SUCCESS ||
-        (ret = BN_ModMul(&r->x, &pt->x, zz, para->p, opt)) != CRYPT_SUCCESS ||
-        (ret = BN_ModMul(zz, zz, inv, para->p, opt)) != CRYPT_SUCCESS ||
-        (ret = BN_ModMul(&r->y, &pt->y, zz, para->p, opt)) != CRYPT_SUCCESS ||
-        (ret = BN_SetLimb(&r->z, 1)) != CRYPT_SUCCESS) {
-        BSL_ERR_PUSH_ERROR(ret);
-    }
+
+    (void)BN_SetFlag(&z, CRYPT_BN_FLAG_CONSTTIME);
+    (void)BN_SetFlag(inv, CRYPT_BN_FLAG_CONSTTIME);
+    (void)BN_SetFlag(zz, CRYPT_BN_FLAG_CONSTTIME);
+    GOTO_ERR_IF_EX(BN_ModInv(inv, &z, para->p, opt), ret);
+    GOTO_ERR_IF_EX(BN_ModMulMont(zz, inv, inv, mont, opt), ret);
+    GOTO_ERR_IF_EX(BN_ModMulMont(&r->x, &pt->x, zz, mont, opt), ret);
+    GOTO_ERR_IF_EX(BN_ModMulMont(zz, zz, inv, mont, opt), ret);
+    GOTO_ERR_IF_EX(BN_ModMulMont(&r->y, &pt->y, zz, mont, opt), ret);
+
+    // Clear all allocated limbs, not only the previous significant limbs.
+    BSL_SAL_CleanseData(r->z.data, r->z.room * sizeof(BN_UINT));
+    r->z.data[0] = 1;
+    r->z.size = 1;
+    r->z.sign = false;
 
 ERR:
     BN_Destroy(zz);
     BN_Destroy(inv);
+    BN_MontDestroy(mont);
     BN_OptimizerDestroy(opt);
     return ret;
 }

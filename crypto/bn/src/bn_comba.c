@@ -523,7 +523,10 @@ void MulConquer(BN_UINT *r, const BN_UINT *a, const BN_UINT *b, uint32_t size, B
             MulComba(r, a, b, size);
             return;
         }
-    } else if (size <= 8) { /* Calculate if the block size is smaller than 8. */
+    } else {
+        /* Constant time: every size uses the fixed-width schoolbook kernel. The
+         * recursive split below branches on a secret sign, loops on a secret carry,
+         * and compares with BinCmpSame, so it must not run for secret operands. */
         BinMul(r, size << 1, a, size, b, size);
         return;
     }
@@ -563,10 +566,10 @@ void MulConquer(BN_UINT *r, const BN_UINT *a, const BN_UINT *b, uint32_t size, B
         /* point to (r + shift2)[sizeLo * 2], the unprocessed tail of (ah*bh) */
         const uint32_t position = shift2 + (sizeLo2);
         tmp2[sizeLo2] = r[position] + carry;
-        carry = (tmp2[sizeLo2] < carry) ? 1 : 0;
+        carry = (BN_UINT)(tmp2[sizeLo2] < carry);
         /* continue the processing */
         tmp2[(sizeLo2) + 1] = r[position + 1] + carry;
-        carry = (tmp2[sizeLo2 + 1] < carry) ? 1 : 0;
+        carry = (BN_UINT)(tmp2[sizeLo2 + 1] < carry);
     }
     /* tmp1 = (ah*bh) + (al*bl) - (ah-al)(bh-bl), tmp2 is (ah*bh) + (al*bl) */
     if (sign == 1) {
@@ -604,7 +607,8 @@ void SqrConquer(BN_UINT *r, const BN_UINT *a, uint32_t size, BN_UINT *space, boo
             SqrComba(r, a, size);
             return;
         }
-    } else if (size <= 8) { /* Calculate if the block size is smaller than 8. */
+    } else {
+        /* Constant time: see the note in MulConquer. */
         BinSqr(r, size << 1, a, size);
         return;
     }
@@ -639,10 +643,10 @@ void SqrConquer(BN_UINT *r, const BN_UINT *a, uint32_t size, BN_UINT *space, boo
         /* point to (r + shift2)[sizeLo * 2], the unprocessed tail of x^2 */
         const uint32_t position = shift2 + (sizeLo << 1);
         tmp2[sizeLo << 1] = r[position] + carry;
-        carry = (tmp2[sizeLo << 1] < carry) ? 1 : 0;
+        carry = (BN_UINT)(tmp2[sizeLo << 1] < carry);
         /* continue the processing */
         tmp2[(sizeLo << 1) + 1] = r[position + 1] + carry;
-        carry = (tmp2[(sizeLo << 1) + 1] < carry) ? 1 : 0;
+        carry = (BN_UINT)(tmp2[(sizeLo << 1) + 1] < carry);
     }
     /* tmp1 = x^2 + y^2 - (x-y)^2, tmp2 is x^2 + y^2 */
     carry -= BinSub(tmp1, tmp2, tmp1, sizeHi << 1);

@@ -254,7 +254,7 @@ static BN_BigNum *RSA_GetPublicExp(const BN_BigNum *d, const BN_BigNum *p,
         goto EXIT;
     }
 
-    ret = BN_ModInv(e, d, l, opt);
+    ret = BN_ModInvEuclid(e, d, l, opt);
     if (ret != CRYPT_SUCCESS) {
         BSL_ERR_PUSH_ERROR(ret);
     }

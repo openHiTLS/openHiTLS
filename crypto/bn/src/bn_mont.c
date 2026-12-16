@@ -21,6 +21,7 @@
 #include <string.h>
 #include "bsl_err_internal.h"
 #include "bsl_sal.h"
+#include "bsl_bytes.h"
 #include "crypt_errno.h"
 #include "bn_bincal.h"
 #include "bn_optimizer.h"
@@ -49,9 +50,12 @@ static BN_UINT Inverse(BN_UINT m0)
         BN_UINT rH, rL;
         mask = (mask << 1) | 1;
         MUL_AB(rH, rL, m0, y);
-        if (x < (rL & mask)) {
-            y += x;
-        }
+        /* y += x when x < (rL & mask). The borrow is computed without a branch, like the
+         * no-branch inverse in other libraries. */
+        BN_UINT v = rL & mask;
+        BN_UINT t = x - v;
+        BN_UINT borrow = ((~x & v) | ((~x | v) & t)) >> (BN_UINT_BITS - 1);
+        y += x & ((BN_UINT)0 - borrow);
         (void)rH;
     }
     return (BN_UINT)(0 - y);
@@ -404,10 +408,10 @@ void ReduceCore(BN_UINT *r, BN_UINT *x, const BN_UINT *one, const BN_UINT *m, ui
         BN_UINT tmp = BinMulAcc(x + n, m, mSize, q); /* (s + qm) mod m == s. Refresh s[0] to x[0] */
         /* Add carry to tmp and update carry flag. */
         tmp = tmp + carry;
-        carry = (tmp < carry) ? 1 : 0;
+        carry = (BN_UINT)(tmp < carry);
         /* Add tmp to x[mSize + n] and update the carry flag. */
         x[mSize + n] += tmp;
-        carry = (x[mSize + n] < tmp) ? 1 : carry;
+        carry = (BN_UINT)(x[mSize + n] < tmp) | carry;
         if (n + 1 == mSize) {
             break;
         }
@@ -704,7 +708,7 @@ ERR:
 }
 #endif
 
-#if defined(HITLS_CRYPTO_RSA)
+#if defined(HITLS_CRYPTO_RSA) || defined(HITLS_CRYPTO_ECC)
 
 int32_t MontMulCore(BN_BigNum *r, const BN_BigNum *a, const BN_BigNum *b, BN_Mont *mont, BN_Optimizer *opt)
 {
@@ -730,7 +734,7 @@ ERR:
     return ret;
 }
 
-#endif // HITLS_CRYPTO_RSA
+#endif // HITLS_CRYPTO_RSA || HITLS_CRYPTO_ECC
 
 #if defined(HITLS_CRYPTO_BN_PRIME)
 
@@ -771,7 +775,7 @@ int32_t BN_EcPrimeMontSqr(BN_BigNum *r, const BN_BigNum *a, void *data, BN_Optim
     int32_t ret;
     bool consttime = BN_IsFlag(a, CRYPT_BN_FLAG_CONSTTIME);
     BN_Mont *mont = (BN_Mont *)data;
-    BN_COPY_BYTES(r->data, mont->mSize, a->data, a->size);
+    BnReadLimbsConsttime(r->data, a, mont->mSize);
     GOTO_ERR_IF(MontSqrBin(r->data, mont, opt, consttime), ret);
     r->size = consttime ? BinFixSizeConsttime(r->data, mont->mSize) : BinFixSize(r->data, mont->mSize);
 ERR:
@@ -789,5 +793,67 @@ ERR:
     return ret;
 }
 #endif /* HITLS_CRYPTO_CURVE_MONT */
+
+#ifdef HITLS_CRYPTO_ECC
+// r = (a * b) mod m for a, b < m, in the ordinary integer domain.
+int32_t BN_ModMulMont(BN_BigNum *r, const BN_BigNum *a, const BN_BigNum *b, BN_Mont *mont, BN_Optimizer *opt)
+{
+    if (r == NULL || a == NULL || b == NULL || mont == NULL || opt == NULL) {
+        BSL_ERR_PUSH_ERROR(CRYPT_NULL_INPUT);
+        return CRYPT_NULL_INPUT;
+    }
+    uint32_t words = mont->mSize;
+    bool consttime = BN_IsFlag(a, CRYPT_BN_FLAG_CONSTTIME) || BN_IsFlag(b, CRYPT_BN_FLAG_CONSTTIME);
+    int32_t ret;
+    if (!consttime) {
+        ret = BnExtend(r, words);
+        if (ret != CRYPT_SUCCESS) {
+            return ret;
+        }
+        ret = OptimizerStart(opt);
+        if (ret != CRYPT_SUCCESS) {
+            return ret;
+        }
+        ret = MontMulCore(r, a, b, mont, opt);
+        OptimizerEnd(opt);
+        if (ret != CRYPT_SUCCESS) {
+            return ret;
+        }
+        r->sign = false;
+        return CRYPT_SUCCESS;
+    }
+    // The operands are read as mSize limbs; a wider operand cannot be below the modulus. A valid operand never
+    // has more limbs than the modulus, so the outcome of this guard is not secret even when the limb counts are.
+    uint32_t tooWide = Uint32ConstTimeGt(a->size, words) | Uint32ConstTimeGt(b->size, words);
+    if (tooWide != 0) {
+        BSL_ERR_PUSH_ERROR(CRYPT_BN_SPACE_NOT_ENOUGH);
+        return CRYPT_BN_SPACE_NOT_ENOUGH;
+    }
+    ret = BnExtend(r, words);
+    if (ret != CRYPT_SUCCESS) {
+        return ret;
+    }
+    ret = OptimizerStart(opt);
+    if (ret != CRYPT_SUCCESS) {
+        return ret;
+    }
+    BN_BigNum *ta = OptimizerGetBn(opt, words);
+    BN_BigNum *tb = OptimizerGetBn(opt, words);
+    if (ta == NULL || tb == NULL) {
+        ret = CRYPT_BN_OPTIMIZER_GET_FAIL;
+        BSL_ERR_PUSH_ERROR(ret);
+        goto ERR;
+    }
+    BnReadLimbsConsttime(ta->data, a, words);
+    BnReadLimbsConsttime(tb->data, b, words);
+    GOTO_ERR_IF_EX(MontEncBin(ta->data, mont, opt, true), ret);
+    GOTO_ERR_IF_EX(MontMulBin(r->data, ta->data, tb->data, mont, opt, true), ret);
+    r->size = BinFixSizeConsttime(r->data, words);
+    r->sign = false;
+ERR:
+    OptimizerEnd(opt);
+    return ret;
+}
+#endif /* HITLS_CRYPTO_ECC */
 
 #endif /* HITLS_CRYPTO_BN */

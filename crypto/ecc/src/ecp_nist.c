@@ -308,17 +308,4 @@ ERR:
 
 #endif
 
-int32_t ECP_ModOrderInv(const ECC_Para *para, BN_BigNum *r, const BN_BigNum *a)
-{
-    int32_t ret;
-    BN_Optimizer *opt = BN_OptimizerCreate();
-    if (opt == NULL) {
-        BSL_ERR_PUSH_ERROR(CRYPT_MEM_ALLOC_FAIL);
-        return CRYPT_MEM_ALLOC_FAIL;
-    }
-
-    ret = BN_ModInv(r, a, para->n, opt);
-    BN_OptimizerDestroy(opt);
-    return ret;
-}
 #endif /* HITLS_CRYPTO_ECC */

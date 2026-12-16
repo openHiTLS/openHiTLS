@@ -447,6 +447,31 @@ int32_t BN_Gcd(BN_BigNum *r, const BN_BigNum *a, const BN_BigNum *b, BN_Optimize
  * @ingroup bn
  * @brief BigNum modulo inverse
  *
+ * @attention If x has CRYPT_BN_FLAG_CONSTTIME, invert in constant time by Fermat for an odd prime m.
+ * The caller must ensure that m is an odd prime, x is non-negative and fits in m->size limbs, and x < 2 * m.
+ * Otherwise use the variable-time Euclidean algorithm. A flag on r or m does not select the path.
+ *
+ * @param r   [OUT] Result
+ * @param x   [IN] BigNum
+ * @param m   [IN] mod
+ * @param opt [IN] Optimizer
+ *
+ * @retval CRYPT_SUCCESS
+ * @retval CRYPT_NULL_INPUT             Invalid null pointer
+ * @retval CRYPT_MEM_ALLOC_FAIL         Memory allocation failure
+ * @retval CRYPT_BN_OPTIMIZER_GET_FAIL  Failed to apply for space from the optimizer.
+ * @retval CRYPT_BN_ERR_NO_INVERSE      Cannot calculate the module inverse.
+ * @retval CRYPT_BN_ERR_DIVISOR_ZERO    x or m is zero, or x is negative on the flagged path.
+ */
+int32_t BN_ModInv(BN_BigNum *r, const BN_BigNum *x, const BN_BigNum *m, BN_Optimizer *opt);
+
+/**
+ * @ingroup bn
+ * @brief BigNum modulo inverse by the extended Euclidean algorithm
+ *
+ * @attention Input flags are ignored. Callers that keep CRYPT_BN_FLAG_CONSTTIME on inputs for composite
+ * or general moduli use this path without changing their flags.
+ *
  * @param r   [OUT] Result
  * @param x   [IN] BigNum
  * @param m   [IN] mod
@@ -458,7 +483,7 @@ int32_t BN_Gcd(BN_BigNum *r, const BN_BigNum *a, const BN_BigNum *b, BN_Optimize
  * @retval CRYPT_BN_OPTIMIZER_GET_FAIL  Failed to apply for space from the optimizer.
  * @retval CRYPT_BN_ERR_NO_INVERSE      Cannot calculate the module inverse.
  */
-int32_t BN_ModInv(BN_BigNum *r, const BN_BigNum *x, const BN_BigNum *m, BN_Optimizer *opt);
+int32_t BN_ModInvEuclid(BN_BigNum *r, const BN_BigNum *x, const BN_BigNum *m, BN_Optimizer *opt);
 
 /**
  * @ingroup bn
@@ -615,6 +640,10 @@ int32_t BN_DivLimb(BN_BigNum *q, BN_UINT *r, const BN_BigNum *x, const BN_UINT y
  * @brief BigNum Modular addition
  * @par Description: r = (a + b) mod (mod)
  *
+ * @attention If a or b has CRYPT_BN_FLAG_CONSTTIME, use the fixed-width constant-time path. The caller
+ * must ensure that a and b are non-negative, below mod and fit in mod->size limbs. Flags on r or mod
+ * do not select the path.
+ *
  * @param r   [OUT] Modulus result
  * @param a   [IN] BigNum
  * @param b   [IN] BigNum
@@ -633,6 +662,10 @@ int32_t BN_ModAdd(BN_BigNum *r, const BN_BigNum *a, const BN_BigNum *b,
  * @ingroup bn
  * @brief BigNum Modular subtraction
  * @par Description: r = (a - b) mod (mod)
+ *
+ * @attention If a or b has CRYPT_BN_FLAG_CONSTTIME, use the fixed-width constant-time path. The caller
+ * must ensure that a and b are non-negative, below mod and fit in mod->size limbs. Flags on r or mod
+ * do not select the path.
  *
  * @param r   [OUT] Modulo result
  * @param a   [IN] minuend
@@ -711,6 +744,9 @@ int32_t BN_ModExp(BN_BigNum *r, const BN_BigNum *a, const BN_BigNum *e,
  * @ingroup bn
  * @brief BigNum modulo
  * @par Description: r = a mod m
+ *
+ * @attention If a has CRYPT_BN_FLAG_CONSTTIME, reduce in constant time over the public capacity a->room.
+ * The caller must ensure that a is non-negative and m is positive. Flags on r or m do not select the path.
  *
  * @param r   [OUT] Modulus result
  * @param a   [IN] BigNum
@@ -921,13 +957,17 @@ int32_t BN_Extend(BN_BigNum *a, uint32_t words);
  * @brief Convert BigNum to binary to obtain big-endian data with the length of binLen.
  *        The most significant bits are filled with 0.
  *
+ * @attention If a has CRYPT_BN_FLAG_CONSTTIME, serialize at the fixed public width binLen in
+ * constant time. Otherwise, the required byte length is checked before serialization.
+ *
  * @param a      [IN] BigNum
  * @param bin    [OUT] Data stream to be converted -- The input pointer cannot be null.
  * @param binLen [IN] Data stream length -- When input, binLen is also the length of the bin buffer.
  *
  * @retval CRYPT_SUCCESS
  * @retval CRYPT_NULL_INPUT             Invalid null pointer
- * @retval CRYPT_BN_BUFF_LEN_NOT_ENOUGH The space is insufficient.
+ * @retval CRYPT_BN_BUFF_LEN_NOT_ENOUGH The space is insufficient when a has no CONSTTIME flag.
+ * @retval CRYPT_BN_SPACE_NOT_ENOUGH    The magnitude does not fit in binLen bytes when a has CONSTTIME flag.
  */
 int32_t BN_Bn2BinFixZero(const BN_BigNum *a, uint8_t *bin, uint32_t binLen);
 
@@ -1213,6 +1253,46 @@ int32_t BN_CopyWithMask(BN_BigNum *r, const BN_BigNum *a, const BN_BigNum *b, BN
  * if mask = 0, a and b remain as they are.
  */
 int32_t BN_SwapWithMask(BN_BigNum *a, BN_BigNum *b, BN_UINT mask);
+#endif /* HITLS_CRYPTO_ECC */
+
+/**
+ * @ingroup bn
+ * @brief Copy the magnitude of a into a zero-extended array of words limbs.
+ *
+ * @attention The memory access pattern depends only on words and a->room, never on the value or the limb
+ * count of a, so a secret scalar does not leak its magnitude through the conversion.
+ *
+ * @param a     [IN] Source data, non-negative
+ * @param dst   [OUT] Destination array that holds words limbs
+ * @param words [IN] Number of limbs to write
+ *
+ * @retval CRYPT_SUCCESS                succeeded.
+ * @retval CRYPT_NULL_INPUT             Invalid null pointer
+ * @retval CRYPT_BN_SPACE_NOT_ENOUGH    a does not fit into words limbs.
+ */
+int32_t BN_Bn2ArrayConstTime(const BN_BigNum *a, BN_UINT *dst, uint32_t words);
+
+#ifdef HITLS_CRYPTO_ECC
+/**
+ * @ingroup bn
+ * @brief Calculate r = (a * b) % m in constant time, where m is the modulus mont was created from.
+ *
+ * @attention If a or b has CRYPT_BN_FLAG_CONSTTIME, both operands are read as mont->mSize limbs and the
+ * product is reduced with fixed-width constant-time Montgomery multiplication. Otherwise use the known
+ * variable-time Montgomery multiplication path. Flags on r or mont do not select the path. Both operands
+ * and the result are ordinary integers, not Montgomery-domain values. The caller must ensure that a < m,
+ * b < m and all data are non-negative.
+ *
+ * @param r    [OUT] Output result
+ * @param a    [IN] Source data
+ * @param b    [IN] Source data
+ * @param mont [IN] Montgomery context of the odd modulus m
+ * @param opt  [IN] Optimizer
+ *
+ * @retval CRYPT_SUCCESS    succeeded.
+ * @retval For details about other errors, see crypt_errno.h.
+ */
+int32_t BN_ModMulMont(BN_BigNum *r, const BN_BigNum *a, const BN_BigNum *b, BN_Mont *mont, BN_Optimizer *opt);
 
 /**
  * @ingroup bn
@@ -1299,8 +1379,7 @@ int32_t BN_ModNistEccMul(BN_BigNum *r, const BN_BigNum *a, const BN_BigNum *b,
  * @retval For details about other errors, see crypt_errno.h.
  */
 int32_t BN_ModNistEccSqr(BN_BigNum *r, const BN_BigNum *a, void *data, BN_Optimizer *opt);
-#endif
-
+#endif /* HITLS_CRYPTO_ECC */
 #ifdef HITLS_CRYPTO_CURVE_SM2
 /**
  * @ingroup ecc
@@ -1372,7 +1451,7 @@ BN_BigNum *BN_GetRfcConstPrime(BN_BigNum *r, int32_t paraId);
  */
 int32_t BN_SecBits(int32_t pubLen, int32_t prvLen);
 
-#if defined(HITLS_CRYPTO_RSA)
+#if defined(HITLS_CRYPTO_RSA) || defined(HITLS_CRYPTO_ECC)
 
 /**
  * @ingroup bn
@@ -1390,7 +1469,7 @@ int32_t BN_SecBits(int32_t pubLen, int32_t prvLen);
  */
 int32_t MontMulCore(BN_BigNum *r, const BN_BigNum *a, const BN_BigNum *b, BN_Mont *mont, BN_Optimizer *opt);
 
-#endif // HITLS_CRYPTO_RSA
+#endif // HITLS_CRYPTO_RSA || HITLS_CRYPTO_ECC
 
 #if defined(HITLS_CRYPTO_BN_PRIME)
 /**

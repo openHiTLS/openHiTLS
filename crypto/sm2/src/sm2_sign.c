@@ -76,45 +76,42 @@ static int32_t Sm2CalcPrvInv(const ECC_Pkey *pkey, BN_BigNum *out)
     }
 
     GOTO_ERR_IF(BN_AddLimb(t, pkey->prvkey, 1), ret);
-    GOTO_ERR_IF(ECC_ModOrderInv(pkey->para, out, t), ret);
+#if defined(HITLS_CRYPTO_CURVE_SM2_ARMV8) || defined(HITLS_CRYPTO_CURVE_SM2_X8664)
+    // The 64-bit assembly curve inverts with a constant-time safegcd.
+    GOTO_ERR_IF_EX(ECC_ModOrderInv(pkey->para, out, t), ret);
+#else
+    (void)BN_SetFlag(t, CRYPT_BN_FLAG_CONSTTIME);
+    GOTO_ERR_IF_EX(ECC_ModOrderInv(pkey->para, out, t), ret);
+#endif
 
 ERR:
     BN_Destroy(t);
     return ret;
 }
 
+static int32_t Sm2CachePrvInv(CRYPT_SM2_Ctx *ctx, uint32_t keyBits, bool replace)
+{
+    BN_BigNum *inv = BN_Create(keyBits);
+    RETURN_RET_IF(inv == NULL, CRYPT_MEM_ALLOC_FAIL);
+    int32_t ret = Sm2CalcPrvInv(ctx->pkey, inv);
+    if (ret != CRYPT_SUCCESS || (!replace && ctx->prvInv != NULL)) {
+        BN_Destroy(inv);
+        return ret;
+    }
+    Sm2ClearPrvInv(ctx);
+    ctx->prvInv = inv;
+    return CRYPT_SUCCESS;
+}
+
 static void Sm2SyncPrvInvCache(CRYPT_SM2_Ctx *ctx)
 {
-    BN_BigNum *newInv = NULL;
-    uint32_t keyBits;
-    int32_t ret;
-
     BSL_ERR_SET_MARK();
-    if (ctx == NULL || ctx->pkey == NULL || ctx->pkey->para == NULL || ctx->pkey->prvkey == NULL) {
+    if (Sm2CachePrvInv(ctx, ECC_ParaBits(ctx->pkey->para), true) != CRYPT_SUCCESS) {
         Sm2ClearPrvInv(ctx);
         BSL_ERR_POP_TO_MARK();
-        return;
+    } else {
+        BSL_ERR_CLEAR_LAST_MARK();
     }
-
-    keyBits = ECC_ParaBits(ctx->pkey->para);
-    newInv = BN_Create(keyBits);
-    if (newInv == NULL) {
-        Sm2ClearPrvInv(ctx);
-        BSL_ERR_POP_TO_MARK();
-        return;
-    }
-
-    ret = Sm2CalcPrvInv(ctx->pkey, newInv);
-    if (ret != CRYPT_SUCCESS) {
-        BN_Destroy(newInv);
-        Sm2ClearPrvInv(ctx);
-        BSL_ERR_POP_TO_MARK();
-        return;
-    }
-
-    Sm2ClearPrvInv(ctx);
-    ctx->prvInv = newInv;
-    BSL_ERR_CLEAR_LAST_MARK();
 }
 #endif
 
@@ -432,11 +429,7 @@ int32_t CRYPT_SM2_Gen(CRYPT_SM2_Ctx *ctx)
 
     ret = ECC_PkeyGen(ctx->pkey);
 #ifdef HITLS_CRYPTO_SM2_SIGN
-    if (ret != CRYPT_SUCCESS) {
-        Sm2ClearPrvInv(ctx);
-        return ret;
-    }
-    Sm2SyncPrvInvCache(ctx);
+    Sm2ClearPrvInv(ctx);
 #endif
     return ret;
 }
@@ -543,32 +536,26 @@ static int32_t Sm2SignCore(const CRYPT_SM2_Ctx *ctx, BN_BigNum *e, BN_BigNum *r,
     uint32_t keyBits = CRYPT_SM2_GetBits(ctx);
     BN_BigNum *k = BN_Create(keyBits);
     BN_BigNum *tmp = BN_Create(keyBits);
-    // An extra bit is allocated to prevent the number of bits in the result of adding BNs from exceeding the keybits.
-    BN_BigNum *t = BN_Create(keyBits + 1);
-    BN_BigNum *invLocal = NULL;
     BN_BigNum *inv = ctx->prvInv;
     BN_BigNum *paraN = ECC_GetParaRawN(ctx->pkey->para);
+    BN_Mont *mont = BN_MontCreate(paraN);
     ECC_Point *pt = ECC_NewPoint(ctx->pkey->para);
     BN_Optimizer *opt = BN_OptimizerCreate();
     int32_t ret = CRYPT_SUCCESS;
     int32_t i;
 
-    if ((k == NULL) || (tmp == NULL) || (t == NULL) || (pt == NULL) || (opt == NULL)) {
+    if ((k == NULL) || (tmp == NULL) || (mont == NULL) || (pt == NULL) || (opt == NULL)) {
         BSL_ERR_PUSH_ERROR(CRYPT_MEM_ALLOC_FAIL);
         ret = CRYPT_MEM_ALLOC_FAIL;
         goto ERR;
     }
 
     (void)BN_SetFlag(ctx->pkey->prvkey, CRYPT_BN_FLAG_CONSTTIME);
+    (void)BN_SetFlag(k, CRYPT_BN_FLAG_CONSTTIME);
+    (void)BN_SetFlag(s, CRYPT_BN_FLAG_CONSTTIME);
     if (inv == NULL) {
-        invLocal = BN_Create(keyBits);
-        if (invLocal == NULL) {
-            BSL_ERR_PUSH_ERROR(CRYPT_MEM_ALLOC_FAIL);
-            ret = CRYPT_MEM_ALLOC_FAIL;
-            goto ERR;
-        }
-        GOTO_ERR_IF(Sm2CalcPrvInv(ctx->pkey, invLocal), ret);
-        inv = invLocal;
+        GOTO_ERR_IF_EX(Sm2CachePrvInv((CRYPT_SM2_Ctx *)(uintptr_t)ctx, keyBits, false), ret);
+        inv = ctx->prvInv;
     }
 
     (void)BN_SetFlag(inv, CRYPT_BN_FLAG_CONSTTIME);
@@ -582,17 +569,15 @@ static int32_t Sm2SignCore(const CRYPT_SM2_Ctx *ctx, BN_BigNum *e, BN_BigNum *r,
         // r = (e + pt->x) mod n
         GOTO_ERR_IF(ECC_GetPointDataX(ctx->pkey->para, pt, tmp), ret);
         GOTO_ERR_IF(BN_ModAdd(r, e, tmp, paraN, opt), ret);
-        // if r == 0 || r + k == n, then restart
-        GOTO_ERR_IF(BN_Add(t, r, k), ret);
-        if (BN_IsZero(r) || BN_Cmp(t, paraN) == 0) {
+        // The reduced sum is zero exactly when r + k == n, so the retry does not branch on t.
+        GOTO_ERR_IF_EX(BN_ModAdd(s, k, r, paraN, opt), ret);
+        uint32_t restart = (uint32_t)BN_IsZero(s);
+        if (BN_IsZero(r) || restart != 0) {
             continue;
         }
-        // prvkey * r mod n == (r * dA) mod n
-        GOTO_ERR_IF(BN_ModMul(s, ctx->pkey->prvkey, r, paraN, opt), ret);
-        // k - prvkey * r mod n
-        GOTO_ERR_IF(BN_ModSub(s, k, s, paraN, opt), ret);
-        // s = (1/(1+d)) * (k - prvkey * r) mod n
-        GOTO_ERR_IF(BN_ModMul(s, inv, s, paraN, opt), ret);
+        // s = (1 + d)^-1 * (k + r) - r mod n.
+        GOTO_ERR_IF_EX(BN_ModMulMont(s, inv, s, mont, opt), ret);
+        GOTO_ERR_IF_EX(BN_ModSub(s, s, r, paraN, opt), ret);
         // if s == 0, then restart
         if (BN_IsZero(s) != true) {
             break;
@@ -605,10 +590,9 @@ static int32_t Sm2SignCore(const CRYPT_SM2_Ctx *ctx, BN_BigNum *e, BN_BigNum *r,
     }
 
 ERR:
-    BN_Destroy(invLocal);
     BN_Destroy(k);
     BN_Destroy(tmp);
-    BN_Destroy(t);
+    BN_MontDestroy(mont);
     ECC_FreePoint(pt);
     BN_OptimizerDestroy(opt);
     return ret;

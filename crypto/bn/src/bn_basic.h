@@ -51,6 +51,13 @@ static inline BN_UINT *AlignedPointer(const void *ptr, uintptr_t alignment)
 
 int32_t BnExtend(BN_BigNum *a, uint32_t words);
 
+/* Copy the low words limbs of a into dst, zero-extending. Limbs at or above a->size are masked to zero, so
+ * the access pattern depends only on words and a->room. */
+void BnReadLimbsConsttime(BN_UINT *dst, const BN_BigNum *a, uint32_t words);
+
+/* General variable-time modulo, independent of input flags. */
+int32_t BnModNormal(BN_BigNum *r, const BN_BigNum *a, const BN_BigNum *m, BN_Optimizer *opt);
+
 #ifdef __cplusplus
 }
 #endif

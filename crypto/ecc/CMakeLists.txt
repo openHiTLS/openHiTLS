@@ -77,12 +77,7 @@ target_include_directories(_hitls_crypto_ecc
     PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src
         ${PROJECT_SOURCE_DIR}/crypto/bn/include
-)
-
-if(HITLS_CRYPTO_ECC_LITE)
-    target_include_directories(_hitls_crypto_ecc PRIVATE
         ${PROJECT_SOURCE_DIR}/crypto/bn/src
-    )
-endif()
+)
 
 hitls_register_objects(CRYPTO _hitls_crypto_ecc)

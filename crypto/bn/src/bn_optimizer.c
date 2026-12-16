@@ -135,6 +135,8 @@ static int32_t BnMake(BN_BigNum *r, uint32_t room)
     }
     r->size = 0;
     r->sign = false;
+    // A reused optimizer entry must not inherit a temporary CONSTTIME flag from an earlier borrow.
+    r->flag &= ~CRYPT_BN_FLAG_CONSTTIME;
     r->flag |= CRYPT_BN_FLAG_OPTIMIZER;
     return CRYPT_SUCCESS;
 }

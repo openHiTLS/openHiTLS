@@ -308,7 +308,7 @@ parse_option()
                 debug_mode=true
                 feature_options="${feature_options} -DHITLS_CT_VALIDATION=ON"
                 add_options="${add_options} -O0 -g3"
-                del_options="${del_options} -O2 -O3"
+                del_options="${del_options} -O2 -O3 -D_FORTIFY_SOURCE=2"
                 ;;
             "x86_64")
                 get_arch="x86_64"

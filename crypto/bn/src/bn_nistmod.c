@@ -24,19 +24,15 @@
 // Refresh the valid length of the BigNum r. The maximum length is modSize.
 static void UpdateSize(BN_BigNum *r, uint32_t modSize)
 {
-    uint32_t size = modSize;
-    while (size > 0) {
-        if (r->data[size - 1] != 0) {
-            break;
-        }
-        size--;
+    // The limb data can be secret-derived, so find the size without a branch.
+    uint32_t size = 0;
+    for (uint32_t i = 0; i < modSize; i++) {
+        uint32_t nz = (uint32_t)(~BN_IsZeroUintConsttime(r->data[i]) & 1u);
+        size += nz * (i + 1 - size);
     }
-    if (r->size > modSize) {
-        // Clear the high bits.
-        uint32_t i = 0;
-        for (i = modSize; i < r->size; i++) {
-            r->data[i] = 0;
-        }
+    // r->size is secret-derived, so clear up to the public capacity instead.
+    for (uint32_t i = modSize; i < r->room; i++) {
+        r->data[i] = 0;
     }
     r->size = size;
     r->sign = false;
@@ -723,26 +719,56 @@ static int8_t ReduceSm2P256(BN_UINT *r, const BN_UINT *a)
     return carry;
 }
 
+/* Number of precomputed multiples of p in MODDATASM2P256. */
+#define SM2_P256_MULTIPLE_NUM ((uint32_t)(sizeof(MODDATASM2P256) / sizeof(MODDATASM2P256[0])))
+
+/* Pick the mag-th precomputed multiple of p without a secret-dependent table index.
+ * mag is in [0, 13]. When mag is 0 no mask is set and the output stays zero. */
+static inline void SelectSm2P256Multiple(BN_UINT *out, BN_UINT mag)
+{
+    for (uint32_t i = 0; i < P256SIZE; i++) {
+        out[i] = 0;
+    }
+    for (uint32_t k = 1; k <= SM2_P256_MULTIPLE_NUM; k++) {
+        BN_UINT mask = (BN_UINT)0 - (((mag ^ (BN_UINT)k) - 1) >> (BN_UINT_BITS - 1));
+        for (uint32_t i = 0; i < P256SIZE; i++) {
+            out[i] |= MODDATASM2P256[k - 1][i] & mask;
+        }
+    }
+}
+
 // SM2_P256 curve modulo parameter P. The size of a is 2*P256SIZE, and the size of r is P256SIZE
 int32_t ModSm2P256(BN_BigNum *r, const BN_BigNum *a, const BN_BigNum *m, BN_Optimizer *opt)
 {
     (void)opt;
     (void)m;
     const BN_UINT *mod = MODDATASM2P256[0];
-    int8_t carry = ReduceSm2P256(r->data, a->data);
-    if (carry < 0) {
-        carry = (int8_t)1 - (int8_t)P256ADD(r->data, r->data, MODDATASM2P256[-carry - 1]);
-        carry = -carry;
-    } else if (carry > 0) {
-        // For details could ref p256.
-        carry = (int8_t)1 - (int8_t)P256SUB(r->data, r->data, MODDATASM2P256[carry - 1]);
+    BN_UINT multiple[P256SIZE] = {0};
+    BN_UINT reduced[P256SIZE] = {0};
+    int8_t count = ReduceSm2P256(r->data, a->data);
+    BN_UINT sign = (BN_UINT)0 - ((uint8_t)count >> 7);
+    BN_UINT mag = ((BN_UINT)count ^ sign) - sign;
+    SelectSm2P256Multiple(multiple, mag);
+    // Subtract by adding the complemented multiple with an initial carry of 1.
+    BN_UINT negate = ~sign;
+    BN_UINT carry = negate & 1u;
+    for (uint32_t i = 0; i < P256SIZE; i++) {
+        ADD_ABC(carry, r->data[i], r->data[i], multiple[i] ^ negate, carry);
     }
-    if (carry < 0) {
-        P256ADD(r->data, r->data, mod);
-    } else if (carry > 0 || BinCmp(r->data, P256SIZE, mod, P256SIZE) >= 0) {
-        P256SUB(r->data, r->data, mod);
+
+    BN_UINT mAdd = sign & (carry - 1u);
+    BN_UINT mSub = negate & ~BN_IsZeroUintConsttime(mag) & ((BN_UINT)0 - carry);
+    for (uint32_t i = 0; i < P256SIZE; i++) {
+        reduced[i] = mod[i] & mAdd;
     }
+    P256ADD(r->data, r->data, reduced);
+    BN_UINT borrow = (BN_UINT)P256SUB(reduced, r->data, mod);
+    /* The reference keeps the add and the subtract exclusive, so mirror that here. */
+    BN_UINT subMask = ~mAdd & (mSub | ((BN_UINT)0 - (borrow ^ 1)));
+    BinSelectByMaskConsttime(r->data, reduced, r->data, P256SIZE, subMask);
     UpdateSize(r, P256SIZE);
+    BSL_SAL_CleanseData(multiple, sizeof(multiple));
+    BSL_SAL_CleanseData(reduced, sizeof(reduced));
     return 0;
 }
 #endif
@@ -770,12 +796,11 @@ static uint32_t MulNistP256P224(BN_UINT *r, uint32_t rSize, const BN_UINT *a, ui
     (void)bSize;
 
     MulComba4(r, a, b);
-    uint32_t size = P224SIZE << 1; // in 64-bit environment, P224SIZE = P256SIZE
-    while (size > 0) {
-        if (r[size - 1] != 0) {
-            break;
-        }
-        --size;
+    // The product is secret-derived, so trim the size without a branch.
+    uint32_t size = 0;
+    for (uint32_t i = 0; i < (P224SIZE << 1); i++) {
+        uint32_t nz = (uint32_t)(~BN_IsZeroUintConsttime(r[i]) & 1u);
+        size += nz * (i + 1 - size);
     }
     return size;
 }
@@ -786,12 +811,11 @@ static uint32_t SqrNistP256P224(BN_UINT *r, uint32_t rSize, const BN_UINT *a, ui
     (void)aSize;
 
     SqrComba4(r, a);
-    uint32_t size = P224SIZE << 1; // in 64-bit environment, P224SIZE = P256SIZE
-    while (size > 0) {
-        if (r[size - 1] != 0) {
-            break;
-        }
-        --size;
+    // The product is secret-derived, so trim the size without a branch.
+    uint32_t size = 0;
+    for (uint32_t i = 0; i < (P224SIZE << 1); i++) {
+        uint32_t nz = (uint32_t)(~BN_IsZeroUintConsttime(r[i]) & 1u);
+        size += nz * (i + 1 - size);
     }
     return size;
 }
@@ -857,9 +881,14 @@ int32_t BN_ModAddQuick(BN_BigNum *r, const BN_BigNum *a, const BN_BigNum *b, con
         return ret;
     }
     BN_UINT carry = BinAdd(r->data, a->data, b->data, mod->size);
-    if (carry > 0 || BinCmp(r->data, mod->size, mod->data, mod->size) >= 0) {
-        BinSub(r->data, r->data, mod->data, mod->size);
+    BN_UINT borrow = BinSub(r->data, r->data, mod->data, mod->size);
+    // Add the modulus back only if the full sum is below it.
+    BN_UINT mask = (BN_UINT)0 - (borrow & (carry ^ (BN_UINT)1));
+    carry = 0;
+    for (uint32_t i = 0; i < mod->size; i++) {
+        ADD_ABC(carry, r->data[i], r->data[i], mod->data[i] & mask, carry);
     }
+    (void)carry;
     UpdateSize(r, mod->size);
     return CRYPT_SUCCESS;
 }
@@ -873,14 +902,14 @@ int32_t BN_ModSubQuick(BN_BigNum *r, const BN_BigNum *a, const BN_BigNum *b, con
         BSL_ERR_PUSH_ERROR(ret);
         return ret;
     }
-    int32_t res = BinCmp(a->data, a->size, b->data, b->size);
-    if (res < 0) {
-        /* Apply for the temporary space of the BN object. */
-        BinSub(r->data, a->data, b->data, mod->size);
-        BinAdd(r->data, r->data, mod->data, mod->size);
-    } else {
-        BinSub(r->data, a->data, b->data, mod->size);
+    // The comparison data is secret-dependent, so correct with a masked add.
+    BN_UINT borrow = BinSub(r->data, a->data, b->data, mod->size);
+    BN_UINT mask = (BN_UINT)0 - (borrow > 0);
+    BN_UINT carry = 0;
+    for (uint32_t i = 0; i < mod->size; i++) {
+        ADD_ABC(carry, r->data[i], r->data[i], mod->data[i] & mask, carry);
     }
+    (void)carry;
     UpdateSize(r, mod->size);
     return CRYPT_SUCCESS;
 }
@@ -1003,19 +1032,24 @@ int32_t BN_ModSm2EccMul(BN_BigNum *r, const BN_BigNum *a, const BN_BigNum *b, vo
         BSL_ERR_PUSH_ERROR(ret);
         return ret;
     }
-    if (a->size == 0 || b->size == 0) {
-        return BN_Zeroize(r);
-    }
     BN_UINT tData[SM2SIZE << 1] = { 0 };
+    BN_UINT aData[SM2SIZE] = { 0 };
+    BN_UINT bData[SM2SIZE] = { 0 };
     BN_BigNum rMul = {
         .data = tData,
         .size = 0,
         .sign = false,
         .room = SM2SIZE << 1
     };
+    // A zero operand is handled by the masked copy, so no size branch is needed.
+    BnReadLimbsConsttime(aData, a, mod->size);
+    BnReadLimbsConsttime(bData, b, mod->size);
     uint32_t size = mod->size << 1;
-    rMul.size = MulNistP256P224(rMul.data, size, a->data, mod->size, b->data, mod->size);
+    rMul.size = MulNistP256P224(rMul.data, size, aData, mod->size, bData, mod->size);
     ModSm2P256(r, &rMul, mod, opt);
+    BSL_SAL_CleanseData(aData, sizeof(aData));
+    BSL_SAL_CleanseData(bData, sizeof(bData));
+    BSL_SAL_CleanseData(tData, sizeof(tData));
 
     return CRYPT_SUCCESS;
 }
@@ -1029,19 +1063,20 @@ int32_t BN_ModSm2EccSqr(BN_BigNum *r, const BN_BigNum *a, void *data, BN_Optimiz
     if (ret != CRYPT_SUCCESS) {
         return ret;
     }
-    if (a->size == 0) {
-        return BN_Zeroize(r);
-    }
     BN_UINT tData[SM2SIZE << 1] = { 0 };
+    BN_UINT aData[SM2SIZE] = { 0 };
     BN_BigNum rSqr = {
         .data = tData,
         .size = 0,
         .sign = false,
         .room = SM2SIZE << 1
     };
+    BnReadLimbsConsttime(aData, a, mod->size);
     uint32_t size = mod->size << 1;
-    rSqr.size = SqrNistP256P224(rSqr.data, size, a->data, mod->size);
+    rSqr.size = SqrNistP256P224(rSqr.data, size, aData, mod->size);
     ModSm2P256(r, &rSqr, mod, opt);
+    BSL_SAL_CleanseData(aData, sizeof(aData));
+    BSL_SAL_CleanseData(tData, sizeof(tData));
 
     return CRYPT_SUCCESS;
 }

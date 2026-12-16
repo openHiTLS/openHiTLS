@@ -20,6 +20,8 @@
 #include "bsl_sal.h"
 #include "bsl_err_internal.h"
 #include "crypt_errno.h"
+#include "crypt_utils.h"
+#include "bsl_bytes.h"
 #include "bn_basic.h"
 #include "bn_bincal.h"
 #include "bn_optimizer.h"
@@ -120,7 +122,7 @@ static int32_t InverseReady(BN_BigNum *a, BN_BigNum *b, const BN_BigNum *x, cons
         return ret;
     }
     a->sign = false;
-    ret = BN_Mod(b, x, m, opt); // b must be a positive number and do not need to convert symbols.
+    ret = BnModNormal(b, x, m, opt); // b must be a positive number and do not need to convert symbols.
     if (ret != CRYPT_SUCCESS) {
         BSL_ERR_PUSH_ERROR(ret);
         return ret;
@@ -184,6 +186,8 @@ ERR:
     return ret;
 }
 
+static int32_t ModInvPrimeCt(BN_BigNum *r, const BN_BigNum *x, const BN_BigNum *m, BN_Optimizer *opt);
+
 int32_t InverseInputCheck(BN_BigNum *r, const BN_BigNum *x, const BN_BigNum *m, const BN_Optimizer *opt)
 {
     bool invalidInput = (r == NULL || x == NULL || m == NULL || opt == NULL);
@@ -191,7 +195,8 @@ int32_t InverseInputCheck(BN_BigNum *r, const BN_BigNum *x, const BN_BigNum *m, 
         BSL_ERR_PUSH_ERROR(CRYPT_NULL_INPUT);
         return CRYPT_NULL_INPUT;
     }
-    /* cannot be 0 */
+    /* The zero test reveals only whether an argument is zero, and callers keep that fact public.
+     * It therefore discloses no secret data and stays outside the constant-time scope. */
     if (BN_IsZero(x) || BN_IsZero(m)) {
         BSL_ERR_PUSH_ERROR(CRYPT_BN_ERR_DIVISOR_ZERO);
         return CRYPT_BN_ERR_DIVISOR_ZERO;
@@ -199,7 +204,7 @@ int32_t InverseInputCheck(BN_BigNum *r, const BN_BigNum *x, const BN_BigNum *m, 
     return BnExtend(r, m->size);
 }
 
-int32_t BN_ModInv(BN_BigNum *r, const BN_BigNum *x, const BN_BigNum *m, BN_Optimizer *opt)
+int32_t BN_ModInvEuclid(BN_BigNum *r, const BN_BigNum *x, const BN_BigNum *m, BN_Optimizer *opt)
 {
     int32_t ret = InverseInputCheck(r, x, m, opt);
     if (ret != CRYPT_SUCCESS) {
@@ -233,7 +238,7 @@ int32_t BN_ModInv(BN_BigNum *r, const BN_BigNum *x, const BN_BigNum *m, BN_Optim
         goto ERR;
     }
     // Prevent the negative number.
-    ret = BN_Mod(r, t, m, opt);
+    ret = BnModNormal(r, t, m, opt);
     if (ret != CRYPT_SUCCESS) {
         BSL_ERR_PUSH_ERROR(ret);
         goto ERR;
@@ -241,6 +246,65 @@ int32_t BN_ModInv(BN_BigNum *r, const BN_BigNum *x, const BN_BigNum *m, BN_Optim
 ERR:
     OptimizerEnd(opt); // Release occupation from the optimizer.
     return ret;
+}
+
+// r = x^-1 mod m for odd prime m, computed as x^(m - 2) mod m for 0 <= x < 2m.
+// m must be an odd prime; composite m requires BN_ModInvEuclid.
+static int32_t ModInvPrimeCt(BN_BigNum *r, const BN_BigNum *x, const BN_BigNum *m, BN_Optimizer *opt)
+{
+    /* Declared before the first goto so no jump skips an initialization. */
+    BN_BigNum zero = {0};
+    BN_UINT orAll = 0;
+    uint32_t isZero;
+    int32_t ret = InverseInputCheck(r, x, m, opt);
+    if (ret != CRYPT_SUCCESS) {
+        return ret;
+    }
+    if (BN_IsNegative(x)) {
+        BSL_ERR_PUSH_ERROR(CRYPT_BN_ERR_DIVISOR_ZERO);
+        return CRYPT_BN_ERR_DIVISOR_ZERO;
+    }
+    RETURN_RET_IF_ERR_EX(OptimizerStart(opt), ret);
+    BN_BigNum *base = OptimizerGetBn(opt, m->size);
+    BN_BigNum *exp = OptimizerGetBn(opt, m->size);
+    BN_Mont *mont = BN_MontCreate(m);
+    if (base == NULL || exp == NULL || mont == NULL) {
+        ret = CRYPT_MEM_ALLOC_FAIL;
+        BSL_ERR_PUSH_ERROR(ret);
+        goto ERR;
+    }
+    // The fixed-width reduction pins the base to the width of m without a secret-dependent range check.
+    GOTO_ERR_IF_EX(BN_ModAdd(base, x, &zero, m, opt), ret);
+    // The base flag selects the constant-time multiplication kernels in BN_MontExp.
+    (void)BN_SetFlag(base, CRYPT_BN_FLAG_CONSTTIME);
+    // The exponent flag routes BN_MontExp to the masked result handling.
+    (void)BN_SetFlag(exp, CRYPT_BN_FLAG_CONSTTIME);
+    // Pin the base to the public width: a secret-dependent size would branch inside BN_MontExp.
+    base->size = m->size;
+    GOTO_ERR_IF_EX(BN_SubLimb(exp, m, 2), ret);
+    GOTO_ERR_IF_EX(BN_MontExp(r, base, exp, mont, opt), ret);
+    // Branch-free zero test. A nonzero x with prime m never reaches this
+    // outcome, so the boolean is safe to declassify.
+    for (uint32_t i = 0; i < m->size; i++) {
+        orAll |= r->data[i];
+    }
+    isZero = Uint32ConstTimeIsZero((uint32_t)orAll | (uint32_t)(orAll >> (BN_UINT_BITS / 2)));
+    if (isZero != 0) {
+        ret = CRYPT_BN_ERR_NO_INVERSE;
+        BSL_ERR_PUSH_ERROR(ret);
+    }
+ERR:
+    BN_MontDestroy(mont);
+    OptimizerEnd(opt);
+    return ret;
+}
+
+int32_t BN_ModInv(BN_BigNum *r, const BN_BigNum *x, const BN_BigNum *m, BN_Optimizer *opt)
+{
+    if (x != NULL && BN_IsFlag(x, CRYPT_BN_FLAG_CONSTTIME)) {
+        return ModInvPrimeCt(r, x, m, opt);
+    }
+    return BN_ModInvEuclid(r, x, m, opt);
 }
 
 #if defined(HITLS_CRYPTO_PAILLIER) || defined(HITLS_CRYPTO_RSA_CHECK)

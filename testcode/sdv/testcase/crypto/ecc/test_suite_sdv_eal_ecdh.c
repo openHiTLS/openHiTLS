@@ -17,8 +17,275 @@
 /* BEGIN_HEADER */
 #include "crypt_ecc.h"
 #include "ecc_local.h"
+#include "bsl_bytes.h"
 /* END_HEADER */
 #define ECDH_MAX_BIT_LEN 521
+
+/* BEGIN_CASE */
+void SDV_CRYPTO_ECP_MONT_CT_TC001(int paraId)
+{
+#if !defined(HITLS_CRYPTO_CURVE_MONT)
+    (void)paraId;
+    SKIP_TEST();
+#else
+    if (IsCurveDisabled(paraId)) {
+        SKIP_TEST();
+    }
+    TestMemInit();
+    ECC_Para *para = ECC_NewPara(paraId);
+    if (para != NULL && para->method->pointMul != ECP_PointMulMont) {
+        ECC_FreePara(para);
+        SKIP_TEST();
+    }
+    ECC_Point *result = NULL;
+    ECC_Point *expected = NULL;
+    BN_BigNum *scalar = BN_Create(0);
+    ASSERT_TRUE(para != NULL && scalar != NULL);
+    result = ECC_NewPoint(para);
+    expected = ECC_NewPoint(para);
+    ASSERT_TRUE(result != NULL && expected != NULL);
+    ASSERT_EQ(BN_SetLimb(scalar, 5), CRYPT_SUCCESS);
+#ifdef HITLS_CT_VALIDATION
+    HITLS_CT_SECRET_MARK(scalar->data, scalar->room * sizeof(BN_UINT));
+    HITLS_CT_SECRET_MARK(&scalar->size, sizeof(scalar->size));
+#endif
+    int32_t ret = ECP_PointMulMont(para, result, scalar, NULL);
+#ifdef HITLS_CT_VALIDATION
+    HITLS_CT_SECRET_UNMARK(scalar->data, scalar->room * sizeof(BN_UINT));
+    HITLS_CT_SECRET_UNMARK(&scalar->size, sizeof(scalar->size));
+    HITLS_CT_SECRET_UNMARK(result->x.data, result->x.room * sizeof(BN_UINT));
+    HITLS_CT_SECRET_UNMARK(result->y.data, result->y.room * sizeof(BN_UINT));
+    HITLS_CT_SECRET_UNMARK(result->z.data, result->z.room * sizeof(BN_UINT));
+    HITLS_CT_SECRET_UNMARK(&result->x.size, sizeof(result->x.size));
+    HITLS_CT_SECRET_UNMARK(&result->y.size, sizeof(result->y.size));
+    HITLS_CT_SECRET_UNMARK(&result->z.size, sizeof(result->z.size));
+#endif
+    ASSERT_EQ(ret, CRYPT_SUCCESS);
+    ASSERT_EQ(ECP_PointMulFast(para, expected, scalar, NULL), CRYPT_SUCCESS);
+    ASSERT_EQ(ECC_PointCmp(para, result, expected), CRYPT_SUCCESS);
+
+    // k = n - 1 returns -G. Build the known result directly instead of another scalar multiply.
+    ASSERT_EQ(BN_Copy(scalar, para->n), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_SubLimb(scalar, scalar, 1), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_Copy(&expected->x, para->x), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_Copy(&expected->y, para->y), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_Sub(&expected->y, para->p, &expected->y), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_SetLimb(&expected->z, 1), CRYPT_SUCCESS);
+#ifdef HITLS_CT_VALIDATION
+    HITLS_CT_SECRET_MARK(scalar->data, scalar->room * sizeof(BN_UINT));
+    HITLS_CT_SECRET_MARK(&scalar->size, sizeof(scalar->size));
+#endif
+    ret = ECP_PointMulMont(para, result, scalar, NULL);
+#ifdef HITLS_CT_VALIDATION
+    HITLS_CT_SECRET_UNMARK(scalar->data, scalar->room * sizeof(BN_UINT));
+    HITLS_CT_SECRET_UNMARK(&scalar->size, sizeof(scalar->size));
+    HITLS_CT_SECRET_UNMARK(result->x.data, result->x.room * sizeof(BN_UINT));
+    HITLS_CT_SECRET_UNMARK(result->y.data, result->y.room * sizeof(BN_UINT));
+    HITLS_CT_SECRET_UNMARK(result->z.data, result->z.room * sizeof(BN_UINT));
+    HITLS_CT_SECRET_UNMARK(&result->x.size, sizeof(result->x.size));
+    HITLS_CT_SECRET_UNMARK(&result->y.size, sizeof(result->y.size));
+    HITLS_CT_SECRET_UNMARK(&result->z.size, sizeof(result->z.size));
+#endif
+    ASSERT_EQ(ret, CRYPT_SUCCESS);
+    ASSERT_EQ(ECC_PointCmp(para, result, expected), CRYPT_SUCCESS);
+
+    // Exceptional outcomes stay under taint: k = 0 and k = n both give infinity.
+    // Prepare the scalar before marking it: BN_Zeroize and BN_Copy cleanse by size.
+    ASSERT_EQ(BN_Zeroize(scalar), CRYPT_SUCCESS);
+#ifdef HITLS_CT_VALIDATION
+    HITLS_CT_SECRET_MARK(scalar->data, scalar->room * sizeof(BN_UINT));
+    HITLS_CT_SECRET_MARK(&scalar->size, sizeof(scalar->size));
+#endif
+    ret = ECP_PointMulMont(para, result, scalar, NULL);
+#ifdef HITLS_CT_VALIDATION
+    HITLS_CT_SECRET_UNMARK(scalar->data, scalar->room * sizeof(BN_UINT));
+    HITLS_CT_SECRET_UNMARK(&scalar->size, sizeof(scalar->size));
+    HITLS_CT_SECRET_UNMARK(result->z.data, result->z.room * sizeof(BN_UINT));
+    HITLS_CT_SECRET_UNMARK(&result->z.size, sizeof(result->z.size));
+#endif
+    ASSERT_EQ(ret, CRYPT_SUCCESS);
+    ASSERT_EQ(ECP_PointAtInfinity(para, result), CRYPT_ECC_POINT_AT_INFINITY);
+
+    ASSERT_EQ(BN_Copy(scalar, para->n), CRYPT_SUCCESS);
+#ifdef HITLS_CT_VALIDATION
+    HITLS_CT_SECRET_MARK(scalar->data, scalar->room * sizeof(BN_UINT));
+    HITLS_CT_SECRET_MARK(&scalar->size, sizeof(scalar->size));
+#endif
+    ret = ECP_PointMulMont(para, result, scalar, NULL);
+#ifdef HITLS_CT_VALIDATION
+    HITLS_CT_SECRET_UNMARK(scalar->data, scalar->room * sizeof(BN_UINT));
+    HITLS_CT_SECRET_UNMARK(&scalar->size, sizeof(scalar->size));
+    HITLS_CT_SECRET_UNMARK(result->z.data, result->z.room * sizeof(BN_UINT));
+    HITLS_CT_SECRET_UNMARK(&result->z.size, sizeof(result->z.size));
+#endif
+    ASSERT_EQ(ret, CRYPT_SUCCESS);
+    ASSERT_EQ(ECP_PointAtInfinity(para, result), CRYPT_ECC_POINT_AT_INFINITY);
+EXIT:
+    ECC_FreePoint(expected);
+    ECC_FreePoint(result);
+    BN_Destroy(scalar);
+    ECC_FreePara(para);
+#endif
+}
+/* END_CASE */
+
+/**
+ * @test   SDV_CRYPTO_ECP_MONT_CT_TC002
+ * @title  ECDH shared-X export from a secret scalar runs constant time.
+ * @precon Curves with field sizes above eight limbs reached the recursive comba kernel.
+ * @brief
+ *    1. Mark a scalar secret, multiply the generator, then export the affine X.
+ *    2. Compare the exported bytes with the reference result.
+ * @expect
+ *    1. No branch or memory index depends on the marked scalar.
+ *    2. The exported X equals the reference X.
+ */
+/**
+ * @test   SDV_CRYPTO_ECP_MONT_CT_TC003
+ * @title  A reused output point gives the same result as a fresh one for short coordinates.
+ * @precon The fixed-width Montgomery kernels read the whole buffer, not just size limbs.
+ * @brief
+ *    1. Take a base point whose coordinates are marked shorter than the buffer width.
+ *    2. Multiply into an output point that already holds a full-width earlier result.
+ *    3. Compare with the result in a fresh output point.
+ * @expect
+ *    1. Both results agree; no stale high limb from the earlier result survives.
+ */
+/* BEGIN_CASE */
+void SDV_CRYPTO_ECP_MONT_CT_TC003(int paraId)
+{
+#if !defined(HITLS_CRYPTO_CURVE_MONT)
+    (void)paraId;
+    SKIP_TEST();
+#else
+    if (IsCurveDisabled(paraId)) {
+        SKIP_TEST();
+    }
+    TestMemInit();
+    ECC_Para *para = ECC_NewPara(paraId);
+    if (para != NULL && para->method->pointMul != ECP_PointMulMont) {
+        ECC_FreePara(para);
+        SKIP_TEST();
+    }
+    BN_BigNum *k = BN_Create(0);
+    ECC_Point *gen = NULL;
+    ECC_Point *base = NULL;
+    ECC_Point *fresh = NULL;
+    ECC_Point *reused = NULL;
+    ECC_Point *wide = NULL;
+    ASSERT_TRUE(para != NULL && k != NULL);
+    ASSERT_EQ(BN_SetLimb(k, 5), CRYPT_SUCCESS);
+    gen = ECC_GetGFromPara(para);
+    ASSERT_TRUE(gen != NULL);
+    base = ECC_DupPoint(gen);
+    ECC_FreePoint(gen);
+    gen = NULL;
+    fresh = ECC_NewPoint(para);
+    reused = ECC_NewPoint(para);
+    ASSERT_TRUE(base != NULL && fresh != NULL && reused != NULL);
+    /* Report the coordinates as one-limb values while the buffers keep their contents. */
+    base->x.size = 1;
+    base->y.size = 1;
+
+    /* Fill the reused point with a full-width earlier result, then poison every limb
+     * above the coordinates' reported size so a stale-limb dependence would show. */
+    ASSERT_EQ(ECP_PointMulMont(para, reused, k, NULL), CRYPT_SUCCESS);
+    for (uint32_t i = 0; i < reused->x.room; i++) {
+        reused->x.data[i] = (BN_UINT)0xA5A5A5A5A5A5A5A5;
+        reused->y.data[i] = (BN_UINT)0xA5A5A5A5A5A5A5A5;
+        reused->z.data[i] = (BN_UINT)0xA5A5A5A5A5A5A5A5;
+    }
+    ASSERT_EQ(ECP_PointMulMont(para, reused, k, base), CRYPT_SUCCESS);
+    ASSERT_EQ(ECP_PointMulMont(para, fresh, k, base), CRYPT_SUCCESS);
+    ASSERT_EQ(ECC_PointCmp(para, reused, fresh), CRYPT_SUCCESS);
+
+    /* A caller point whose buffers are wider than the ladder registers must also work:
+     * the ladder normalizes the base instead of copying between different rooms. */
+    wide = ECC_GetGFromPara(para);
+    ASSERT_TRUE(wide != NULL);
+    ASSERT_EQ(BN_Extend(&wide->x, wide->x.room + 4), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_Extend(&wide->y, wide->y.room + 4), CRYPT_SUCCESS);
+    ASSERT_EQ(ECP_PointMulMont(para, fresh, k, wide), CRYPT_SUCCESS);
+    ASSERT_EQ(ECP_PointMulMont(para, reused, k, NULL), CRYPT_SUCCESS);
+    ASSERT_EQ(ECC_PointCmp(para, fresh, reused), CRYPT_SUCCESS);
+EXIT:
+    ECC_FreePoint(wide);
+    ECC_FreePoint(gen);
+    ECC_FreePoint(base);
+    ECC_FreePoint(fresh);
+    ECC_FreePoint(reused);
+    BN_Destroy(k);
+    ECC_FreePara(para);
+#endif
+}
+/* END_CASE */
+
+/* BEGIN_CASE */
+void SDV_CRYPTO_ECP_MONT_CT_TC002(int paraId)
+{
+#if !defined(HITLS_CRYPTO_CURVE_MONT)
+    (void)paraId;
+    SKIP_TEST();
+#else
+    if (IsCurveDisabled(paraId)) {
+        SKIP_TEST();
+    }
+    TestMemInit();
+    ECC_Para *para = ECC_NewPara(paraId);
+    if (para != NULL && para->method->pointMul != ECP_PointMulMont) {
+        ECC_FreePara(para);
+        SKIP_TEST();
+    }
+    ECC_Point *result = NULL;
+    ECC_Point *reference = NULL;
+    BN_BigNum *scalar = BN_Create(0);
+    uint8_t xBuf[ECC_MAX_BIT_LEN / 8 + 1];
+    uint8_t refBuf[ECC_MAX_BIT_LEN / 8 + 1];
+    CRYPT_Data x = {0};
+    CRYPT_Data ref = {0};
+    ASSERT_TRUE(para != NULL && scalar != NULL);
+    result = ECC_NewPoint(para);
+    reference = ECC_NewPoint(para);
+    ASSERT_TRUE(result != NULL && reference != NULL);
+    ASSERT_EQ(BN_SetLimb(scalar, 5), CRYPT_SUCCESS);
+    ASSERT_EQ(ECP_PointMulFast(para, reference, scalar, NULL), CRYPT_SUCCESS);
+    ref.data = refBuf;
+    ref.len = sizeof(refBuf);
+    ASSERT_EQ(ECC_GetPoint(para, reference, &ref, NULL), CRYPT_SUCCESS);
+#ifdef HITLS_CT_VALIDATION
+    HITLS_CT_SECRET_MARK(scalar->data, scalar->room * sizeof(BN_UINT));
+    HITLS_CT_SECRET_MARK(&scalar->size, sizeof(scalar->size));
+#endif
+    int32_t ret = ECP_PointMulMont(para, result, scalar, NULL);
+    x.data = xBuf;
+    x.len = sizeof(xBuf);
+    if (ret == CRYPT_SUCCESS) {
+        ret = ECC_GetPoint(para, result, &x, NULL);
+    }
+#ifdef HITLS_CT_VALIDATION
+    HITLS_CT_SECRET_UNMARK(scalar->data, scalar->room * sizeof(BN_UINT));
+    HITLS_CT_SECRET_UNMARK(&scalar->size, sizeof(scalar->size));
+    HITLS_CT_SECRET_UNMARK(xBuf, sizeof(xBuf));
+    HITLS_CT_SECRET_UNMARK(result->x.data, result->x.room * sizeof(BN_UINT));
+    HITLS_CT_SECRET_UNMARK(result->y.data, result->y.room * sizeof(BN_UINT));
+    HITLS_CT_SECRET_UNMARK(result->z.data, result->z.room * sizeof(BN_UINT));
+    HITLS_CT_SECRET_UNMARK(&result->x.size, sizeof(result->x.size));
+    HITLS_CT_SECRET_UNMARK(&result->y.size, sizeof(result->y.size));
+    HITLS_CT_SECRET_UNMARK(&result->z.size, sizeof(result->z.size));
+#endif
+    ASSERT_EQ(ret, CRYPT_SUCCESS);
+    ASSERT_EQ(x.len, ref.len);
+    ASSERT_EQ(memcmp(xBuf, refBuf, x.len), 0);
+EXIT:
+    ECC_FreePoint(reference);
+    ECC_FreePoint(result);
+    BN_Destroy(scalar);
+    ECC_FreePara(para);
+#endif
+}
+/* END_CASE */
+
+
 
 /**
  * @test   SDV_CRYPTO_ECDH_NEW_CTX_API_TC001
@@ -1054,34 +1321,82 @@ EXIT:
 /* END_CASE */
 
 /**
- * @test   SDV_CRYPTO_ECC_MODORDERINV_EQUAL_ORDER_TC001
- * @brief  ECC_ModOrderInv with input equal to the curve order N; verify ECP_Sm2OrderInv detects a==N and returns error.
- * @expect Returns CRYPT_BN_ERR_NO_INVERSE (no inverse exists for N mod N == 0).
+ * @test   SDV_CRYPTO_ECC_SM2_POINTMUL_ORDER_PLUS_TC001
+ * @brief  Check the fixed-base multiplier when a Booth digit equals the accumulator.
+ * @expect (n + 26)G equals 26G.
+ * @precon nan
  */
 /* BEGIN_CASE */
-void SDV_CRYPTO_ECC_MODORDERINV_EQUAL_ORDER_TC001(int paraId)
+void SDV_CRYPTO_ECC_SM2_POINTMUL_ORDER_PLUS_TC001(void)
+{
+    if (IsCurveDisabled(CRYPT_ECC_SM2)) {
+        SKIP_TEST();
+    }
+    TestMemInit();
+    ECC_Para *para = NULL;
+    ECC_Point *result = NULL;
+    ECC_Point *expected = NULL;
+    BN_BigNum *order = NULL;
+    BN_BigNum *orderPlus26 = NULL;
+    BN_BigNum *scalar26 = NULL;
+    ASSERT_EQ(TestRandInit(), CRYPT_SUCCESS);
+    para = ECC_NewPara(CRYPT_ECC_SM2);
+    ASSERT_TRUE(para != NULL);
+    result = ECC_NewPoint(para);
+    expected = ECC_NewPoint(para);
+    order = ECC_GetParaN(para);
+    orderPlus26 = BN_Create(0);
+    scalar26 = BN_Create(0);
+    ASSERT_TRUE(result != NULL);
+    ASSERT_TRUE(expected != NULL);
+    ASSERT_TRUE(order != NULL);
+    ASSERT_TRUE(orderPlus26 != NULL);
+    ASSERT_TRUE(scalar26 != NULL);
+    ASSERT_EQ(BN_AddLimb(orderPlus26, order, 26), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_SetLimb(scalar26, 26), CRYPT_SUCCESS);
+    ASSERT_EQ(ECC_PointMul(para, result, orderPlus26, NULL), CRYPT_SUCCESS);
+    ASSERT_EQ(ECC_PointMul(para, expected, scalar26, NULL), CRYPT_SUCCESS);
+    ASSERT_EQ(ECC_PointCmp(para, result, expected), CRYPT_SUCCESS);
+EXIT:
+    ECC_FreePara(para);
+    ECC_FreePoint(result);
+    ECC_FreePoint(expected);
+    BN_Destroy(order);
+    BN_Destroy(orderPlus26);
+    BN_Destroy(scalar26);
+    TestRandDeInit();
+}
+/* END_CASE */
+
+/**
+ * @test   SDV_CRYPTO_ECC_MODORDERINV_ZERO_TC001
+ * @brief  ECC_ModOrderInv with zero input keeps the curve-specific error code.
+ * @expect CRYPT_ECC_INVERSE_INPUT_ZERO for assembly-accelerated P-256, CRYPT_BN_ERR_DIVISOR_ZERO otherwise.
+ */
+/* BEGIN_CASE */
+void SDV_CRYPTO_ECC_MODORDERINV_ZERO_TC001(int paraId)
 {
     if (IsCurveDisabled(paraId)) {
         SKIP_TEST();
     }
     TestMemInit();
-    ASSERT_EQ(TestRandInit(), CRYPT_SUCCESS);
     ECC_Para *para = ECC_NewPara(paraId);
-    ASSERT_TRUE(para != NULL);
-    BN_BigNum *N = ECC_GetParaN(para);
-    ASSERT_TRUE(N != NULL);
-
-    BN_BigNum *r = BN_Create(0);
-    ASSERT_TRUE(r != NULL);
-    ASSERT_EQ(BN_Copy(r, N), CRYPT_SUCCESS);
-    int32_t ret = ECC_ModOrderInv(para, r, N);
-    ASSERT_EQ(ret, CRYPT_BN_ERR_NO_INVERSE);
-
+    BN_BigNum *r = BN_Create(256);
+    BN_BigNum *a = BN_Create(256);
+    ASSERT_TRUE(para != NULL && r != NULL && a != NULL);
+    int32_t expected = CRYPT_BN_ERR_DIVISOR_ZERO;
+#if defined(HITLS_CRYPTO_CURVE_NISTP256) && defined(HITLS_CRYPTO_CURVE_NISTP256_ASM) && \
+    defined(HITLS_CRYPTO_NIST_ECC_ACCELERATE)
+    if (paraId == CRYPT_ECC_NISTP256) {
+        expected = CRYPT_ECC_INVERSE_INPUT_ZERO;
+    }
+#endif
+    ASSERT_EQ(ECC_ModOrderInv(para, r, a), expected);
 EXIT:
-    ECC_FreePara(para);
-    BN_Destroy(N);
+    TestErrClear();
+    BN_Destroy(a);
     BN_Destroy(r);
-    TestRandDeInit();
+    ECC_FreePara(para);
 }
 /* END_CASE */
 
@@ -1137,6 +1452,11 @@ void SDV_CRYPTO_ECC_SM2_MODINV_BOUNDARY_TC001(Hex *value, int expectedRet)
         ASSERT_EQ(BN_Cmp(&scaled->y, para->y), 0);
         ASSERT_TRUE(BN_IsOne(&scaled->z));
     }
+#if defined(HITLS_CRYPTO_CURVE_SM2_ASM) && defined(HITLS_SIXTY_FOUR_BITS)
+    if (BN_IsZero(input) || BN_IsNegative(input) || BN_Cmp(input, para->n) >= 0) {
+        goto EXIT;
+    }
+#endif
     ASSERT_EQ(ECC_ModOrderInv(para, inverse, input), expectedRet);
     if (expectedRet == CRYPT_SUCCESS) {
         ASSERT_EQ(BN_ModInv(reference, input, para->n, opt), CRYPT_SUCCESS);
@@ -1175,6 +1495,7 @@ void SDV_CRYPTO_ECC_SM2_MODINV_BUFFER_TC001(int bits, int alias)
     ASSERT_TRUE(para != NULL && input != NULL && result != NULL && reference != NULL && opt != NULL);
     ASSERT_EQ(BN_SetBit(input, bits - 1), CRYPT_SUCCESS);
     ASSERT_EQ(BN_ModInv(reference, input, para->n, opt), CRYPT_SUCCESS);
+    ASSERT_EQ(BN_SetFlag(input, CRYPT_BN_FLAG_CONSTTIME), CRYPT_SUCCESS);
     BN_BigNum *out = alias ? input : result;
     ASSERT_EQ(ECC_ModOrderInv(para, out, input), CRYPT_SUCCESS);
     ASSERT_EQ(BN_Cmp(out, reference), 0);

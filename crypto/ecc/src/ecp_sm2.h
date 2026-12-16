@@ -94,6 +94,18 @@ int32_t ECP_Sm2Point2Affine(const ECC_Para *para, ECC_Point *r, const ECC_Point 
  */
 int32_t ECP_Sm2PointMulFast(ECC_Para *para, ECC_Point *r, const BN_BigNum *k, const ECC_Point *pt);
 
+/**
+ * @brief   Calculate r = a^-1 mod para->n
+ *
+ * @attention The caller must ensure 0 < a < n. The 64-bit assembly path relies on this precondition.
+ *
+ * @param   para [IN] Curve parameter information
+ * @param   r [OUT] Output modulus inverse value
+ * @param   a [IN] Input value
+ *
+ * @retval CRYPT_SUCCESS    succeeded
+ * @retval For details about other errors, see crypt_errno.h
+ */
 int32_t ECP_Sm2OrderInv(const ECC_Para *para, BN_BigNum *r, const BN_BigNum *a);
 
 int32_t ECP_Sm2PointMulAdd(ECC_Para *para, ECC_Point *r, const BN_BigNum *k1, const BN_BigNum *k2,
