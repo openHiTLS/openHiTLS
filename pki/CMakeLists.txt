@@ -88,6 +88,11 @@ if(HITLS_PKI_PKCS12)
     add_subdirectory(pkcs12)
 endif()
 
+# MTC - Merkle Tree Certificate
+if(HITLS_PKI_MTC)
+    add_subdirectory(merkle_cert)
+endif()
+
 # Print - Human-readable output for PKI objects
 if(HITLS_PKI_INFO)
     add_subdirectory(print)

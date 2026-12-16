@@ -37,6 +37,10 @@
 #ifdef HITLS_TLS_FEATURE_STATUS_REQUEST
 #include "status_request.h"
 #endif
+#ifdef HITLS_TLS_MTC
+#include "hs_cert.h"
+#include "hs_extensions.h"
+#endif
 
 #ifdef HITLS_TLS_FEATURE_SECURITY
 int32_t SAL_CERT_CheckKeySecbits(HITLS_Ctx *ctx, HITLS_CERT_X509 *cert, HITLS_CERT_Key *key)
@@ -207,6 +211,22 @@ int32_t EncodeCertificate(HITLS_Ctx *ctx, HITLS_CERT_X509 *cert, PackPacket *pkt
             return ret;
         }
 #endif
+#ifdef HITLS_TLS_MTC
+        /* draft-ietf-tls-trust-anchor-ids: when SelectMtcCert actually matched peer's
+         * trust_anchors, include an empty trust_anchors extension in the first CertificateEntry. */
+        if (ctx->isClient == false && certIndex == 0 &&
+            ctx->negotiatedInfo.version == HITLS_VERSION_TLS13 &&
+            HS_IsMtcTrustAnchorMatched(ctx)) {
+            ret = PackAppendUint16ToBuf(pkt, HS_EX_TYPE_TRUST_ANCHORS);
+            if (ret != HITLS_SUCCESS) {
+                return ret;
+            }
+            ret = PackAppendUint16ToBuf(pkt, 0u);
+            if (ret != HITLS_SUCCESS) {
+                return ret;
+            }
+        }
+#endif
 #endif /* HITLS_TLS_HOST_SERVER */
 
         /* Valid extensions for server certificates at present include the OCSP Status extension [RFC6066]
@@ -259,6 +279,11 @@ static int32_t CheckCertChainFromStore(HITLS_Config *config, HITLS_CERT_X509 *ce
         return RETURN_ERROR_NUMBER_PROCESS(ret, BINLOG_ID16321, "GET_SIGN_ALGO fail");
     }
 
+#ifdef HITLS_TLS_MTC
+    if (signAlg == CERT_SIG_SCHEME_MTC) {
+        return (!isCa && config->isMtcSupport) ? HITLS_SUCCESS : HITLS_CERT_ERR_INSECURE_SIG_ALG;
+    }
+#endif
     ret = SECURITY_CfgCheck(config, HITLS_SECURITY_SECOP_SIGALG_CHECK, 0, signAlg, NULL);
     if (ret != SECURITY_SUCCESS) {
         return HITLS_CERT_ERR_INSECURE_SIG_ALG ;
@@ -432,6 +457,11 @@ static int32_t CheckCertSigAlgAgainstList(HITLS_Ctx *ctx, HITLS_Config *config,
         return RETURN_ERROR_NUMBER_PROCESS(ret, BINLOG_ID16321, "GET_SIGN_ALGO fail");
     }
 
+#ifdef HITLS_TLS_MTC
+    if (signAlg == CERT_SIG_SCHEME_MTC) {
+        return HITLS_CERT_ERR_CHAIN_SIG_ALG_MISMATCH;
+    }
+#endif
     if (IS_TLS13_FAMILY_VERSION(ctx->negotiatedInfo.version)) {
         bool isSelfSigned = false;
         ret = SAL_CERT_X509Ctrl(config, cert, CERT_CTRL_IS_SELF_SIGNED, NULL, (void *)&isSelfSigned);
@@ -467,7 +497,16 @@ int32_t SAL_CERT_CheckChainSigAlg(HITLS_Ctx *ctx, HITLS_CERT_X509 *eeCert,
     }
 
     HITLS_Config *config = &ctx->config.tlsConfig;
-    int32_t ret = CheckCertSigAlgAgainstList(ctx, config, eeCert, allowList, allowListSize);
+    int32_t ret;
+#ifdef HITLS_TLS_MTC
+    if (ctx->negotiatedInfo.version == HITLS_VERSION_TLS13 && config->isMtcSupport &&
+        SAL_CERT_IsMtcCertificate(config, eeCert)) {
+        ret = HITLS_SUCCESS;
+    } else
+#endif
+    {
+        ret = CheckCertSigAlgAgainstList(ctx, config, eeCert, allowList, allowListSize);
+    }
     if (ret != HITLS_SUCCESS) {
         return ret;
     }
@@ -514,6 +553,11 @@ int32_t SAL_CERT_EncodeCertChain(HITLS_Ctx *ctx, PackPacket *pkt)
     if (ret != HITLS_SUCCESS) {
         return RETURN_ERROR_NUMBER_PROCESS(ret, BINLOG_ID15046, "encode device cert err");
     }
+#ifdef HITLS_TLS_MTC
+    if (ctx->negotiatedInfo.version == HITLS_VERSION_TLS13 && SAL_CERT_IsMtcCertificate(config, cert)) {
+        return HITLS_SUCCESS;
+    }
+#endif
     // Check the size. If a certificate exists in the chain, directly put the data in the chain into the buf and return.
     if (BSL_LIST_COUNT(currentCertPair->chain) > 0 || BSL_LIST_COUNT(mgrCtx->extraChain) > 0) {
         return EncodeCertificateChain(ctx, pkt);
@@ -529,6 +573,15 @@ int32_t SAL_CERT_EncodeCertChain(HITLS_Ctx *ctx, PackPacket *pkt)
 int32_t CheckCertSignature(HITLS_Ctx *ctx, HITLS_CERT_X509 *cert)
 {
     HITLS_Config *config = &ctx->config.tlsConfig;
+#ifdef HITLS_TLS_MTC
+    if (SAL_CERT_IsMtcCertificate(config, cert)) {
+        if (ctx->negotiatedInfo.version == HITLS_VERSION_TLS13 && config->isMtcSupport) {
+            return HITLS_SUCCESS;
+        }
+        BSL_ERR_PUSH_ERROR(HITLS_CERT_CTRL_ERR_GET_SIGN_ALGO);
+        return RETURN_ERROR_NUMBER_PROCESS(HITLS_CERT_CTRL_ERR_GET_SIGN_ALGO, BINLOG_ID16325, "mtc disabled");
+    }
+#endif
     if (IS_TLS13_FAMILY_VERSION(ctx->negotiatedInfo.version)) {
         HITLS_SignHashAlgo signAlg = CERT_SIG_SCHEME_UNKNOWN;
         const uint32_t md5Mask = 0x0100;
@@ -661,7 +714,15 @@ int32_t SAL_CERT_ParseCertChain(HITLS_Ctx *ctx, CERT_Item *item, CERT_Pair **cer
     /* Parse other certificates in the certificate chain. */
     HITLS_CERT_Chain *chain = NULL;
     HITLS_CERT_X509 **inParseEnc = ctx->negotiatedInfo.version == HITLS_VERSION_TLCP_DTLCP11 ? &encCert : NULL;
-    int32_t ret = ParseChain(ctx, item->next, &chain, inParseEnc, cert);
+    CERT_Item *chainItems = item->next;
+#ifdef HITLS_TLS_MTC
+    /* C11: MTC leaf verification is self-contained; ignore unverified extra certificates. */
+    if (ctx->negotiatedInfo.version == HITLS_VERSION_TLS13 && config->isMtcSupport &&
+        SAL_CERT_IsMtcCertificate(config, cert)) {
+        chainItems = NULL;
+    }
+#endif
+    int32_t ret = ParseChain(ctx, chainItems, &chain, inParseEnc, cert);
     if (ret != HITLS_SUCCESS) {
         SAL_CERT_X509Free(cert);
         return RETURN_ERROR_NUMBER_PROCESS(ret, BINLOG_ID16330, "ParseChain fail");
@@ -733,6 +794,16 @@ int32_t SAL_CERT_VerifyCertChain(HITLS_Ctx *ctx, CERT_Pair *certPair, bool isTlc
         BSL_SAL_FREE(certList);
         return RETURN_ERROR_NUMBER_PROCESS(HITLS_CERT_ERR_VERIFY_CERT_CHAIN, BINLOG_ID16333, "Calloc fail");
     }
+
+#ifdef HITLS_TLS_MTC
+    if (SAL_CERT_IsMtcCertificate(config, certList[0]) &&
+        (ctx->negotiatedInfo.version != HITLS_VERSION_TLS13 || !config->isMtcSupport)) {
+        BSL_SAL_FREE(certList);
+        ctx->peerInfo.verifyResult = HITLS_CERT_ERR_VERIFY_CERT_CHAIN;
+        BSL_ERR_PUSH_ERROR(HITLS_CERT_ERR_VERIFY_CERT_CHAIN);
+        return RETURN_ERROR_NUMBER_PROCESS(HITLS_CERT_ERR_VERIFY_CERT_CHAIN, BINLOG_ID16333, "mtc disabled");
+    }
+#endif
 
     ret = SAL_CERT_VerifyChain(ctx, store, certList, i);
     BSL_SAL_FREE(certList);

@@ -237,7 +237,7 @@ static uint16_t ServerSelectCurveId(const TLS_Ctx *ctx, const ClientHelloMsg *cl
 
         currentTupleStartIdx += tupleSize;
     }
-    
+
     BSL_SAL_FREE(tupleGroups);
     BSL_LOG_BINLOG_FIXLEN(BINLOG_ID15211, BSL_LOG_LEVEL_INFO, BSL_LOG_BINLOG_TYPE_RUN,
         "No supported group found in tuple configuration.", 0, 0, 0, 0);
@@ -531,12 +531,19 @@ static int32_t CheckCipherSuite(TLS_Ctx *ctx, const ClientHelloMsg *clientHello,
 }
 
 #if defined(HITLS_TLS_PROTO_TLS13_FAMILY)
-static bool Tls13HasCertificate(TLS_Ctx *ctx)
+static bool Tls13HasCertificate(TLS_Ctx *ctx, const ClientHelloMsg *clientHello)
 {
     CERT_MgrCtx *certMgrCtx = ctx->config.tlsConfig.certMgrCtx;
     if (certMgrCtx == NULL) {
         return false;
     }
+#ifdef HITLS_TLS_MTC
+    bool allowMtc = ctx->config.tlsConfig.isMtcSupport &&
+        !IS_SUPPORT_DATAGRAM(ctx->config.tlsConfig.originVersionMask) &&
+        (clientHello == NULL || clientHello->extension.flag.haveTrustAnchors);
+#else
+    (void)clientHello;
+#endif
     BSL_HASH_Hash *certPairs = certMgrCtx->certPairs;
     BSL_HASH_Iterator it = BSL_HASH_IterBegin(certPairs);
     while (it != BSL_HASH_IterEnd(certPairs)) {
@@ -546,9 +553,24 @@ static bool Tls13HasCertificate(TLS_Ctx *ctx)
             it = BSL_HASH_IterNext(certPairs, it);
             continue;
         }
+#ifdef HITLS_TLS_MTC
+        if (!allowMtc && (keyType == (uint32_t)TLS_CERT_KEY_TYPE_MTC_STANDALONE ||
+            keyType == (uint32_t)TLS_CERT_KEY_TYPE_MTC_LANDMARK)) {
+            it = BSL_HASH_IterNext(certPairs, it);
+            continue;
+        }
+#endif
         uintptr_t ptr = BSL_HASH_IterValue(certPairs, it);
         CERT_Pair *certPair = (CERT_Pair *)ptr;
         if (certPair != NULL && certPair->cert != NULL && certPair->privateKey != NULL) {
+#ifdef HITLS_TLS_MTC
+            if (keyType != (uint32_t)TLS_CERT_KEY_TYPE_MTC_STANDALONE &&
+                keyType != (uint32_t)TLS_CERT_KEY_TYPE_MTC_LANDMARK &&
+                SAL_CERT_IsMtcCertificate(&ctx->config.tlsConfig, certPair->cert)) {
+                it = BSL_HASH_IterNext(certPairs, it);
+                continue;
+            }
+#endif
             return true;
         }
         it = BSL_HASH_IterNext(certPairs, it);
@@ -586,7 +608,7 @@ int32_t ServerSelectCipherSuite(TLS_Ctx *ctx, const ClientHelloMsg *clientHello)
 #if defined(HITLS_TLS_PROTO_TLS13_FAMILY)
     /* TLS 1.3 PSK connection establishment, prioritizing the SHA-256 cipher suite when no certificate is available. */
     if (IS_TLS13_FAMILY_CTX(ctx) && ctx->config.tlsConfig.pskServerCb != NULL) {
-        preferSha256 = !Tls13HasCertificate(ctx);
+        preferSha256 = !Tls13HasCertificate(ctx, clientHello);
     }
 #endif
 
@@ -1886,6 +1908,14 @@ static bool IsPSKValid(TLS_Ctx *ctx, HITLS_Session *pskSession)
         return false;
     }
 
+#ifdef HITLS_TLS_MTC
+    bool useMtc = false;
+    (void)SESS_GetMtcMode(pskSession, &useMtc, NULL);
+    if (useMtc && !ctx->config.tlsConfig.isMtcSupport) {
+        return false;
+    }
+#endif
+
     return true;
 }
 
@@ -2309,6 +2339,21 @@ static int32_t Tls13ServerCheckSecondClientHello(TLS_Ctx *ctx, ClientHelloMsg *c
             return HITLS_MSG_HANDLE_HANDSHAKE_FAILURE;
         }
 #endif /* HITLS_TLS_FEATURE_QUIC_TLS */
+#ifdef HITLS_TLS_MTC
+        const ClientHelloMsg *firstMtcClientHello = ctx->hsCtx->firstClientHello;
+        const ExtensionContent *firstMtcExt = &firstMtcClientHello->extension.content;
+        const ExtensionContent *curMtcExt = &clientHello->extension.content;
+        if (firstMtcClientHello->extension.flag.haveTrustAnchors != clientHello->extension.flag.haveTrustAnchors ||
+            firstMtcExt->trustAnchorIdsLen != curMtcExt->trustAnchorIdsLen ||
+            (firstMtcExt->trustAnchorIdsLen != 0 &&
+             (firstMtcExt->trustAnchorIds == NULL || curMtcExt->trustAnchorIds == NULL ||
+              memcmp(firstMtcExt->trustAnchorIds, curMtcExt->trustAnchorIds,
+                     firstMtcExt->trustAnchorIdsLen) != 0))) {
+            BSL_ERR_PUSH_ERROR(HITLS_MSG_HANDLE_HANDSHAKE_FAILURE);
+            return RETURN_ALERT_PROCESS(ctx, HITLS_MSG_HANDLE_HANDSHAKE_FAILURE, BINLOG_ID17062,
+                "trust_anchors changed after HelloRetryRequest", ALERT_ILLEGAL_PARAMETER);
+        }
+#endif /* HITLS_TLS_MTC */
         return HITLS_SUCCESS;
     }
     if (ctx->hsCtx->firstClientHello != NULL) {
@@ -2465,7 +2510,7 @@ static bool Tls13ServerCanUseCertWithExternalPsk(TLS_Ctx *ctx, const ClientHello
 {
     return clientHello->extension.flag.haveCertWithExternalPsk &&
         (ctx->config.tlsConfig.keyExchMode & TLS13_CERT_AUTH_WITH_EXTERNAL_PSK) != 0 &&
-        ctx->hsCtx->kxCtx->pskInfo13.psk != NULL && Tls13HasCertificate(ctx);
+        ctx->hsCtx->kxCtx->pskInfo13.psk != NULL && Tls13HasCertificate(ctx, clientHello);
 }
 #endif
 
@@ -2474,7 +2519,7 @@ static int32_t Tls13ServerSelectCert(TLS_Ctx *ctx, const ClientHelloMsg *clientH
 #ifdef HITLS_TLS_FEATURE_CERT_WITH_EXTERNAL_PSK
     if (ctx->hsCtx->kxCtx->pskInfo13.psk != NULL &&
         !((ctx->config.tlsConfig.keyExchMode & TLS13_CERT_AUTH_WITH_EXTERNAL_PSK) != 0 &&
-            clientHello->extension.flag.haveCertWithExternalPsk && Tls13HasCertificate(ctx))) {
+            clientHello->extension.flag.haveCertWithExternalPsk && Tls13HasCertificate(ctx, clientHello))) {
 #else
     if (ctx->hsCtx->kxCtx->pskInfo13.psk != NULL) {
 #endif
@@ -2652,7 +2697,7 @@ bool IsTls13KeyExchAvailable(TLS_Ctx *ctx)
     }
 #endif /* HITLS_TLS_FEATURE_PSK */
     /* The PSK is not used. The certificate must be set */
-    return Tls13HasCertificate(ctx);
+    return Tls13HasCertificate(ctx, NULL);
 }
 
 /* Step 1: Negotiate legacy_version when ClientHello omits the supported_versions extension.
@@ -2793,6 +2838,33 @@ static int32_t Tls13ServerProcessClientHello(TLS_Ctx *ctx, HS_Msg *msg)
     }
 
     if (ctx->hsCtx->readSubState == TLS_PROCESS_STATE_B) {
+#ifdef HITLS_TLS_MTC
+        BSL_SAL_FREE(ctx->negotiatedInfo.peerTrustAnchorIds);
+        ctx->negotiatedInfo.peerTrustAnchorIdsLen = 0;
+        ctx->negotiatedInfo.peerTrustAnchors = false;
+        ctx->negotiatedInfo.useMtc = false;
+        ctx->negotiatedInfo.useLandmark = false;
+        ctx->hsCtx->mtcUsableSlotMask = 0;
+        ctx->hsCtx->mtcTrustAnchorMatched = false;
+        if (ctx->negotiatedInfo.version == HITLS_VERSION_TLS13 &&
+            ctx->config.tlsConfig.isMtcSupport && clientHello->extension.flag.haveTrustAnchors) {
+            /*
+             * Record the client's trust anchor IDs for certificate selection and peer query.
+             * Whether any local MTC candidate path is actually eligible is decided in SelectMtcCert.
+             */
+            const uint8_t *ids = clientHello->extension.content.trustAnchorIds;
+            uint32_t idsLen = clientHello->extension.content.trustAnchorIdsLen;
+            if (ids != NULL && idsLen > 0) {
+                ctx->negotiatedInfo.peerTrustAnchorIds = (uint8_t *)BSL_SAL_Dump(ids, idsLen);
+                if (ctx->negotiatedInfo.peerTrustAnchorIds == NULL) {
+                    BSL_ERR_PUSH_ERROR(HITLS_MEMALLOC_FAIL);
+                    return HITLS_MEMALLOC_FAIL;
+                }
+                ctx->negotiatedInfo.peerTrustAnchorIdsLen = idsLen;
+            }
+            ctx->negotiatedInfo.peerTrustAnchors = true;
+        }
+#endif /* HITLS_TLS_MTC */
         ret = Tls13ServerPostCheckClientHello(ctx, clientHello, &isNeedSendHrr);
         if (ret != HITLS_SUCCESS) {
             BSL_LOG_BINLOG_FIXLEN(BINLOG_ID17056, BSL_LOG_LEVEL_ERR, BSL_LOG_BINLOG_TYPE_RUN,

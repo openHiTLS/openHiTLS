@@ -23,6 +23,7 @@
 #include "hitls_pki_cert.h"
 #include "hitls_pki_errno.h"
 #include "bsl_err_internal.h"
+#include "bsl_obj.h"
 #include "tls_config.h"
 #include "config_type.h"
 
@@ -164,6 +165,12 @@ static int32_t CertCtrlGetSignAlgo(HITLS_Config *config, HITLS_CERT_X509 *cert, 
         BSL_ERR_PUSH_ERROR(ret);
         return ret;
     }
+#if defined(HITLS_TLS_MTC) && defined(HITLS_PKI_MTC)
+    if (signAlgCid == BSL_CID_MTC_PROOF) {
+        *algSign = CERT_SIG_SCHEME_MTC;
+        return HITLS_SUCCESS;
+    }
+#endif
     ret = HITLS_X509_CertCtrl(cert, HITLS_X509_GET_SIGN_MDALG, &hashCid, sizeof(hashCid));
     if (ret != HITLS_SUCCESS) {
         BSL_ERR_PUSH_ERROR(ret);

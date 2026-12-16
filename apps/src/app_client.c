@@ -33,6 +33,7 @@
 #include "hitls_cert.h"
 #include "hitls_cert_init.h"
 #include "hitls_session.h"
+#include "hitls_debug.h"
 #include "hitls_psk.h"
 #include "hitls_crypt_type.h"
 #include "crypt_errno.h"
@@ -54,6 +55,8 @@
 /* Client option types */
 typedef enum {
     HITLS_CLIENT_OPT_HOST = 2,
+    HITLS_CLIENT_OPT_CONNECT,
+    HITLS_CLIENT_OPT_VERIFY_HOST,
     HITLS_CLIENT_OPT_PORT,
 
     /* Protocol options */
@@ -82,6 +85,7 @@ typedef enum {
     /* Output options */
     HITLS_CLIENT_OPT_QUIET,
     HITLS_CLIENT_OPT_STATE,
+    HITLS_CLIENT_OPT_MSG,
     HITLS_CLIENT_OPT_PREXIT,
 
     /* Format options */
@@ -91,6 +95,15 @@ typedef enum {
 #ifdef HITLS_APP_SM_MODE
     HITLS_SM_OPTIONS_ENUM,
 #endif
+#ifdef HITLS_TLS_MTC
+    HITLS_CLIENT_OPT_MTC,
+    HITLS_CLIENT_OPT_MTC_CA_PUBKEY,
+    HITLS_CLIENT_OPT_MTC_CERT,
+    HITLS_CLIENT_OPT_MTC_KEY,
+    HITLS_CLIENT_OPT_MTC_TRUSTED_SUBTREE,
+    HITLS_CLIENT_OPT_MTC_ANCHOR_ID,
+    HITLS_CLIENT_OPT_MTC_CA_ID,
+#endif
     HITLS_CLIENT_OPT_MAX,
 } HITLS_ClientOptType;
 
@@ -98,6 +111,8 @@ typedef enum {
 static const HITLS_CmdOption g_clientOptions[] = {
     /* Connection options */
     {"host",        HITLS_CLIENT_OPT_HOST,        HITLS_APP_OPT_VALUETYPE_STRING,  "Target hostname or IP address"},
+    {"connect",     HITLS_CLIENT_OPT_CONNECT,     HITLS_APP_OPT_VALUETYPE_STRING,  "Connection hostname or IP address (overrides host)"},
+    {"verify-host", HITLS_CLIENT_OPT_VERIFY_HOST, HITLS_APP_OPT_VALUETYPE_STRING,  "Certificate verification hostname"},
     {"port",        HITLS_CLIENT_OPT_PORT,        HITLS_APP_OPT_VALUETYPE_UINT,    "Target port number (default 4433)"},
 
     /* Protocol options */
@@ -126,6 +141,7 @@ static const HITLS_CmdOption g_clientOptions[] = {
     /* Output options */
     {"quiet",       HITLS_CLIENT_OPT_QUIET,       HITLS_APP_OPT_VALUETYPE_NO_VALUE,    "Quiet mode"},
     {"state",       HITLS_CLIENT_OPT_STATE,       HITLS_APP_OPT_VALUETYPE_NO_VALUE,    "Show handshake state"},
+    {"msg",         HITLS_CLIENT_OPT_MSG,         HITLS_APP_OPT_VALUETYPE_NO_VALUE,    "Show handshake messages"},
     {"prexit",      HITLS_CLIENT_OPT_PREXIT,      HITLS_APP_OPT_VALUETYPE_NO_VALUE,    "Exit after handshake"},
 
     /* Format options */
@@ -138,6 +154,15 @@ static const HITLS_CmdOption g_clientOptions[] = {
 #ifdef HITLS_APP_SM_MODE
     /* SM mode options */
     HITLS_SM_OPTIONS,
+#endif
+#ifdef HITLS_TLS_MTC
+    {"mtc",           HITLS_CLIENT_OPT_MTC,            HITLS_APP_OPT_VALUETYPE_NO_VALUE, "Enable MTC mode"},
+    {"mtc_ca_pubkey", HITLS_CLIENT_OPT_MTC_CA_PUBKEY,  HITLS_APP_OPT_VALUETYPE_IN_FILE,  "CA public key for MTC verification"},
+    {"mtc_cert",      HITLS_CLIENT_OPT_MTC_CERT,       HITLS_APP_OPT_VALUETYPE_IN_FILE,  "Client MTC certificate file"},
+    {"mtc_key",       HITLS_CLIENT_OPT_MTC_KEY,        HITLS_APP_OPT_VALUETYPE_IN_FILE,  "Client MTC private key file"},
+    {"mtc_trusted_subtree", HITLS_CLIENT_OPT_MTC_TRUSTED_SUBTREE, HITLS_APP_OPT_VALUETYPE_IN_FILE, "Trusted subtree JSON for landmark verification"},
+    {"mtc_anchor_id", HITLS_CLIENT_OPT_MTC_ANCHOR_ID, HITLS_APP_OPT_VALUETYPE_STRING, "Trust anchor ID (hex OID binary, e.g. 82da4b300e)"},
+    {"mtc_ca_id",     HITLS_CLIENT_OPT_MTC_CA_ID,     HITLS_APP_OPT_VALUETYPE_STRING, "CA ID for MTC verification (hex relative-OID)"},
 #endif
     {NULL,          0,                            0,                                   NULL}
 };
@@ -177,9 +202,34 @@ typedef struct {
     ClientOptHandleFunc func;
 } ClientOptHandleFuncMap;
 
+static char *GetClientConnectHost(HITLS_ClientParams *params)
+{
+    return params->connectHost != NULL ? params->connectHost : params->host;
+}
+
+static char *GetClientVerifyHost(HITLS_ClientParams *params)
+{
+    if (params->verifyHost != NULL) {
+        return params->verifyHost;
+    }
+    return params->host != NULL ? params->host : params->connectHost;
+}
+
 static int HandleClientHost(HITLS_ClientParams *params)
 {
     params->host = HITLS_APP_OptGetValueStr();
+    return HITLS_APP_SUCCESS;
+}
+
+static int HandleClientConnect(HITLS_ClientParams *params)
+{
+    params->connectHost = HITLS_APP_OptGetValueStr();
+    return HITLS_APP_SUCCESS;
+}
+
+static int HandleClientVerifyHost(HITLS_ClientParams *params)
+{
+    params->verifyHost = HITLS_APP_OptGetValueStr();
     return HITLS_APP_SUCCESS;
 }
 static int HandleClientPort(HITLS_ClientParams *params)
@@ -301,6 +351,11 @@ static int HandleClientState(HITLS_ClientParams *params)
     params->state = true;
     return HITLS_APP_SUCCESS;
 }
+static int HandleClientMsg(HITLS_ClientParams *params)
+{
+    params->showMsg = true;
+    return HITLS_APP_SUCCESS;
+}
 static int HandleClientPrexit(HITLS_ClientParams *params)
 {
     params->prexit = true;
@@ -324,8 +379,48 @@ static int HandleClientHelp(HITLS_ClientParams *params)
     return HITLS_APP_HELP;
 }
 
+#ifdef HITLS_TLS_MTC
+static int HandleClientMtc(HITLS_ClientParams *params)
+{
+    params->mtcMode = true;
+    return HITLS_APP_SUCCESS;
+}
+static int HandleClientMtcCaPubKey(HITLS_ClientParams *params)
+{
+    params->mtcCaPubKeyFile = HITLS_APP_OptGetValueStr();
+    return HITLS_APP_SUCCESS;
+}
+static int HandleClientMtcCert(HITLS_ClientParams *params)
+{
+    params->mtcCertFile = HITLS_APP_OptGetValueStr();
+    return HITLS_APP_SUCCESS;
+}
+static int HandleClientMtcKey(HITLS_ClientParams *params)
+{
+    params->mtcKeyFile = HITLS_APP_OptGetValueStr();
+    return HITLS_APP_SUCCESS;
+}
+static int HandleClientMtcTrustedSubtree(HITLS_ClientParams *params)
+{
+    params->mtcTrustedSubtreeFile = HITLS_APP_OptGetValueStr();
+    return HITLS_APP_SUCCESS;
+}
+static int HandleClientMtcAnchorId(HITLS_ClientParams *params)
+{
+    params->mtcAnchorId = HITLS_APP_OptGetValueStr();
+    return HITLS_APP_SUCCESS;
+}
+static int HandleClientMtcCaId(HITLS_ClientParams *params)
+{
+    params->mtcCaId = HITLS_APP_OptGetValueStr();
+    return HITLS_APP_SUCCESS;
+}
+#endif
+
 static const ClientOptHandleFuncMap g_clientOptHandleFuncMap[] = {
     {HITLS_CLIENT_OPT_HOST, HandleClientHost},
+    {HITLS_CLIENT_OPT_CONNECT, HandleClientConnect},
+    {HITLS_CLIENT_OPT_VERIFY_HOST, HandleClientVerifyHost},
     {HITLS_CLIENT_OPT_PORT, HandleClientPort},
     {HITLS_CLIENT_OPT_TLS, HandleClientTLS},
     {HITLS_CLIENT_OPT_TLS1_2, HandleClientTLS12},
@@ -346,10 +441,20 @@ static const ClientOptHandleFuncMap g_clientOptHandleFuncMap[] = {
     {HITLS_CLIENT_OPT_TLCP_SIGN_KEY, HandleClientTLCPSignKey},
     {HITLS_CLIENT_OPT_QUIET, HandleClientQuiet},
     {HITLS_CLIENT_OPT_STATE, HandleClientState},
+    {HITLS_CLIENT_OPT_MSG, HandleClientMsg},
     {HITLS_CLIENT_OPT_PREXIT, HandleClientPrexit},
     {HITLS_CLIENT_OPT_CERTFORM, HandleClientCertForm},
     {HITLS_CLIENT_OPT_KEYFORM, HandleClientKeyForm},
     {HITLS_APP_OPT_HELP, HandleClientHelp},
+#ifdef HITLS_TLS_MTC
+    {HITLS_CLIENT_OPT_MTC, HandleClientMtc},
+    {HITLS_CLIENT_OPT_MTC_CA_PUBKEY, HandleClientMtcCaPubKey},
+    {HITLS_CLIENT_OPT_MTC_CERT, HandleClientMtcCert},
+    {HITLS_CLIENT_OPT_MTC_KEY, HandleClientMtcKey},
+    {HITLS_CLIENT_OPT_MTC_TRUSTED_SUBTREE, HandleClientMtcTrustedSubtree},
+    {HITLS_CLIENT_OPT_MTC_ANCHOR_ID, HandleClientMtcAnchorId},
+    {HITLS_CLIENT_OPT_MTC_CA_ID, HandleClientMtcCaId},
+#endif
 };
 
 static int ParseClientOptLoop(HITLS_ClientParams *params)
@@ -458,8 +563,8 @@ int ParseClientOptions(int argc, char *argv[], HITLS_ClientParams *params, AppPr
     HITLS_APP_OptEnd();
 
     /* Validate required parameters */
-    if (params->host == NULL) {
-        AppPrintError("client: Host must be specified\n");
+    if (GetClientConnectHost(params) == NULL) {
+        AppPrintError("client: Host or connect address must be specified\n");
         return HITLS_APP_INVALID_ARG;
     }
 
@@ -600,7 +705,7 @@ static HITLS_Config *CreateClientConfig(HITLS_ClientParams *params)
         return NULL;
     }
     if (!params->verifyNone) {
-        ret = HITLS_CFG_SetHost(config, params->host);
+        ret = HITLS_CFG_SetHost(config, GetClientVerifyHost(params));
         if (ret != HITLS_SUCCESS) {
             AppPrintError("Failed to set verification host: 0x%x\n", ret);
             HITLS_CFG_FreeConfig(config);
@@ -615,17 +720,63 @@ static HITLS_Config *CreateClientConfig(HITLS_ClientParams *params)
         return NULL;
     }
 
+#ifdef HITLS_TLS_MTC
+    if (params->mtcMode) {
+        ret = ConfigureMtcClient(config, params->mtcCaPubKeyFile, params->mtcCertFile, params->mtcKeyFile,
+            params->mtcCaId, params->mtcTrustedSubtreeFile);
+        if (ret != 0) {
+            AppPrintError("MTC client configuration failed: 0x%x\n", ret);
+            HITLS_CFG_FreeConfig(config);
+            return NULL;
+        }
+        if (params->mtcAnchorId != NULL) {
+            uint8_t wire[1u + 32u];
+            uint32_t idLen = 32u;
+            size_t hexLen = strlen(params->mtcAnchorId);
+            if (hexLen == 0 || (hexLen % 2u) != 0 || hexLen > 32u * 2u) {
+                AppPrintError("MTC client: invalid --mtc_anchor_id (expected even-length hex of 1..32 bytes)\n");
+                HITLS_CFG_FreeConfig(config);
+                return NULL;
+            }
+            if (HITLS_APP_HexToBytes(params->mtcAnchorId, wire + 1u, &idLen) != HITLS_APP_SUCCESS ||
+                idLen == 0 || idLen > 32u) {
+                AppPrintError("MTC client: invalid --mtc_anchor_id hex\n");
+                HITLS_CFG_FreeConfig(config);
+                return NULL;
+            }
+            wire[0] = (uint8_t)idLen;
+            ret = HITLS_CFG_SetRequestedTrustAnchorIds(config, wire, 1u + idLen);
+            if (ret != HITLS_SUCCESS) {
+                AppPrintError("MTC client: invalid --mtc_anchor_id (0x%x)\n", ret);
+                HITLS_CFG_FreeConfig(config);
+                return NULL;
+            }
+        }
+    }
+#endif
+
+    /* Configure message callback for -msg option */
+    if (params->showMsg) {
+        HITLS_CFG_SetMsgCb(config, APP_MsgCallback);
+        HITLS_CFG_SetInfoCb(config, APP_InfoCallback);
+        HITLS_CFG_SetMsgCbArg(config, (void *)"Client");
+    }
+
     return config;
 }
 
 static BSL_UIO *CreateClientConnection(HITLS_ClientParams *params)
 {
-    if (params == NULL || params->host == NULL) {
+    if (params == NULL) {
+        return NULL;
+    }
+    char *connectHost = GetClientConnectHost(params);
+    if (connectHost == NULL) {
         return NULL;
     }
 
     APP_NetworkAddr addr = {
-        .host = params->host,
+        .host = connectHost,
         .port = params->port,
     };
 
@@ -685,7 +836,7 @@ static BSL_UIO *CreateClientConnection(HITLS_ClientParams *params)
     BSL_UIO_SetInit(uio, true);
 
     if (!params->quiet) {
-        AppPrintInfo("Connected to %s:%d\n", params->host, params->port);
+        AppPrintInfo("Connected to %s:%d\n", connectHost, params->port);
     }
 
     return uio;

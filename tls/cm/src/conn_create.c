@@ -145,7 +145,8 @@ static void CleanPeerInfo(PeerInfo *peerInfo)
 }
 
 #if defined(HITLS_TLS_EXTENSION_COOKIE) || defined(HITLS_TLS_FEATURE_ALPN) || defined(HITLS_TLS_FEATURE_SNI) || \
-    defined(HITLS_TLS_FEATURE_DTLS_CID)
+    defined(HITLS_TLS_FEATURE_DTLS_CID) || \
+    defined(HITLS_TLS_MTC)
 static void CleanNegotiatedInfo(TLS_NegotiatedInfo *negotiatedInfo)
 {
 #ifdef HITLS_TLS_EXTENSION_COOKIE
@@ -159,6 +160,9 @@ static void CleanNegotiatedInfo(TLS_NegotiatedInfo *negotiatedInfo)
 #endif
 #ifdef HITLS_TLS_FEATURE_DTLS_CID
     BSL_SAL_FREE(negotiatedInfo->cidCtx);
+#endif
+#ifdef HITLS_TLS_MTC
+    BSL_SAL_FREE(negotiatedInfo->peerTrustAnchorIds);
 #endif
 }
 #endif
@@ -193,7 +197,8 @@ void HITLS_Free(HITLS_Ctx *ctx)
     HITLS_CFG_FreeConfig(ctx->globalConfig);
     CleanPeerInfo(&(ctx->peerInfo));
 #if defined(HITLS_TLS_EXTENSION_COOKIE) || defined(HITLS_TLS_FEATURE_ALPN) || defined(HITLS_TLS_FEATURE_SNI) || \
-    defined(HITLS_TLS_FEATURE_DTLS_CID)
+    defined(HITLS_TLS_FEATURE_DTLS_CID) || \
+    defined(HITLS_TLS_MTC)
     CleanNegotiatedInfo(&ctx->negotiatedInfo);
 #endif
 #ifdef HITLS_TLS_FEATURE_PHA
@@ -279,7 +284,8 @@ int32_t HITLS_Clear(HITLS_Ctx *ctx)
     ctx->recCtx = NULL;
     CleanPeerInfo(&(ctx->peerInfo));
 #if defined(HITLS_TLS_EXTENSION_COOKIE) || defined(HITLS_TLS_FEATURE_ALPN) || defined(HITLS_TLS_FEATURE_SNI) || \
-    defined(HITLS_TLS_FEATURE_DTLS_CID)
+    defined(HITLS_TLS_FEATURE_DTLS_CID) || \
+    defined(HITLS_TLS_MTC)
     CleanNegotiatedInfo(&ctx->negotiatedInfo);
 #endif
     memset(&ctx->negotiatedInfo, 0, sizeof(TLS_NegotiatedInfo));

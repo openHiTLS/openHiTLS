@@ -25,6 +25,11 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stddef.h>
+#if defined(__has_include)
+#if __has_include("hitls_feature_config.h")
+#include "hitls_feature_config.h"
+#endif
+#endif
 #include "hitls_type.h"
 #include "hitls_cert_type.h"
 #include "hitls_error.h"
@@ -1558,6 +1563,184 @@ int32_t HITLS_CFG_LoadVerifyDir(HITLS_Config *config, const char *path);
  *          For details about other error codes, see hitls_error.h.
  */
 int32_t HITLS_CFG_LoadDefaultCAPath(HITLS_Config *config);
+
+#ifdef HITLS_TLS_MTC
+/**
+ * @ingroup hitls_cert
+ * @brief   Atomically load and validate an MTC server certificate, private key, mode, and
+ *          PEM CERTIFICATE PROPERTIES block from files.
+ * @details Standalone MTC, landmark-relative MTC, and traditional X.509 certificates coexist in
+ *          separate server slots even when sharing the same subject public key algorithm.
+ *          - HITLS_MTC_CERT_MODE_STANDALONE: CERTIFICATE PROPERTIES is optional; when omitted, the
+ *            anchor ID is derived from the certificate's issuer id-rdna-trustAnchorID.
+ *          - HITLS_MTC_CERT_MODE_LANDMARK: a valid PEM CERTIFICATE PROPERTIES block carrying the
+ *            landmark trust_anchor_id matching the certificate's issuer CA ID and serial log_number
+ *            is required; missing properties (including ASN.1/DER input) fail with
+ *            HITLS_MTC_ERR_PROPS_ABSENT.
+ *          On any validation or allocation failure, existing configuration is left unchanged.
+ *
+ * @param   config      [IN/OUT] TLS configuration
+ * @param   mode        [IN]     MTC certificate mode (standalone or landmark-relative)
+ * @param   certFile    [IN]     Path to MTC certificate file (PEM carries leading CERTIFICATE PROPERTIES;
+ *                               required for landmark mode)
+ * @param   certFormat  [IN]     Certificate file format (TLS_PARSE_FORMAT_PEM, or TLS_PARSE_FORMAT_ASN1
+ *                               for standalone mode)
+ * @param   keyFile     [IN]     Path to matching private key file
+ * @param   keyFormat   [IN]     Private key file format
+ * @retval  HITLS_SUCCESS on success
+ * @retval  For other error codes, see hitls_error.h and hitls_pki_errno.h.
+ */
+int32_t HITLS_CFG_LoadMtcCertAndKeyFile(HITLS_Config *config, HITLS_MtcCertMode mode,
+    const char *certFile, HITLS_ParseFormat certFormat,
+    const char *keyFile, HITLS_ParseFormat keyFormat);
+
+/**
+ * @ingroup hitls_cert
+ * @brief   Atomically load and validate an MTC server certificate, private key, mode, and
+ *          PEM CERTIFICATE PROPERTIES block from memory buffers.
+ * @details For HITLS_MTC_CERT_MODE_STANDALONE, CERTIFICATE PROPERTIES is optional (issuer-derived CA ID
+ *          fallback). For HITLS_MTC_CERT_MODE_LANDMARK, a valid PEM CERTIFICATE PROPERTIES block is
+ *          required; missing properties (including ASN.1/DER input) fail with HITLS_MTC_ERR_PROPS_ABSENT
+ *          and leave existing slots unchanged.
+ *
+ * @param   config      [IN/OUT] TLS configuration
+ * @param   mode        [IN]     MTC certificate mode (standalone or landmark-relative)
+ * @param   certBuf     [IN]     Certificate data buffer
+ * @param   certBufLen  [IN]     Certificate buffer length
+ * @param   certFormat  [IN]     Certificate format (TLS_PARSE_FORMAT_PEM, or TLS_PARSE_FORMAT_ASN1
+ *                               for standalone mode)
+ * @param   keyBuf      [IN]     Private key data buffer
+ * @param   keyBufLen   [IN]     Private key buffer length
+ * @param   keyFormat   [IN]     Private key format
+ * @retval  HITLS_SUCCESS on success
+ * @retval  For other error codes, see hitls_error.h and hitls_pki_errno.h.
+ */
+int32_t HITLS_CFG_LoadMtcCertAndKeyBuffer(HITLS_Config *config, HITLS_MtcCertMode mode,
+    const uint8_t *certBuf, uint32_t certBufLen, HITLS_ParseFormat certFormat,
+    const uint8_t *keyBuf, uint32_t keyBufLen, HITLS_ParseFormat keyFormat);
+
+/**
+ * @ingroup hitls_cert
+ * @brief   Atomically configure a parsed MTC server certificate, matching private key, mode, and
+ *          wire-encoded CertificatePropertyList.
+ * @details For HITLS_MTC_CERT_MODE_STANDALONE, properties may be NULL/0 to derive the anchor ID from
+ *          the certificate's issuer id-rdna-trustAnchorID. For HITLS_MTC_CERT_MODE_LANDMARK, valid
+ *          non-empty properties carrying the landmark trust_anchor_id are required; passing NULL/0
+ *          fails with HITLS_MTC_ERR_PROPS_ABSENT and leaves any existing slot unchanged.
+ * @attention When isClone is false, ownership of cert and privateKey transfers to config ONLY on
+ *            HITLS_SUCCESS; on any failure the caller retains ownership and config is unchanged.
+ *
+ * @param   config        [IN/OUT] TLS configuration
+ * @param   mode          [IN]     MTC certificate mode (standalone or landmark-relative)
+ * @param   cert          [IN]     Parsed MTC device certificate
+ * @param   privateKey    [IN]     Matching private key
+ * @param   properties    [IN]     Raw wire CertificatePropertyList bytes (optional for standalone;
+ *                                 required non-empty for landmark)
+ * @param   propertiesLen [IN]     Length of properties in bytes (0 only when properties == NULL)
+ * @param   isClone       [IN]     true to clone cert and privateKey; false to transfer ownership on success
+ * @retval  HITLS_SUCCESS on success
+ * @retval  For other error codes, see hitls_error.h and hitls_pki_errno.h.
+ */
+int32_t HITLS_CFG_SetMtcCertAndKey(HITLS_Config *config, HITLS_MtcCertMode mode,
+    HITLS_CERT_X509 *cert, HITLS_CERT_Key *privateKey,
+    const uint8_t *properties, uint32_t propertiesLen, bool isClone);
+
+/**
+ * @ingroup hitls_cert
+ * @brief   Atomically load and validate an MTC server certificate, private key, mode, and
+ *          PEM CERTIFICATE PROPERTIES block from files on a specific TLS connection.
+ * @details Same mode preconditions and atomic failure semantics as HITLS_CFG_LoadMtcCertAndKeyFile;
+ *          updates only ctx without modifying its parent HITLS_Config.
+ *
+ * @param   ctx         [IN/OUT] TLS connection handle
+ * @param   mode        [IN]     MTC certificate mode (standalone or landmark-relative)
+ * @param   certFile    [IN]     Path to MTC certificate file (PEM carries leading CERTIFICATE PROPERTIES;
+ *                               required for landmark mode)
+ * @param   certFormat  [IN]     Certificate file format (TLS_PARSE_FORMAT_PEM, or TLS_PARSE_FORMAT_ASN1
+ *                               for standalone mode)
+ * @param   keyFile     [IN]     Path to matching private key file
+ * @param   keyFormat   [IN]     Private key file format
+ * @retval  HITLS_SUCCESS on success
+ * @retval  For other error codes, see hitls_error.h and hitls_pki_errno.h.
+ */
+int32_t HITLS_LoadMtcCertAndKeyFile(HITLS_Ctx *ctx, HITLS_MtcCertMode mode,
+    const char *certFile, HITLS_ParseFormat certFormat,
+    const char *keyFile, HITLS_ParseFormat keyFormat);
+
+/**
+ * @ingroup hitls_cert
+ * @brief   Atomically load and validate an MTC server certificate, private key, mode, and
+ *          PEM CERTIFICATE PROPERTIES block from memory buffers on a specific TLS connection.
+ * @details Same mode preconditions and atomic failure semantics as HITLS_CFG_LoadMtcCertAndKeyBuffer;
+ *          updates only ctx without modifying its parent HITLS_Config.
+ *
+ * @param   ctx         [IN/OUT] TLS connection handle
+ * @param   mode        [IN]     MTC certificate mode (standalone or landmark-relative)
+ * @param   certBuf     [IN]     Certificate data buffer
+ * @param   certBufLen  [IN]     Certificate buffer length
+ * @param   certFormat  [IN]     Certificate format (TLS_PARSE_FORMAT_PEM, or TLS_PARSE_FORMAT_ASN1
+ *                               for standalone mode)
+ * @param   keyBuf      [IN]     Private key data buffer
+ * @param   keyBufLen   [IN]     Private key buffer length
+ * @param   keyFormat   [IN]     Private key format
+ * @retval  HITLS_SUCCESS on success
+ * @retval  For other error codes, see hitls_error.h and hitls_pki_errno.h.
+ */
+int32_t HITLS_LoadMtcCertAndKeyBuffer(HITLS_Ctx *ctx, HITLS_MtcCertMode mode,
+    const uint8_t *certBuf, uint32_t certBufLen, HITLS_ParseFormat certFormat,
+    const uint8_t *keyBuf, uint32_t keyBufLen, HITLS_ParseFormat keyFormat);
+
+/**
+ * @ingroup hitls_cert
+ * @brief   Atomically configure a parsed MTC server certificate, matching private key, mode, and
+ *          wire-encoded CertificatePropertyList on a specific TLS connection.
+ * @details Same mode preconditions as HITLS_CFG_SetMtcCertAndKey (properties optional for standalone,
+ *          required non-empty for landmark, failing with HITLS_MTC_ERR_PROPS_ABSENT when absent);
+ *          updates only ctx without modifying its parent HITLS_Config.
+ * @attention When isClone is false, ownership of cert and privateKey transfers to ctx ONLY on
+ *            HITLS_SUCCESS; on any failure the caller retains ownership and ctx is unchanged.
+ *
+ * @param   ctx           [IN/OUT] TLS connection handle
+ * @param   mode          [IN]     MTC certificate mode (standalone or landmark-relative)
+ * @param   cert          [IN]     Parsed MTC device certificate
+ * @param   privateKey    [IN]     Matching private key
+ * @param   properties    [IN]     Raw wire CertificatePropertyList bytes (optional for standalone;
+ *                                 required non-empty for landmark)
+ * @param   propertiesLen [IN]     Length of properties in bytes (0 only when properties == NULL)
+ * @param   isClone       [IN]     true to clone cert and privateKey; false to transfer ownership on success
+ * @retval  HITLS_SUCCESS on success
+ * @retval  For other error codes, see hitls_error.h and hitls_pki_errno.h.
+ */
+int32_t HITLS_SetMtcCertAndKey(HITLS_Ctx *ctx, HITLS_MtcCertMode mode,
+    HITLS_CERT_X509 *cert, HITLS_CERT_Key *privateKey,
+    const uint8_t *properties, uint32_t propertiesLen, bool isClone);
+
+/**
+ * @ingroup hitls_cert
+ * @brief   Attach a PKI MTC trust store to the TLS configuration's active verification store.
+ * @details The trust store is snapshotted internally via the certificate adapter; the caller
+ *          retains ownership of store and may free or modify it afterwards. Passing NULL clears
+ *          any previously attached MTC trust store. Applies to verifyStore if set via
+ *          HITLS_CFG_SetVerifyStore, otherwise to the default certStore.
+ *
+ * @param   config [IN/OUT] TLS configuration
+ * @param   store  [IN]     MTC trust store handle (or NULL to clear)
+ * @retval  HITLS_SUCCESS on success
+ * @retval  For other error codes, see hitls_error.h and hitls_pki_errno.h.
+ */
+int32_t HITLS_CFG_SetMtcTrustStore(HITLS_Config *config, const HITLS_MTC_TrustStore *store);
+
+/**
+ * @ingroup hitls_cert
+ * @brief   Attach a PKI MTC trust store to a specific TLS connection's active verification store.
+ *
+ * @param   ctx   [IN/OUT] TLS connection handle
+ * @param   store [IN]     MTC trust store handle (or NULL to clear)
+ * @retval  HITLS_SUCCESS on success
+ * @retval  For other error codes, see hitls_error.h and hitls_pki_errno.h.
+ */
+int32_t HITLS_SetMtcTrustStore(HITLS_Ctx *ctx, const HITLS_MTC_TrustStore *store);
+#endif /* HITLS_TLS_MTC */
 #ifdef __cplusplus
 }
 #endif

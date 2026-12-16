@@ -20,6 +20,11 @@
 
 #include <stdint.h>
 #include <stddef.h>
+#if defined(__has_include)
+#if __has_include("hitls_feature_config.h")
+#include "hitls_feature_config.h"
+#endif
+#endif
 #include "hitls_type.h"
 #include "hitls_config.h"
 #include "hitls_cert_type.h"
@@ -1995,6 +2000,68 @@ typedef int32_t (*HITLS_REC_ReadCb)(HITLS_Ctx *ctx, uint8_t type, const uint8_t 
  * @retval  For other error codes, see hitls_error.h.
  */
 int32_t HITLS_REC_SetReadCb(HITLS_Ctx *ctx, HITLS_REC_ReadCb callback, void *arg);
+
+#ifdef HITLS_TLS_MTC
+/**
+ * @ingroup tls
+ * @brief   Configure the client's requested trust_anchors list on a specific TLS connection
+ *          (draft-ietf-tls-trust-anchor-ids).
+ * @details Client-only setting; ignored on servers. Input uses the inner list encoding
+ *          `{uint8 idLen, uint8 id[idLen]}*` without the outer 2-byte list length prefix.
+ *          The 65529-byte limit reserves space for the extension header and list length.
+ *          Each ID must be a 1..32-byte canonical relative-OID per draft-ietf-tls-trust-anchor-ids.
+ *          Invalid input or allocation failure leaves the existing connection setting unchanged.
+ *          - ids == NULL && idsLen == 0: clear setting (ClientHello omits trust_anchors extension).
+ *          - ids != NULL && idsLen == 0: send empty trust_anchors extension to query server anchors.
+ *          - ids != NULL && idsLen > 0: validate and send the requested trust anchor ID list.
+ *
+ * @param   ctx    [IN/OUT] TLS connection handle
+ * @param   ids    [IN]     Inner wire-format trust anchor ID list (copied internally)
+ * @param   idsLen [IN]     Length of ids in bytes (0..65529)
+ * @retval  HITLS_SUCCESS on success
+ * @retval  For other error codes, see hitls_error.h.
+ */
+int32_t HITLS_SetRequestedTrustAnchorIds(HITLS_Ctx *ctx, const uint8_t *ids, uint32_t idsLen);
+
+/**
+ * @ingroup tls
+ * @brief   Query the negotiated MTC certificate status for this connection.
+ * @details Call after HITLS_Connect / HITLS_Accept completes (returns false before handshake completion).
+ *          - Server (full TLS 1.3 handshake): useMtc is true when an MTC server certificate was
+ *            selected; useLandmark is true iff the landmark-relative slot was selected.
+ *          - Client (full TLS 1.3 handshake): useMtc is true when the peer's leaf certificate carries
+ *            id-alg-mtcProof; useLandmark is always false. Certificate verification results are
+ *            queried via HITLS_GetVerifyResult.
+ *          - Resumed TLS 1.3 sessions: restores the original session's (useMtc, useLandmark) on the
+ *            server and (useMtc, false) on the client.
+ *          - TLS <= 1.2 / DTLS / X.509 fallback: both outputs are false.
+ *
+ * @param   ctx         [IN]  TLS connection handle
+ * @param   useMtc      [OUT] true if MTC certificate was negotiated
+ * @param   useLandmark [OUT] true if server selected landmark-relative MTC (may be NULL)
+ * @retval  HITLS_SUCCESS on success
+ * @retval  HITLS_NULL_INPUT if ctx or useMtc is NULL
+ */
+int32_t HITLS_GetMtcNegotiatedInfo(const HITLS_Ctx *ctx, bool *useMtc, bool *useLandmark);
+
+/**
+ * @ingroup tls
+ * @brief   Query the peer's trust_anchors extension list received during the handshake.
+ * @details Returns a borrowed read-only pointer valid for the lifetime of ctx until the next
+ *          handshake or HITLS_Free (caller must not free *ids). Encoded in inner list format
+ *          `{uint8 idLen, uint8 id[idLen]}*` without the outer 2-byte list length prefix.
+ *          - On client: server's AvailableTrustAnchorList from EncryptedExtensions.
+ *          - On server: client's RequestedTrustAnchorList from ClientHello.
+ *          If the peer omitted trust_anchors or sent an empty list, sets *ids = NULL, *idsLen = 0.
+ *
+ * @param   ctx    [IN]  TLS connection handle
+ * @param   ids    [OUT] Borrowed pointer to inner wire-format trust anchor ID list (or NULL)
+ * @param   idsLen [OUT] Byte length of *ids (0 if absent or empty)
+ * @retval  HITLS_SUCCESS on success
+ * @retval  HITLS_NULL_INPUT if ctx, ids, or idsLen is NULL
+ */
+int32_t HITLS_GetPeerTrustAnchorIds(const HITLS_Ctx *ctx, const uint8_t **ids, uint32_t *idsLen);
+#endif /* HITLS_TLS_MTC */
 
 #ifdef __cplusplus
 }

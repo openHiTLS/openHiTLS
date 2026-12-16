@@ -41,6 +41,11 @@ typedef struct {
     uint16_t top; /* Stack top */
     /* Prevent error stacks from being cleared. Currently, this parameter is used in asynchronous cases. */
     uint32_t flag;
+    /* Nesting depth for suppressing speculative probe pushes into an existing stack. */
+    uint32_t suppressDepth;
+
+    uint64_t nextId;
+    uint64_t entryId[SAL_MAX_ERROR_STACK];
 
     /* Store the error code information of a specific thread */
     int32_t errorStack[SAL_MAX_ERROR_STACK];
@@ -115,6 +120,7 @@ static void StackResetIndex(ErrorCodeStack *stack, uint32_t i)
 {
     if (i < SAL_MAX_ERROR_STACK) {
         stack->errorStack[i] = 0;
+        stack->entryId[i] = 0;
         stack->line[i] = 0;
         stack->filename[i] = NULL;
         stack->errorFlags[i] = 0;
@@ -174,17 +180,62 @@ void BSL_ERR_PushError(int32_t err, const char *file, uint32_t lineNo)
     }
 
     ErrorCodeStack *stack = GetStack();
-    if (stack != NULL) {
+    if (stack != NULL && stack->suppressDepth == 0) {
         if (stack->top == stack->bottom && stack->errorStack[stack->top] != 0) {
             stack->bottom = (stack->bottom + 1) % SAL_MAX_ERROR_STACK;
         }
         stack->errorFlags[stack->top] = 0;
+        stack->entryId[stack->top] = ++stack->nextId;
         stack->errorStack[stack->top] = err;
         stack->filename[stack->top] = file;
         stack->line[stack->top] = lineNo;
         stack->top = (stack->top + 1) % SAL_MAX_ERROR_STACK;
     }
 
+    BSL_SAL_ThreadUnlock(g_errLock);
+}
+
+bool BSL_ERR_PushSuppressBegin(void)
+{
+    (void)BSL_SAL_ThreadRunOnce(&g_isErrInit, ErrLockCreate);
+    if (BSL_SAL_ThreadWriteLock(g_errLock) != BSL_SUCCESS) {
+        return false;
+    }
+    bool active = false;
+    if (g_avlRoot != NULL) {
+        const uint64_t threadId = BSL_SAL_ThreadGetId();
+        BSL_AvlTree *curNode = BSL_AVL_SearchNode(g_avlRoot, threadId);
+        if (curNode != NULL) {
+            ErrorCodeStack *errStack = curNode->data;
+            if (errStack != NULL && errStack->suppressDepth < UINT32_MAX) {
+                errStack->suppressDepth++;
+                active = true;
+            }
+        }
+    }
+    BSL_SAL_ThreadUnlock(g_errLock);
+    return active;
+}
+
+void BSL_ERR_PushSuppressEnd(bool active)
+{
+    if (!active) {
+        return;
+    }
+    (void)BSL_SAL_ThreadRunOnce(&g_isErrInit, ErrLockCreate);
+    if (BSL_SAL_ThreadWriteLock(g_errLock) != BSL_SUCCESS) {
+        return;
+    }
+    if (g_avlRoot != NULL) {
+        const uint64_t threadId = BSL_SAL_ThreadGetId();
+        BSL_AvlTree *curNode = BSL_AVL_SearchNode(g_avlRoot, threadId);
+        if (curNode != NULL) {
+            ErrorCodeStack *errStack = curNode->data;
+            if (errStack != NULL && errStack->suppressDepth > 0) {
+                errStack->suppressDepth--;
+            }
+        }
+    }
     BSL_SAL_ThreadUnlock(g_errLock);
 }
 
@@ -205,7 +256,11 @@ void BSL_ERR_ClearError(void)
         /* Will not be NULL. */
         ErrorCodeStack *errStack = curNode->data;
         if (errStack->flag == 0) {
+            uint64_t nextId = errStack->nextId;
+            uint32_t suppressDepth = errStack->suppressDepth;
             memset(errStack, 0, sizeof(*errStack));
+            errStack->nextId = nextId;
+            errStack->suppressDepth = suppressDepth;
         }
     }
 
@@ -262,7 +317,7 @@ static uint16_t GetIndex(ErrorCodeStack *errStack, bool last)
    The get operation cleans up after the error information is obtained, while the peek operation does not.
    If last is true, the last error code at the top of the stack is obtained.
    If last is false, the first error code at the bottom of the stack is obtained. */
-static int32_t GetErrorInfo(const char **file, uint32_t *lineNo, bool clr, bool last)
+static int32_t GetErrorInfo(const char **file, uint32_t *lineNo, bool clr, bool last, uint64_t *entryId)
 {
     uint16_t idx;
 
@@ -295,6 +350,9 @@ static int32_t GetErrorInfo(const char **file, uint32_t *lineNo, bool clr, bool 
     }
 
     int32_t errorCode = errStack->errorStack[idx]; /* Obtain the specified error ID. */
+    if (entryId != NULL) {
+        *entryId = errStack->entryId[idx];
+    }
     uint32_t fileLine = errStack->line[idx]; /* Obtain the specified line number. */
     const char *f = errStack->filename[idx]; /* Obtain the specified file name. */
     if (clr) {
@@ -323,12 +381,20 @@ static int32_t GetErrorInfo(const char **file, uint32_t *lineNo, bool clr, bool 
 
 static int32_t GetLastErrorInfo(const char **file, uint32_t *lineNo, bool clr)
 {
-    return GetErrorInfo(file, lineNo, clr, true);
+    return GetErrorInfo(file, lineNo, clr, true, NULL);
 }
 
 static int32_t GetFirstErrorInfo(const char **file, uint32_t *lineNo, bool clr)
 {
-    return GetErrorInfo(file, lineNo, clr, false);
+    return GetErrorInfo(file, lineNo, clr, false, NULL);
+}
+
+int32_t BSL_ERR_PeekLastErrorWithId(uint64_t *entryId)
+{
+    if (entryId != NULL) {
+        *entryId = 0;
+    }
+    return GetErrorInfo(NULL, NULL, false, true, entryId);
 }
 
 int32_t BSL_ERR_GetLastErrorFileLine(const char **file, uint32_t *lineNo)

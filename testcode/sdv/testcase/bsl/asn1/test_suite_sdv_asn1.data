@@ -1,3 +1,6 @@
+SDV_BSL_ASN1_READ_DER_TLV_TC001 Strict DER tags, length boundaries and single-item consumption
+SDV_BSL_ASN1_READ_DER_TLV_TC001:
+
 SDV_BSL_ASN1_DecodeTemplate_TC001
 SDV_BSL_ASN1_DecodeTemplate_TC001:"../testdata/cert/asn1/nist384ca.crt"
 

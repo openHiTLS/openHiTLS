@@ -313,4 +313,12 @@ if(HITLS_CRYPTO_HPKE)
     add_subdirectory(hpke)
 endif()
 
+# ==============================================================================
+# Merkle Tree (general-purpose, used by MTC)
+# ==============================================================================
+
+if(HITLS_CRYPTO_MERKLE)
+    add_subdirectory(merkle)
+endif()
+
 message(STATUS "[Crypto] Crypto configuration complete")

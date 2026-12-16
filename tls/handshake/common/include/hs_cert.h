@@ -19,6 +19,9 @@
 #include <stdint.h>
 #include "tls.h"
 #include "cipher_suite.h"
+#ifdef HITLS_TLS_MTC
+#include "cert_mtc_props.h"
+#endif
 
 #ifdef __cplusplus
 extern "C" {
@@ -71,6 +74,10 @@ int32_t HS_CheckCertInfo(HITLS_Ctx *ctx, const CERT_ExpectInfo *expectCertInfo, 
 int32_t HS_SelectCertByInfo(HITLS_Ctx *ctx, CERT_ExpectInfo *info);
 
 CERT_Type CertKeyType2CertType(HITLS_CERT_KeyType keyType);
+
+#ifdef HITLS_TLS_MTC
+HITLS_MTC_LOCAL bool HS_IsMtcTrustAnchorMatched(const HITLS_Ctx *ctx);
+#endif
 
 #ifdef __cplusplus
 }

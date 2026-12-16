@@ -21,7 +21,8 @@ set(HITLS_INCLUDE ${HITLS_ROOT}/include/bsl
                   ${HITLS_ROOT}/include/tls
                   ${HITLS_ROOT}/include/pki
                   ${HITLS_ROOT}/include/auth
-                  ${HITLS_ROOT}/config/macro_config)
+                  ${HITLS_ROOT}/config/macro_config
+                  ${HITLS_ROOT}/build/config)
 
 if(CUSTOM_CFLAGS)
     set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} ${CUSTOM_CFLAGS}")
@@ -46,6 +47,24 @@ target_link_libraries(DEMO_INTF INTERFACE hitls_tls hitls_pki hitls_auth hitls_c
 target_include_directories(DEMO_INTF INTERFACE ${HITLS_INCLUDE})
 
 file(GLOB TESTS "*.c")
+
+set(HITLS_BUILD_CONFIG ${CMAKE_CURRENT_SOURCE_DIR}/../../build/config/hitls_build_config.h)
+set(HITLS_TLS_MTC_ENABLED OFF)
+if(EXISTS ${HITLS_BUILD_CONFIG})
+    file(READ ${HITLS_BUILD_CONFIG} HITLS_BUILD_CONFIG_CONTENT)
+    string(REGEX MATCH "(^|\n)#define[ \t]+HITLS_TLS_MTC($|[ \t\r\n])" HITLS_TLS_MTC_DEFINE "${HITLS_BUILD_CONFIG_CONTENT}")
+    if(HITLS_TLS_MTC_DEFINE)
+        set(HITLS_TLS_MTC_ENABLED ON)
+    endif()
+endif()
+if(NOT HITLS_TLS_MTC_ENABLED)
+    list(REMOVE_ITEM TESTS ${CMAKE_CURRENT_SOURCE_DIR}/mtc_tls13_demo.c)
+    list(REMOVE_ITEM TESTS ${CMAKE_CURRENT_SOURCE_DIR}/mtc_tls13_server.c)
+    list(REMOVE_ITEM TESTS ${CMAKE_CURRENT_SOURCE_DIR}/mtc_tls13_adaptive_demo.c)
+    list(REMOVE_ITEM TESTS ${CMAKE_CURRENT_SOURCE_DIR}/mtc_tls13_adaptive_server.c)
+    list(REMOVE_ITEM TESTS ${CMAKE_CURRENT_SOURCE_DIR}/mtc_tls13_adaptive_client.c)
+endif()
+
 foreach(testcase ${TESTS})
     get_filename_component(testname ${testcase} NAME_WLE)
     add_executable(${testname} ${testcase})

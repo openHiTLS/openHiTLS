@@ -378,6 +378,90 @@ EXIT:
 /* END_CASE */
 
 /**
+ * @test SDV_BSL_OBJ_MTC_DRAFT09_OIDS_TC001
+ * @title Verify draft-09 MTC and RFC 9925 unsigned OIDs register and round-trip cleanly
+ * @precon HITLS_PKI_MTC is enabled.
+ * @brief Look up all four OIDs by CID and DER encoding, then compare their registered names.
+ * @expect Each entry round-trips to its assigned CID in the range 5500 through 5503.
+ */
+/* BEGIN_CASE */
+void SDV_BSL_OBJ_MTC_DRAFT09_OIDS_TC001(void)
+{
+#ifndef HITLS_PKI_MTC
+    SKIP_TEST();
+#else
+    static const struct {
+        BslCid cid;
+        const uint8_t oid[8];
+        uint32_t oidLen;
+        const char *name;
+    } kCases[] = {
+        { BSL_CID_MTC_PROOF, {0x2B, 0x06, 0x01, 0x05, 0x05, 0x07, 0x06, 0x43}, 8, "id-alg-mtcProof" },
+        { BSL_CID_PE_MTC_CA_SHA256, {0x2B, 0x06, 0x01, 0x05, 0x05, 0x07, 0x01, 0x26}, 8,
+            "id-pe-mtcCertificationAuthority-SHA256" },
+        { BSL_CID_RDNA_TRUST_ANCHOR_ID, {0x2B, 0x06, 0x01, 0x05, 0x05, 0x07, 0x19, 0x03}, 8,
+            "id-rdna-trustAnchorID" },
+        { BSL_CID_ALG_UNSIGNED, {0x2B, 0x06, 0x01, 0x05, 0x05, 0x07, 0x06, 0x24}, 8, "id-alg-unsigned" },
+    };
+
+    ASSERT_EQ(BSL_CID_MTC_PROOF, 5500);
+    ASSERT_EQ(BSL_CID_PE_MTC_CA_SHA256, 5501);
+    ASSERT_EQ(BSL_CID_RDNA_TRUST_ANCHOR_ID, 5502);
+    ASSERT_EQ(BSL_CID_ALG_UNSIGNED, 5503);
+    ASSERT_EQ(BSL_CID_MAX, 5504);
+
+    for (uint32_t i = 0; i < sizeof(kCases) / sizeof(kCases[0]); i++) {
+        BslOidString *oid = BSL_OBJ_GetOID(kCases[i].cid);
+        ASSERT_TRUE(oid != NULL);
+        ASSERT_EQ(oid->octetLen, kCases[i].oidLen);
+        ASSERT_EQ(memcmp(oid->octs, kCases[i].oid, kCases[i].oidLen), 0);
+        ASSERT_EQ(BSL_OBJ_GetCID(oid), kCases[i].cid);
+        ASSERT_EQ(BSL_OBJ_GetCidFromOidBuff(kCases[i].oid, kCases[i].oidLen), kCases[i].cid);
+        ASSERT_EQ(strcmp(BSL_OBJ_GetOidNameFromOid(oid), kCases[i].name), 0);
+    }
+EXIT:
+    return;
+#endif
+}
+/* END_CASE */
+
+/**
+ * @test SDV_BSL_OBJ_MTC_OFF_ISOLATION_TC001
+ * @title Verify BSL_CID_MAX == 5504 in both profiles and MTC OIDs are absent when HITLS_PKI_MTC is disabled
+ * @precon nan
+ * @brief  1. Assert BSL_CID_MAX == 5504 in both OFF and ON builds.
+ *         2. Query the four draft-09 MTC/RFC 9925 OIDs by DER buffer and numeric CID 5500..5503.
+ * @expect When HITLS_PKI_MTC is disabled, all four lookups return BSL_CID_UNKNOWN / NULL; when enabled, all resolve.
+ */
+/* BEGIN_CASE */
+void SDV_BSL_OBJ_MTC_OFF_ISOLATION_TC001(void)
+{
+    static const uint8_t kMtcOids[][8] = {
+        {0x2B, 0x06, 0x01, 0x05, 0x05, 0x07, 0x06, 0x43}, /* id-alg-mtcProof */
+        {0x2B, 0x06, 0x01, 0x05, 0x05, 0x07, 0x01, 0x26}, /* id-pe-mtcCertificationAuthority-SHA256 */
+        {0x2B, 0x06, 0x01, 0x05, 0x05, 0x07, 0x19, 0x03}, /* id-rdna-trustAnchorID */
+        {0x2B, 0x06, 0x01, 0x05, 0x05, 0x07, 0x06, 0x24}, /* id-alg-unsigned */
+    };
+    ASSERT_EQ(BSL_CID_MAX, 5504);
+
+    for (uint32_t i = 0; i < sizeof(kMtcOids) / sizeof(kMtcOids[0]); i++) {
+        BslCid numericCid = (BslCid)(5500u + i);
+        BslCid byOid = BSL_OBJ_GetCidFromOidBuff(kMtcOids[i], sizeof(kMtcOids[i]));
+        BslOidString *byCid = BSL_OBJ_GetOID(numericCid);
+#ifdef HITLS_PKI_MTC
+        ASSERT_EQ(byOid, numericCid);
+        ASSERT_TRUE(byCid != NULL);
+#else
+        ASSERT_EQ(byOid, BSL_CID_UNKNOWN);
+        ASSERT_TRUE(byCid == NULL);
+#endif
+    }
+EXIT:
+    return;
+}
+/* END_CASE */
+
+/**
  * @test SDV_BSL_OBJ_HASH_SLH_DSA_PROFILE_TC001
  * @title Verify the RFC 9909 HashSLH-DSA CID, OID, name, family and fixed digest mappings
  * @expect success
@@ -427,6 +511,27 @@ void SDV_BSL_OBJ_HASH_SLH_DSA_PROFILE_TC001()
     ASSERT_EQ(BSL_OBJ_GetSignIdFromHashAndAsymId(BSL_CID_SLH_DSA, BSL_CID_SHA512), BSL_CID_UNKNOWN);
     ASSERT_EQ(BSL_OBJ_GetSignIdFromHashAndAsymId(BSL_CID_SLH_DSA, BSL_CID_SHAKE128), BSL_CID_UNKNOWN);
     ASSERT_EQ(BSL_OBJ_GetSignIdFromHashAndAsymId(BSL_CID_SLH_DSA, BSL_CID_SHAKE256), BSL_CID_UNKNOWN);
+EXIT:
+    return;
+}
+/* END_CASE */
+
+/**
+ * @test SDV_BSL_OBJ_UNIQUE_CID_TC001
+ * @title Verify that every registered OID maps to a unique numeric CID
+ * @precon The built-in OID table is available.
+ * @brief Check each registered CID against the allowed range and all subsequent entries.
+ * @expect All CIDs are distinct and lie strictly between BSL_CID_UNKNOWN and BSL_CID_MAX.
+ */
+/* BEGIN_CASE */
+void SDV_BSL_OBJ_UNIQUE_CID_TC001(void)
+{
+    for (uint32_t i = 0; i < g_tableSize; i++) {
+        ASSERT_TRUE(g_oidTable[i].cid > BSL_CID_UNKNOWN && g_oidTable[i].cid < BSL_CID_MAX);
+        for (uint32_t j = i + 1; j < g_tableSize; j++) {
+            ASSERT_TRUE(g_oidTable[i].cid != g_oidTable[j].cid);
+        }
+    }
 EXIT:
     return;
 }

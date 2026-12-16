@@ -77,6 +77,7 @@ endif()
 set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -DCMVP_INTEGRITYKEY='\"${CMVP_INTEGRITYKEY}\"'")
 # Define common include directories for all targets
 include_directories(${PROJECT_SOURCE_DIR}/config/macro_config)
+include_directories(${CMAKE_BINARY_DIR}/config)
 
 option(SDV_WINDOWS_TEST_DLL "Build test-only DLLs for Windows SDV fault injection" OFF)
 if(SDV_WINDOWS_TEST_DLL)
@@ -105,6 +106,16 @@ if(HITLS_BUILD_GEN_INFO)
 endif()
 
 # Install public headers
-install(DIRECTORY ${CMAKE_SOURCE_DIR}/include/
-    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/hitls
+if(HITLS_PKI_MTC)
+    install(DIRECTORY ${CMAKE_SOURCE_DIR}/include/
+        DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/hitls
         FILES_MATCHING PATTERN "*.h")
+else()
+    install(DIRECTORY ${CMAKE_SOURCE_DIR}/include/
+        DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/hitls
+        FILES_MATCHING
+        PATTERN "hitls_pki_mtc.h" EXCLUDE
+        PATTERN "*.h")
+endif()
+install(FILES ${CMAKE_BINARY_DIR}/config/hitls_feature_config.h
+    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/hitls/bsl)

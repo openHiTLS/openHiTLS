@@ -55,6 +55,15 @@
 #include "cipher_suite.h"
 #include "crypt.h"
 #include "rec_wrapper.h"
+#ifdef HITLS_TLS_MTC
+#include "bsl_hash.h"
+#include "hitls_cert.h"
+#include "hs_ctx.h"
+#include "cert.h"
+#include "cert_mgr.h"
+#include "cert_method.h"
+#include "recv_process.h"
+#endif
 
 #define APP_READ_BUF_SIZE (18 * 1024)
 #define TEST_SHA256_DIGEST_LEN 32u
@@ -5703,5 +5712,293 @@ EXIT:
     FRAME_FreeLink(client);
     FRAME_FreeLink(server);
     HITLS_CFG_FreeConfig(config);
+}
+/* END_CASE */
+
+#ifdef HITLS_TLS_MTC
+static bool Dtls13ClientHelloInspectExts(const uint8_t *rec, uint32_t recLen,
+    bool *hasSupportedVersions, bool *hasKeyShare, bool *hasTrustAnchors)
+{
+    *hasSupportedVersions = false;
+    *hasKeyShare = false;
+    *hasTrustAnchors = false;
+    uint32_t off = REC_DTLS_RECORD_HEADER_LEN + DTLS_HS_MSG_HEADER_SIZE;
+    if (rec == NULL || recLen <= off || rec[0] != REC_TYPE_HANDSHAKE ||
+        rec[REC_DTLS_RECORD_HEADER_LEN] != CLIENT_HELLO) {
+        return false;
+    }
+    /* Skip legacy_version (2) + random (32) */
+    if (off + 34u >= recLen) {
+        return false;
+    }
+    off += 34u;
+    /* Skip legacy_session_id */
+    uint8_t sidLen = rec[off++];
+    if (off + sidLen >= recLen) {
+        return false;
+    }
+    off += sidLen;
+    /* Skip DTLS legacy_cookie */
+    uint8_t cookieLen = rec[off++];
+    if (off + cookieLen + 2u > recLen) {
+        return false;
+    }
+    off += cookieLen;
+    /* Skip cipher_suites */
+    uint16_t csLen = BSL_ByteToUint16(&rec[off]);
+    off += 2u;
+    if (off + csLen >= recLen) {
+        return false;
+    }
+    off += csLen;
+    /* Skip legacy_compression_methods */
+    uint8_t compLen = rec[off++];
+    if (off + compLen + 2u > recLen) {
+        return false;
+    }
+    off += compLen;
+    /* Parse extensions */
+    uint16_t extTotal = BSL_ByteToUint16(&rec[off]);
+    off += 2u;
+    uint32_t extEnd = off + extTotal;
+    if (extEnd > recLen) {
+        return false;
+    }
+    while (off + 4u <= extEnd) {
+        uint16_t eType = BSL_ByteToUint16(&rec[off]);
+        uint16_t eLen = BSL_ByteToUint16(&rec[off + 2u]);
+        off += 4u;
+        if (off + eLen > extEnd) {
+            return false;
+        }
+        if (eType == HS_EX_TYPE_SUPPORTED_VERSIONS) {
+            *hasSupportedVersions = true;
+        } else if (eType == HS_EX_TYPE_KEY_SHARE) {
+            *hasKeyShare = true;
+        } else if (eType == HS_EX_TYPE_TRUST_ANCHORS) {
+            *hasTrustAnchors = true;
+        }
+        off += eLen;
+    }
+    return off == extEnd;
+}
+#endif /* HITLS_TLS_MTC */
+
+/**
+ * @test SDV_TLS_DTLS13_MTC_PROTOCOL_BOUNDARY_TC001
+ * @title DTLS 1.3 strictly excludes MTC/trust_anchors while preserving DTLS 1.3 handshake, cookie HRR, and PSK resume.
+ * @precon HITLS_TLS_MTC enabled.
+ * @brief
+ *    1. Configure DTLS 1.3 client & server with MTC support, requested trust anchors, and server MTC slots.
+ *    2. Verify ClientHello carries supported_versions & key_share, omits trust_anchors, and completes with X.509.
+ *    3. Verify DTLS 1.3 PSK session resumption and cookie HelloRetryRequest continue to succeed unchanged.
+ *    4. Verify DTLS 1.3 rejects an MTC certificate on parse and rejects EncryptedExtensions trust_anchors with
+ *       ALERT_UNSUPPORTED_EXTENSION even if haveTrustAnchors is forced true.
+ * @expect
+ *    1. DTLS 1.3 never offers trust_anchors or negotiates MTC.
+ *    2. DTLS 1.3 full handshake, PSK resumption, and cookie HRR all succeed with X.509.
+ *    3. DTLS 1.3 post-negotiation guards reject MTC certs and EE trust_anchors.
+ */
+/* BEGIN_CASE */
+void SDV_TLS_DTLS13_MTC_PROTOCOL_BOUNDARY_TC001(void)
+{
+#ifndef HITLS_TLS_MTC
+    SKIP_TEST();
+#else
+    static const uint8_t reqIds[] = { 0x06, 0x82, 0xDB, 0x4E, 0x03, 0x01, 0x03 };
+    HITLS_Config *clientConfig = NULL;
+    HITLS_Config *serverConfig = NULL;
+    FRAME_LinkObj *client = NULL;
+    FRAME_LinkObj *server = NULL;
+    HITLS_Session *clientSession = NULL;
+    uint8_t *mtcDerBuf = NULL;
+    CERT_Pair *peerPair = NULL;
+    uint8_t hrrBuf[MAX_RECORD_LENTH] = {0};
+    uint32_t hrrLen = sizeof(hrrBuf);
+    uint8_t appData[] = "DTLS13 MTC boundary app data";
+    uint8_t readBuf[APP_READ_BUF_SIZE] = {0};
+    uint32_t writeLen = 0;
+    uint32_t readLen = 0;
+    bool hasSupVer = false;
+    bool hasKeyShare = false;
+    bool hasTrustAnchors = false;
+    bool useMtc = true;
+    bool useLandmark = true;
+    bool isReused = false;
+    const uint8_t *peerIds = NULL;
+    uint32_t peerIdsLen = 1u;
+
+    FRAME_Init();
+
+    clientConfig = HITLS_CFG_NewDTLS13Config();
+    serverConfig = HITLS_CFG_NewDTLS13Config();
+    ASSERT_TRUE(clientConfig != NULL && serverConfig != NULL);
+    ASSERT_EQ(HITLS_CFG_SetMtcSupport(clientConfig, true), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_CFG_SetMtcSupport(serverConfig, true), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_CFG_SetRequestedTrustAnchorIds(clientConfig, reqIds, sizeof(reqIds)), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_CFG_SetTicketNums(serverConfig, 1), HITLS_SUCCESS);
+    ASSERT_EQ(Dtls13UseSingleKeyShareGroup(clientConfig), HITLS_SUCCESS);
+    ASSERT_EQ(Dtls13UseSingleKeyShareGroup(serverConfig), HITLS_SUCCESS);
+
+    /* 1. Initial DTLS 1.3 handshake: omit trust_anchors, preserve supported_versions & key_share */
+    client = FRAME_CreateLink(clientConfig, BSL_UIO_UDP);
+    server = FRAME_CreateLink(serverConfig, BSL_UIO_UDP);
+    ASSERT_TRUE(client != NULL && server != NULL);
+    ASSERT_EQ(HITLS_LoadMtcCertAndKeyFile(server->ssl, HITLS_MTC_CERT_MODE_STANDALONE,
+        "../testdata/cert/mtc/standalone_mtc.pem", TLS_PARSE_FORMAT_PEM,
+        "../testdata/cert/mtc/mtc_server.key", TLS_PARSE_FORMAT_PEM), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_LoadMtcCertAndKeyFile(server->ssl, HITLS_MTC_CERT_MODE_LANDMARK,
+        "../testdata/cert/mtc/landmark_mtc.pem", TLS_PARSE_FORMAT_PEM,
+        "../testdata/cert/mtc/mtc_server.key", TLS_PARSE_FORMAT_PEM), HITLS_SUCCESS);
+
+    ASSERT_EQ(FRAME_CreateConnection(client, server, false, TRY_RECV_CLIENT_HELLO), HITLS_SUCCESS);
+    ASSERT_TRUE(client->ssl->hsCtx != NULL);
+    ASSERT_EQ(client->ssl->hsCtx->extFlag.haveTrustAnchors, false);
+    FrameUioUserData *serverIo = BSL_UIO_GetUserData(server->io);
+    ASSERT_TRUE(serverIo != NULL && serverIo->recMsg.len != 0u);
+    ASSERT_TRUE(Dtls13ClientHelloInspectExts(serverIo->recMsg.msg, serverIo->recMsg.len,
+        &hasSupVer, &hasKeyShare, &hasTrustAnchors));
+    ASSERT_TRUE(hasSupVer && hasKeyShare && !hasTrustAnchors);
+
+    ASSERT_EQ(FRAME_CreateConnection(client, server, true, HS_STATE_BUTT), HITLS_SUCCESS);
+    ASSERT_EQ(client->ssl->negotiatedInfo.version, HITLS_VERSION_DTLS13);
+    ASSERT_EQ(server->ssl->negotiatedInfo.version, HITLS_VERSION_DTLS13);
+    ASSERT_EQ(HITLS_GetMtcNegotiatedInfo(client->ssl, &useMtc, &useLandmark), HITLS_SUCCESS);
+    ASSERT_TRUE(!useMtc && !useLandmark);
+    ASSERT_EQ(HITLS_GetMtcNegotiatedInfo(server->ssl, &useMtc, &useLandmark), HITLS_SUCCESS);
+    ASSERT_TRUE(!useMtc && !useLandmark);
+    ASSERT_EQ(HITLS_GetPeerTrustAnchorIds(client->ssl, &peerIds, &peerIdsLen), HITLS_SUCCESS);
+    ASSERT_TRUE(peerIds == NULL && peerIdsLen == 0u);
+    ASSERT_EQ(HITLS_GetPeerTrustAnchorIds(server->ssl, &peerIds, &peerIdsLen), HITLS_SUCCESS);
+    ASSERT_TRUE(peerIds == NULL && peerIdsLen == 0u);
+
+    /* 2. DTLS 1.3 PSK session resumption succeeds unchanged with MTC config enabled */
+    clientSession = HITLS_GetDupSession(client->ssl);
+    ASSERT_TRUE(clientSession != NULL);
+    ASSERT_TRUE(HITLS_SESS_HasTicket(clientSession) == true);
+    FRAME_FreeLink(client);
+    FRAME_FreeLink(server);
+    client = NULL;
+    server = NULL;
+
+    client = FRAME_CreateLink(clientConfig, BSL_UIO_UDP);
+    server = FRAME_CreateLink(serverConfig, BSL_UIO_UDP);
+    ASSERT_TRUE(client != NULL && server != NULL);
+    ASSERT_EQ(HITLS_LoadMtcCertAndKeyFile(server->ssl, HITLS_MTC_CERT_MODE_STANDALONE,
+        "../testdata/cert/mtc/standalone_mtc.pem", TLS_PARSE_FORMAT_PEM,
+        "../testdata/cert/mtc/mtc_server.key", TLS_PARSE_FORMAT_PEM), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_SetSession(client->ssl, clientSession), HITLS_SUCCESS);
+    ASSERT_EQ(FRAME_CreateConnection(client, server, true, HS_STATE_BUTT), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_IsSessionReused(client->ssl, &isReused), HITLS_SUCCESS);
+    ASSERT_TRUE(isReused);
+    isReused = false;
+    ASSERT_EQ(HITLS_IsSessionReused(server->ssl, &isReused), HITLS_SUCCESS);
+    ASSERT_TRUE(isReused);
+    ASSERT_EQ(HITLS_GetMtcNegotiatedInfo(client->ssl, &useMtc, &useLandmark), HITLS_SUCCESS);
+    ASSERT_TRUE(!useMtc && !useLandmark);
+    ASSERT_EQ(HITLS_Write(client->ssl, appData, sizeof(appData), &writeLen), HITLS_SUCCESS);
+    ASSERT_EQ(writeLen, sizeof(appData));
+    ASSERT_EQ(FRAME_TrasferMsgBetweenLink(client, server), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_Read(server->ssl, readBuf, sizeof(readBuf), &readLen), HITLS_SUCCESS);
+    ASSERT_EQ(readLen, sizeof(appData));
+    ASSERT_EQ(memcmp(readBuf, appData, sizeof(appData)), 0);
+
+    FRAME_FreeLink(client);
+    FRAME_FreeLink(server);
+    client = NULL;
+    server = NULL;
+
+    /* 3. DTLS 1.3 cookie HelloRetryRequest succeeds unchanged with MTC config enabled */
+    ResetDtls13AppCookieCnt();
+    ASSERT_EQ(HITLS_CFG_SetTicketNums(serverConfig, 0), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_CFG_SetDtlsCookieExchangeSupport(serverConfig, true), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_CFG_SetCookieGenCb(serverConfig, Dtls13AppCookieGenCb), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_CFG_SetCookieVerifyCb(serverConfig, Dtls13AppCookieVerifyCb), HITLS_SUCCESS);
+
+    client = FRAME_CreateLink(clientConfig, BSL_UIO_UDP);
+    server = FRAME_CreateLink(serverConfig, BSL_UIO_UDP);
+    ASSERT_TRUE(client != NULL && server != NULL);
+    ASSERT_EQ(HITLS_LoadMtcCertAndKeyFile(server->ssl, HITLS_MTC_CERT_MODE_STANDALONE,
+        "../testdata/cert/mtc/standalone_mtc.pem", TLS_PARSE_FORMAT_PEM,
+        "../testdata/cert/mtc/mtc_server.key", TLS_PARSE_FORMAT_PEM), HITLS_SUCCESS);
+
+    ASSERT_EQ(Dtls13PrepareCookieHrr(client, server, hrrBuf, &hrrLen), HITLS_SUCCESS);
+    ASSERT_EQ(g_dtls13AppCookieGenCnt, 1u);
+    ASSERT_EQ(Dtls13ClientProcessHrr(client, server), HITLS_SUCCESS);
+    ASSERT_TRUE(client->ssl->hsCtx != NULL);
+    ASSERT_EQ(client->ssl->hsCtx->extFlag.haveTrustAnchors, false);
+    serverIo = BSL_UIO_GetUserData(server->io);
+    ASSERT_TRUE(serverIo != NULL && serverIo->recMsg.len != 0u);
+    ASSERT_TRUE(Dtls13ClientHelloInspectExts(serverIo->recMsg.msg, serverIo->recMsg.len,
+        &hasSupVer, &hasKeyShare, &hasTrustAnchors));
+    ASSERT_TRUE(hasSupVer && hasKeyShare && !hasTrustAnchors);
+
+    ASSERT_EQ(FRAME_CreateConnection(client, server, true, HS_STATE_BUTT), HITLS_SUCCESS);
+    ASSERT_EQ(g_dtls13AppCookieVerifyCnt, 1u);
+    ASSERT_EQ(client->ssl->negotiatedInfo.version, HITLS_VERSION_DTLS13);
+    ASSERT_EQ(HITLS_GetMtcNegotiatedInfo(client->ssl, &useMtc, &useLandmark), HITLS_SUCCESS);
+    ASSERT_TRUE(!useMtc && !useLandmark);
+
+    FRAME_FreeLink(client);
+    FRAME_FreeLink(server);
+    client = NULL;
+    server = NULL;
+
+    /* 4. DTLS 1.3 post-negotiation guards: reject MTC cert on parse & reject EE trust_anchors */
+    ASSERT_EQ(HITLS_CFG_SetDtlsCookieExchangeSupport(serverConfig, false), HITLS_SUCCESS);
+    client = FRAME_CreateLink(clientConfig, BSL_UIO_UDP);
+    server = FRAME_CreateLink(serverConfig, BSL_UIO_UDP);
+    ASSERT_TRUE(client != NULL && server != NULL);
+    ASSERT_EQ(HITLS_LoadMtcCertAndKeyFile(server->ssl, HITLS_MTC_CERT_MODE_STANDALONE,
+        "../testdata/cert/mtc/standalone_mtc.pem", TLS_PARSE_FORMAT_PEM,
+        "../testdata/cert/mtc/mtc_server.key", TLS_PARSE_FORMAT_PEM), HITLS_SUCCESS);
+
+    ASSERT_EQ(FRAME_CreateConnection(client, server, true, TRY_RECV_ENCRYPTED_EXTENSIONS), HITLS_SUCCESS);
+    ASSERT_EQ(client->ssl->negotiatedInfo.version, HITLS_VERSION_DTLS13);
+
+    /* 4a. CheckCertSignature rejects MTC cert on DTLS 1.3 even when isMtcSupport == true */
+    CERT_MgrCtx *srvMgr = server->ssl->config.tlsConfig.certMgrCtx;
+    CERT_Pair *srvMtcPair = NULL;
+    ASSERT_EQ(BSL_HASH_At(srvMgr->certPairs, (uintptr_t)TLS_CERT_KEY_TYPE_MTC_STANDALONE,
+        (uintptr_t *)&srvMtcPair), HITLS_SUCCESS);
+    ASSERT_TRUE(srvMtcPair != NULL && srvMtcPair->cert != NULL);
+    uint32_t mtcDerLen = 0;
+    uint32_t mtcUsedLen = 0;
+    ASSERT_EQ(SAL_CERT_X509Ctrl(&server->ssl->config.tlsConfig, srvMtcPair->cert,
+        CERT_CTRL_GET_ENCODE_LEN, NULL, &mtcDerLen), HITLS_SUCCESS);
+    ASSERT_TRUE(mtcDerLen > 0u);
+    mtcDerBuf = (uint8_t *)BSL_SAL_Malloc(mtcDerLen);
+    ASSERT_TRUE(mtcDerBuf != NULL);
+    ASSERT_EQ(SAL_CERT_X509Encode(server->ssl, srvMtcPair->cert, mtcDerBuf, mtcDerLen, &mtcUsedLen), HITLS_SUCCESS);
+    CERT_Item mtcItem = { .dataSize = mtcUsedLen, .data = mtcDerBuf, .next = NULL };
+    ASSERT_EQ(SAL_CERT_ParseCertChain(client->ssl, &mtcItem, &peerPair), HITLS_CERT_CTRL_ERR_GET_SIGN_ALGO);
+    ASSERT_TRUE(peerPair == NULL);
+
+    /* 4b. Tls13ClientCheckMtc rejects EE trust_anchors on DTLS 1.3 even if haveTrustAnchors is forced true */
+    client->ssl->hsCtx->extFlag.haveTrustAnchors = true;
+    HS_Msg eeMsg = {0};
+    eeMsg.type = ENCRYPTED_EXTENSIONS;
+    eeMsg.body.encryptedExtensions.haveTrustAnchors = true;
+    eeMsg.body.encryptedExtensions.trustAnchorIds = (uint8_t *)(uintptr_t)reqIds;
+    eeMsg.body.encryptedExtensions.trustAnchorIdsLen = sizeof(reqIds);
+    ASSERT_EQ(Tls13ClientRecvEncryptedExtensionsProcess(client->ssl, &eeMsg),
+        HITLS_MSG_HANDLE_UNSUPPORT_EXTENSION_TYPE);
+    ALERT_Info alert = {0};
+    ALERT_GetInfo(client->ssl, &alert);
+    ASSERT_EQ(alert.flag, ALERT_FLAG_SEND);
+    ASSERT_EQ(alert.level, ALERT_LEVEL_FATAL);
+    ASSERT_EQ(alert.description, ALERT_UNSUPPORTED_EXTENSION);
+
+EXIT:
+    if (client != NULL && peerPair != NULL) {
+        SAL_CERT_PairFree(client->ssl->config.tlsConfig.certMgrCtx, peerPair);
+    }
+    BSL_SAL_FREE(mtcDerBuf);
+    HITLS_SESS_Free(clientSession);
+    FRAME_FreeLink(client);
+    FRAME_FreeLink(server);
+    HITLS_CFG_FreeConfig(clientConfig);
+    HITLS_CFG_FreeConfig(serverConfig);
+#endif /* HITLS_TLS_MTC */
 }
 /* END_CASE */

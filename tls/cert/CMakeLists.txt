@@ -13,6 +13,9 @@
 
 
 file(GLOB _cert_sources ${CMAKE_CURRENT_SOURCE_DIR}/cert_adapt/*.c)
+if(NOT HITLS_TLS_MTC)
+    list(REMOVE_ITEM _cert_sources ${CMAKE_CURRENT_SOURCE_DIR}/cert_adapt/cert_mtc_props.c)
+endif()
 
 list(APPEND _cert_sources ${CMAKE_CURRENT_SOURCE_DIR}/hitls_x509_adapt/hitls_x509_init.c)
 if(HITLS_TLS_FEATURE_STATUS_REQUEST)
@@ -56,6 +59,10 @@ target_include_directories(_hitls_tls_cert
 if(HITLS_TLS_FEATURE_STATUS_REQUEST)
     target_include_directories(_hitls_tls_cert PRIVATE
         ${PROJECT_SOURCE_DIR}/tls/feature/status_request/include)
+endif()
+if(HITLS_TLS_MTC)
+    target_include_directories(_hitls_tls_cert PRIVATE
+        ${PROJECT_SOURCE_DIR}/bsl/pem/include)
 endif()
 
 hitls_register_objects(TLS _hitls_tls_cert)

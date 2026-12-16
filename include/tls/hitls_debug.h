@@ -23,6 +23,13 @@
 #define HITLS_DEBUG_H
 
 #include <stdint.h>
+#if defined(__has_include)
+#if __has_include("hitls_feature_config.h")
+#include "hitls_feature_config.h"
+#elif __has_include("../bsl/hitls_feature_config.h")
+#include "../bsl/hitls_feature_config.h"
+#endif
+#endif
 #include "hitls_type.h"
 
 #ifdef __cplusplus
@@ -159,6 +166,27 @@ int32_t HITLS_SetMsgCbArg(HITLS_Ctx *ctx, void *arg);
  *          For details about other error codes, see hitls_error.h.
  */
 int32_t HITLS_CFG_SetMsgCbArg(HITLS_Config *config, void *arg);
+
+#ifdef HITLS_TLS_MSG_DUMP
+/**
+ * @ingroup hitls_debug
+ * @brief   Protocol message callback that formats TLS/DTLS handshake messages.
+ *
+ * Register via HITLS_SetMsgCb / HITLS_CFG_SetMsgCb to enable handshake message dumping
+ * on a specific connection or configuration. Pass an optional FILE * stream via
+ * HITLS_SetMsgCbArg / HITLS_CFG_SetMsgCbArg; when arg is NULL, output goes to stderr.
+ *
+ * @param   writePoint  [IN] Message direction (non-zero for sent, 0 for received)
+ * @param   tlsVersion  [IN] Protocol version
+ * @param   contentType [IN] Record content type (only handshake messages are formatted)
+ * @param   msg         [IN] Raw handshake message bytes
+ * @param   msgLen      [IN] Raw handshake message length
+ * @param   ctx         [IN] HITLS context
+ * @param   arg         [IN] Optional FILE * output destination (defaults to stderr when NULL)
+ */
+void HITLS_HsMsgDumpCb(int32_t writePoint, int32_t tlsVersion, int32_t contentType,
+    const void *msg, uint32_t msgLen, HITLS_Ctx *ctx, void *arg);
+#endif /* HITLS_TLS_MSG_DUMP */
 
 #ifdef __cplusplus
 }

@@ -40,3 +40,39 @@ configure_file(
     "${CONFIG_H_OUTPUT_PATH}"
     @ONLY
 )
+
+if(HITLS_TLS_MTC)
+    set(HITLS_TLS_MTC_01 1)
+else()
+    set(HITLS_TLS_MTC_01 0)
+endif()
+if(HITLS_PKI_MTC)
+    set(HITLS_PKI_MTC_01 1)
+else()
+    set(HITLS_PKI_MTC_01 0)
+endif()
+if(HITLS_TLS_MSG_DUMP)
+    set(HITLS_TLS_MSG_DUMP_01 1)
+else()
+    set(HITLS_TLS_MSG_DUMP_01 0)
+endif()
+if(HITLS_TLS_FEATURE_INDICATOR)
+    set(HITLS_TLS_FEATURE_INDICATOR_01 1)
+else()
+    set(HITLS_TLS_FEATURE_INDICATOR_01 0)
+endif()
+if(HITLS_TLS_CONFIG_CIPHER_SUITE)
+    set(HITLS_TLS_CONFIG_CIPHER_SUITE_01 1)
+else()
+    set(HITLS_TLS_CONFIG_CIPHER_SUITE_01 0)
+endif()
+if(HITLS_TLS_CONNECTION_INFO_NEGOTIATION)
+    set(HITLS_TLS_CONNECTION_INFO_NEGOTIATION_01 1)
+else()
+    set(HITLS_TLS_CONNECTION_INFO_NEGOTIATION_01 0)
+endif()
+configure_file(
+    "${PROJECT_SOURCE_DIR}/cmake/feature_config.h.in"
+    "${CONFIG_H_OUTPUT_DIR}/hitls_feature_config.h"
+    @ONLY
+)

@@ -19,6 +19,7 @@
 #include "bsl_log_internal.h"
 #include "bsl_log.h"
 #include "bsl_err_internal.h"
+#include "bsl_sal.h"
 #include "cert.h"
 #include "hitls_error.h"
 #include "tls.h"
@@ -65,7 +66,8 @@ int32_t Tls13PackCertificate(TLS_Ctx *ctx, PackPacket *pkt)
         return ret;
     }
 
-    /* Certificate content using callback */
+    /* Certificate content using callback.
+     * MTC certificates (draft-ietf-plants) are standard X.509 and use this same path. */
     ret = SAL_CERT_EncodeCertChain(ctx, pkt);
     if (ret != HITLS_SUCCESS) {
         BSL_LOG_BINLOG_FIXLEN(BINLOG_ID15811, BSL_LOG_LEVEL_ERR, BSL_LOG_BINLOG_TYPE_RUN,

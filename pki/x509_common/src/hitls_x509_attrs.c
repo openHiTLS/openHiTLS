@@ -186,13 +186,22 @@ int32_t HITLS_X509_ParseAttrsListAsnItem(uint32_t layer, BSL_ASN1_Buffer *asn, v
     /* parse attribute entry */
     int32_t ret = HITLS_X509_ParseAttr(asn, node);
     if (ret != BSL_SUCCESS) {
-        BSL_ERR_PUSH_ERROR(ret);
         goto ERR;
     }
     if (parseCb != NULL) {
+#ifdef HITLS_BSL_ERR
+        uint64_t beforeCbErrId = 0;
+        (void)BSL_ERR_PeekLastErrorWithId(&beforeCbErrId);
+#endif
         ret = parseCb(list, node);
         if (ret != BSL_SUCCESS) {
-            BSL_ERR_PUSH_ERROR(ret);
+#ifdef HITLS_BSL_ERR
+            uint64_t afterCbErrId = 0;
+            (void)BSL_ERR_PeekLastErrorWithId(&afterCbErrId);
+            if (afterCbErrId == beforeCbErrId) {
+                BSL_ERR_PUSH_ERROR(ret);
+            }
+#endif
         }
         // parseCb copies/extracts node's data into its own struct.
         // The temporary node wrapper is freed in the ERR cleanup below.
@@ -201,7 +210,6 @@ int32_t HITLS_X509_ParseAttrsListAsnItem(uint32_t layer, BSL_ASN1_Buffer *asn, v
 
     ret = BSL_LIST_AddElement(list, node, BSL_LIST_POS_END);
     if (ret != BSL_SUCCESS) {
-        BSL_ERR_PUSH_ERROR(ret);
         goto ERR;
     }
 
@@ -220,10 +228,21 @@ int32_t HITLS_X509_ParseAttrList(BSL_ASN1_Buffer *attrBuff, HITLS_X509_Attrs *at
 
     uint8_t expTag[] = {BSL_ASN1_TAG_CONSTRUCTED | BSL_ASN1_TAG_SEQUENCE};
     BSL_ASN1_DecodeListParam listParam = {1, expTag};
+#ifdef HITLS_BSL_ERR
+    uint64_t beforeErrId = 0;
+    (void)BSL_ERR_PeekLastErrorWithId(&beforeErrId);
+#endif
     int32_t ret = BSL_ASN1_DecodeListItem(&listParam, attrBuff, &HITLS_X509_ParseAttrsListAsnItem, parseCb,
         attrs->list);
     if (ret != BSL_SUCCESS) {
         BSL_LIST_DeleteAll(attrs->list, freeItem);
+#ifdef HITLS_BSL_ERR
+        uint64_t afterErrId = 0;
+        (void)BSL_ERR_PeekLastErrorWithId(&afterErrId);
+        if (afterErrId == beforeErrId) {
+            BSL_ERR_PUSH_ERROR(ret);
+        }
+#endif
         return ret;
     }
     attrs->flag = HITLS_X509_ATTRS_PARSE_FLAG;
@@ -279,7 +298,6 @@ static int32_t SetAttr(HITLS_X509_Attrs *attributes, BslCid cid, void *val, uint
     attrEntry->cid = cid;
     ret = BSL_LIST_AddElement(attributes->list, attrEntry, BSL_LIST_POS_END);
     if (ret != BSL_SUCCESS) {
-        BSL_ERR_PUSH_ERROR(ret);
         goto ERR;
     }
 

@@ -20,6 +20,7 @@
 #include "bsl_log_internal.h"
 #include "bsl_log.h"
 #include "bsl_err_internal.h"
+#include "bsl_sal.h"
 #include "hitls_error.h"
 #include "tls.h"
 #include "record.h"
@@ -112,6 +113,38 @@ static int32_t Tls13ClientCheckNegotiatedAlpn(TLS_Ctx *ctx, const EncryptedExten
 }
 #endif
 
+#ifdef HITLS_TLS_MTC
+static int32_t Tls13ClientCheckMtc(TLS_Ctx *ctx, const EncryptedExtensions *eEMsg)
+{
+    /* Reject unsolicited, resumed, or non-TLS-1.3 trust_anchors extension */
+    if (eEMsg->haveTrustAnchors &&
+        (ctx->negotiatedInfo.version != HITLS_VERSION_TLS13 || !ctx->hsCtx->extFlag.haveTrustAnchors ||
+            ctx->negotiatedInfo.isResume)) {
+        BSL_ERR_PUSH_ERROR(HITLS_MSG_HANDLE_UNSUPPORT_EXTENSION_TYPE);
+        ctx->method.sendAlert(ctx, ALERT_LEVEL_FATAL, ALERT_UNSUPPORTED_EXTENSION);
+        return HITLS_MSG_HANDLE_UNSUPPORT_EXTENSION_TYPE;
+    }
+
+    if (ctx->negotiatedInfo.version == HITLS_VERSION_TLS13 &&
+        ctx->hsCtx->extFlag.haveTrustAnchors && eEMsg->haveTrustAnchors) {
+        ctx->negotiatedInfo.peerTrustAnchors = true;
+        BSL_SAL_FREE(ctx->negotiatedInfo.peerTrustAnchorIds);
+        ctx->negotiatedInfo.peerTrustAnchorIdsLen = 0;
+        if (eEMsg->trustAnchorIds != NULL && eEMsg->trustAnchorIdsLen > 0) {
+            ctx->negotiatedInfo.peerTrustAnchorIds =
+                (uint8_t *)BSL_SAL_Dump(eEMsg->trustAnchorIds, eEMsg->trustAnchorIdsLen);
+            if (ctx->negotiatedInfo.peerTrustAnchorIds == NULL) {
+                BSL_ERR_PUSH_ERROR(HITLS_MEMALLOC_FAIL);
+                return HITLS_MEMALLOC_FAIL;
+            }
+            ctx->negotiatedInfo.peerTrustAnchorIdsLen = eEMsg->trustAnchorIdsLen;
+        }
+    }
+
+    return HITLS_SUCCESS;
+}
+#endif /* HITLS_TLS_MTC */
+
 static int32_t ClientCheckEncryptedExtensionsFlag(TLS_Ctx *ctx, const EncryptedExtensions *eEMsg)
 {
     static const CheckEncryptedExtFunc EXT_INFO_LIST[] = {
@@ -123,6 +156,9 @@ static int32_t ClientCheckEncryptedExtensionsFlag(TLS_Ctx *ctx, const EncryptedE
 #endif
 #ifdef HITLS_TLS_FEATURE_ALPN
         Tls13ClientCheckNegotiatedAlpn,
+#endif
+#ifdef HITLS_TLS_MTC
+        Tls13ClientCheckMtc,
 #endif
         NULL,
     };

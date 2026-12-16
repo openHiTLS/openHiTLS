@@ -1,0 +1,95 @@
+draft-09 accumulated subtree hash test vector (sizes 0..130)
+UT_PKI_MTC_DRAFT09_ACCUM_HASH_001:
+
+draft-09 accumulated subtree inclusion proof test vector and negative checks (sizes 0..130)
+UT_PKI_MTC_DRAFT09_ACCUM_INCLUSION_001:
+
+draft-09 accumulated subtree consistency proof test vector and negative checks (sizes 0..130)
+UT_PKI_MTC_DRAFT09_ACCUM_CONSISTENCY_001:
+
+draft-09 accumulated efficient covering subtrees test vector (sizes 0..130)
+UT_PKI_MTC_DRAFT09_ACCUM_COVERING_001:
+
+draft-09 large subtree validity and covering subtrees test vectors (2^48-1, 2^63-1, 2^64-1)
+UT_PKI_MTC_DRAFT09_LARGE_SUBTREES_001:
+
+draft-09 MTCProof encode/decode round-trip (extensions, u24 sigs, GREASE, >65535 sigs)
+UT_PKI_MTC_PROOF_CODEC_001:
+
+draft-09 MTCProof rejects out-of-order/duplicate cosigners, bad extensions, trailing bytes, legacy u16
+UT_PKI_MTC_PROOF_REJECT_001:
+
+draft-09 TBSCertificateLogEntry hash parity, 65535-byte entry limit, and PEM round-trip
+UT_PKI_MTC_LOG_ENTRY_AND_PEM_001:
+
+draft-09 DER malleability checks, TBS signature OID validation, and high-bit/negative serials
+UT_PKI_MTC_DER_MALLEABILITY_001:
+
+draft-09 CosignedSubtree wire layout, timestamp constraints, and OID validation
+UT_PKI_MTC_COSIGNED_SUBTREE_001:
+
+draft-09 standalone verification: Ed25519, ML-DSA-44, ECDSA quorum, GREASE, custom policy, multi-log
+UT_PKI_MTC_VERIFY_STANDALONE_001:
+
+draft-09 trusted subtree matching, terminal hash mismatch, and 64-bit serial revocation
+UT_PKI_MTC_VERIFY_TRUSTED_SUBTREE_AND_REVOCATION_001:
+
+draft-09 MTC CA X.509 certificate representation (id-pe-mtcCertificationAuthority-SHA256) and RFC 9925 unsigned certs
+UT_PKI_MTC_CA_CERT_PARSE_001:
+
+draft-09 X.509 verification integration: unusedBits check, storeCtx param, critical ext, pubkey reject
+UT_PKI_MTC_X509_VERIFY_INTEGRATION_001:
+
+draft-09 expiry-based landmark sequence management and landmark 0 subtrees
+UT_PKI_MTC_LANDMARK_SEQ_001:
+
+draft-09 trust anchor IDs, arbitrary-precision patterns, and CERTIFICATE PROPERTIES parsing/validation
+UT_PKI_MTC_PATTERNS_AND_PROPS_001:
+
+draft-09 TLS 1.3 MTC slot selection, pattern ownership, DumpConfig safety, and AvailableTrustAnchorList
+UT_PKI_MTC_TLS_SLOT_AND_ANCHOR_LIST_001:
+
+draft-09 TLS 1.3 handshakes: empty ClientHello discovery, fallback, standalone/landmark + CertificateEntry trust_anchors
+UT_PKI_MTC_TLS_HANDSHAKE_001:
+
+draft-09 TLS 1.3 CertificateEntry trust_anchors negative checks (unsolicited, non-empty, certIndex>0, duplicate)
+UT_PKI_MTC_TLS_CERT_EXT_NEG_001:
+
+C31 OID/errno renumbering (5500..5503, 0x040a0001..0x040a001c) and C13 RSA-PSS distinct MGF1 + saltLen=0
+UT_PKI_MTC_ERRNO_AND_PSS_C13_001:
+
+C06/C16 HITLS_MTC_TrustStore lifecycle, immutable snapshot isolation, and StoreCtxDup lifetime
+UT_PKI_MTC_TRUST_STORE_LIFECYCLE_C06_C16_001:
+
+C24 trusted subtree root uniqueness per (caId, logNumber, start, end) and 3-state matching matrix
+UT_PKI_MTC_TRUSTED_SUBTREE_UNIQUENESS_C24_001:
+
+C07 X.509 CRL policy integration for MTC (CRL_DEV/CRL_ALL/CRL_LITE/Delta/revoked/bad-sig/expired/no-CA-key)
+UT_PKI_MTC_X509_CRL_POLICY_C07_001:
+
+C07 X.509 algorithm strength policy for MTC (leaf key, log hash, CA/witness keys & digests, MGF1, CRL)
+UT_PKI_MTC_X509_SECBITS_POLICY_C07_001:
+
+C07 X.509 policy regressions for MTC (purpose/KU/EKU, validity time, hostname/IP, verifyCb, C11 leaf-only chain)
+UT_PKI_MTC_X509_POLICIES_REGRESSION_C07_001:
+
+D2 (C07) MTC CA certificate cRLSign usage and CRL AKI/SKI matching in full and lite modes
+UT_PKI_MTC_X509_CRL_AKI_SKI_D2_001:
+
+C15 isolated observable provider propagation for MTC digest/pkey ops, TrustStoreDup, StoreCtxDup, and fail-closed checks
+UT_PKI_MTC_PROVIDER_PROPAGATION_C15_001:
+
+C07 (T2.2) sigAlgCid == 0 cosigner policy and verify boundaries (bare RSA, explicit RSA-PSS, XMSSMT, COMPOSITE)
+UT_PKI_MTC_COSIGNER_ALG_BOUNDARY_C07_001:
+
+T2.7 multi-hash (SHA-256/SHA-384/SHA-512) same-input Merkle tree and log entry hash consistency
+UT_PKI_MTC_MULTI_HASH_CONSISTENCY_T27_001:
+
+T3.1 (C03/D5/C11) TLS 1.3 MTC selection priority, actual match marker, regular-slot exclusion, standalone/landmark props, and leaf-only chains
+UT_PKI_MTC_TLS_SELECTION_AND_MATCH_T31_001:
+
+T3.2 (C04/C05/C14) TLS 1.3 MTC usability filtering (sigalg & secbits), EE omission, single-landmark server, isMtcSupport=false, and TLS 1.2 scope
+UT_PKI_MTC_TLS_USABILITY_PRIORITY_AND_SCOPE_T32_001:
+
+T5.1 (C03-C05/C11/C14/C20/C31/C33) strict TLS 1.3 verification with real CA certs, hostname, dual verify-store paths, mixed-alg chains, and negative verify errors
+UT_PKI_MTC_TLS_STRICT_VERIFY_T51_001:

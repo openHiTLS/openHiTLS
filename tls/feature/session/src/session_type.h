@@ -53,6 +53,14 @@ struct TlsSessionManager {
     uint8_t ticketHmacKey[HITLS_TICKET_KEY_SIZE];          /* hmac key */
 };
 
+#ifdef HITLS_TLS_MTC
+typedef enum {
+    SESS_MTC_MODE_X509 = 0,
+    SESS_MTC_MODE_STANDALONE = 1,
+    SESS_MTC_MODE_LANDMARK = 2,
+} SESS_MtcMode;
+#endif
+
 struct TlsSessCtx {
     void *lock;                                         /* Thread lock */
     /* certificate management context. The certificate interface depends on this field */
@@ -62,7 +70,12 @@ struct TlsSessCtx {
 
     bool enable;                                        /* Whether to enable the session */
     bool haveExtMasterSecret;                           /* Whether an extended master key exists */
+#ifdef HITLS_TLS_MTC
+    uint8_t mtcMode;                                    /* Authentication mode preserved for session resumption */
+    bool reserved;                                      /* Four-byte alignment */
+#else
     bool reserved[2];                                   /* Four-byte alignment */
+#endif
 
     uint64_t startTime;                                 /* Start time */
     uint64_t timeout;                                   /* Timeout interval */

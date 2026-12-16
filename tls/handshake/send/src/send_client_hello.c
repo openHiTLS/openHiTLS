@@ -485,8 +485,18 @@ static int32_t Tls13ClientPreparePSK(TLS_Ctx *ctx)
     HITLS_SESS_Free(hsCtx->kxCtx->pskInfo13.resumeSession);
     hsCtx->kxCtx->pskInfo13.resumeSession = NULL;
 #ifdef HITLS_TLS_FEATURE_SESSION_TICKET
+    bool allowResumeSess = true;
+#ifdef HITLS_TLS_MTC
+    if (ctx->session != NULL && !ctx->config.tlsConfig.isMtcSupport) {
+        bool sessUseMtc = false;
+        (void)SESS_GetMtcMode(ctx->session, &sessUseMtc, NULL);
+        if (sessUseMtc) {
+            allowResumeSess = false;
+        }
+    }
+#endif
     /* Ticket lookup is optional; external PSKs still use session objects below. */
-    if (HITLS_SESS_HasTicket(ctx->session) &&
+    if (allowResumeSess && HITLS_SESS_HasTicket(ctx->session) &&
         IsTls13SessionValid(expectedVersion, hashAlgo, ctx->session, ctx->config.tlsConfig.tls13CipherSuites,
                             ctx->config.tlsConfig.tls13cipherSuitesSize) &&
         SESS_CheckValidity(ctx->session, (uint64_t)BSL_SAL_CurrentSysTimeGet())) {

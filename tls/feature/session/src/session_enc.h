@@ -41,6 +41,9 @@ typedef enum {
     SESS_OBJ_VERIFY_RESULT = 0x010C,
     SESS_OBJ_AGE_ADD = 0x010D,
     SESS_OBJ_TICKET = 0x010E,
+#ifdef HITLS_TLS_MTC
+    SESS_OBJ_MTC_MODE = 0x010F,
+#endif
 } SessionObjType;
 
 /**

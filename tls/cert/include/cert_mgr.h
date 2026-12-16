@@ -23,6 +23,18 @@
 #include "hitls_cert.h"
 #include "bsl_hash.h"
 #include "tls_config.h"
+#ifdef HITLS_TLS_MTC
+#include "hitls_pki_errno.h"
+#include "cert_mtc_props.h"
+
+/*
+ * Internal synthetic key types used purely as cert-store hash keys so that an X.509 cert,
+ * a standalone MTC cert, and a landmark-relative MTC cert sharing the same subject public
+ * key algorithm can coexist without overwriting one another.
+ */
+#define TLS_CERT_KEY_TYPE_MTC_STANDALONE ((HITLS_CERT_KeyType)(BSL_CID_MAX + 1))
+#define TLS_CERT_KEY_TYPE_MTC_LANDMARK   ((HITLS_CERT_KeyType)(BSL_CID_MAX + 2))
+#endif
 
 #ifdef __cplusplus
 extern "C" {
@@ -38,6 +50,15 @@ typedef struct {
 #endif
     HITLS_CERT_Key *privateKey; /* private key corresponding to the certificate */
     HITLS_CERT_Chain *chain;    /* certificate chain */
+#ifdef HITLS_TLS_MTC
+    /* MTC candidate-path metadata from this slot's CERTIFICATE PROPERTIES block
+     * (draft-ietf-tls-trust-anchor-ids, MTC draft-09).
+     * Deep-copied, owned by the pair, released in SAL_CERT_PairClear. */
+    uint8_t *mtcAnchorId;                   /* trust_anchor_id property (type 0) */
+    uint32_t mtcAnchorIdLen;
+    TLS_MtcTrustAnchorPattern *mtcPatterns; /* trust_anchor_groups (type 1) */
+    uint32_t mtcPatternCount;
+#endif
 } CERT_Pair;
 
 struct CertMgrCtxInner {
@@ -116,6 +137,36 @@ void SAL_CERT_PairClear(CERT_MgrCtx *mgrCtx, CERT_Pair *certPair);
  * @return  void
  */
 void SAL_CERT_PairFree(CERT_MgrCtx *mgrCtx, CERT_Pair *certPair);
+
+#ifdef HITLS_TLS_MTC
+/* Return true only when the certificate reports CERT_SIG_SCHEME_MTC via cert-adapt. */
+HITLS_MTC_LOCAL bool SAL_CERT_IsMtcCertificate(HITLS_Config *config, HITLS_CERT_X509 *cert);
+
+/*
+ * Atomically validate and install an MTC certificate, matching private key, mode, and optional
+ * wire-encoded CertificatePropertyList into the dedicated standalone or landmark slot.
+ */
+HITLS_MTC_LOCAL int32_t SAL_CERT_SetMtcCertAndKey(HITLS_Config *config, HITLS_MtcCertMode mode,
+    HITLS_CERT_X509 *cert, HITLS_CERT_Key *privateKey,
+    const uint8_t *properties, uint32_t propertiesLen, bool isClone);
+
+/*
+ * Decide which usable MTC slot (if any) the client's trust_anchors make eligible.
+ * Only slots whose bit is set in usableSlotMask are considered; landmark is preferred.
+ *
+ * @return TLS_CERT_KEY_TYPE_MTC_LANDMARK / TLS_CERT_KEY_TYPE_MTC_STANDALONE, or 0 for fallback.
+ */
+HITLS_MTC_LOCAL uint32_t SAL_CERT_MtcSelectSlot(CERT_MgrCtx *mgrCtx, uint32_t usableSlotMask,
+    const uint8_t *clientIds, uint32_t clientIdsLen);
+
+/*
+ * Build the AvailableTrustAnchorList inner wire body ({uint8 id_len, id[id_len]}*,
+ * without outer uint16 length prefix) from the usable configured MTC slots in
+ * server preference order (landmark, standalone).
+ */
+HITLS_MTC_LOCAL int32_t SAL_CERT_BuildMtcAnchorList(CERT_MgrCtx *mgrCtx, uint32_t usableSlotMask,
+    uint8_t *out, uint32_t *outLen);
+#endif
 
 /**
  * @brief   Copy certificate hash table

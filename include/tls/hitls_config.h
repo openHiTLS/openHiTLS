@@ -24,6 +24,11 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#if defined(__has_include)
+#if __has_include("hitls_feature_config.h")
+#include "hitls_feature_config.h"
+#endif
+#endif
 #include "hitls_type.h"
 #include "hitls_crypt_type.h"
 #include "hitls_cert_type.h"
@@ -1866,6 +1871,51 @@ int32_t HITLS_CFG_SetDtlsCidSupport(HITLS_Config *config, bool support);
  * @retval  HITLS_NULL_INPUT, config or isSupport is NULL.
  */
 int32_t HITLS_CFG_GetDtlsCidSupport(const HITLS_Config *config, bool *isSupport);
+
+#ifdef HITLS_TLS_MTC
+/**
+ * @ingroup hitls_config
+ * @brief   Enable or disable MTC (Merkle Tree Certificate) support.
+ * @param   config [IN/OUT] TLS configuration
+ * @param   enable [IN]     true to enable, false to disable
+ * @retval  HITLS_SUCCESS on success
+ * @retval  For other error codes, see hitls_error.h.
+ */
+int32_t HITLS_CFG_SetMtcSupport(HITLS_Config *config, bool enable);
+
+/**
+ * @ingroup hitls_config
+ * @brief   Get MTC support status.
+ * @param   config [IN]  TLS configuration
+ * @param   enable [OUT] current MTC support status
+ * @retval  HITLS_SUCCESS on success
+ * @retval  For other error codes, see hitls_error.h.
+ */
+int32_t HITLS_CFG_GetMtcSupport(const HITLS_Config *config, bool *enable);
+
+/**
+ * @ingroup hitls_config
+ * @brief   Configure the client's requested trust_anchors list for ClientHello
+ *          (draft-ietf-tls-trust-anchor-ids).
+ * @details Client-only setting; ignored on servers (servers derive AvailableTrustAnchorList
+ *          automatically from their usable configured MTC certificates).
+ *          Input uses the inner list encoding `{uint8 idLen, uint8 id[idLen]}*` without the outer
+ *          2-byte list length prefix. The 65529-byte limit reserves space for the extension header and list length.
+ *          Each ID must be a 1..32-byte canonical relative-OID per draft-ietf-tls-trust-anchor-ids.
+ *          Invalid input or allocation failure leaves the existing configuration unchanged.
+ *          - ids == NULL && idsLen == 0: clear setting (ClientHello omits trust_anchors extension).
+ *          - ids != NULL && idsLen == 0: send empty trust_anchors extension to query server anchors.
+ *          - ids != NULL && idsLen > 0: validate and send the requested trust anchor ID list.
+ *
+ * @param   config [IN/OUT] TLS configuration
+ * @param   ids    [IN]     Inner wire-format trust anchor ID list (copied internally)
+ * @param   idsLen [IN]     Length of ids in bytes (0..65529)
+ * @retval  HITLS_SUCCESS on success
+ * @retval  For other error codes, see hitls_error.h.
+ */
+int32_t HITLS_CFG_SetRequestedTrustAnchorIds(HITLS_Config *config, const uint8_t *ids, uint32_t idsLen);
+#endif /* HITLS_TLS_MTC */
+
 #ifdef __cplusplus
 }
 #endif

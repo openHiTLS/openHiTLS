@@ -21,6 +21,9 @@ set(_handshake_sources_common
     ${source_dir}/common/src/hs_verify.c
     ${source_dir}/common/src/transcript_hash.c
 )
+if(HITLS_TLS_MSG_DUMP)
+    list(APPEND _handshake_sources_common ${source_dir}/common/src/hs_msg_dump.c)
+endif()
 if(HITLS_TLS_PROTO_TLS13_FAMILY)
     list(APPEND _handshake_sources_common ${source_dir}/common/src/tls13key.c)
 endif()

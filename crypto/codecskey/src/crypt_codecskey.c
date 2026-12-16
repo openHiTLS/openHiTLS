@@ -68,7 +68,7 @@ int32_t CRYPT_EAL_GetEncodeFormat(const char *format)
 
 typedef int32_t (*PemSymbolGet)(int32_t type, BSL_PEM_Symbol *symbol);
 
-static int32_t EAL_GetPemPubKeySymbol(int32_t type, BSL_PEM_Symbol *symbol)
+static int32_t EAL_TryGetPemPubKeySymbol(int32_t type, BSL_PEM_Symbol *symbol)
 {
     switch (type) {
         case CRYPT_PUBKEY_SUBKEY:
@@ -82,12 +82,20 @@ static int32_t EAL_GetPemPubKeySymbol(int32_t type, BSL_PEM_Symbol *symbol)
             return CRYPT_SUCCESS;
 #endif
         default:
-            BSL_ERR_PUSH_ERROR(CRYPT_DECODE_NO_SUPPORT_TYPE);
             return CRYPT_DECODE_NO_SUPPORT_TYPE;
     }
 }
 
-static int32_t EAL_GetPemPriKeySymbol(int32_t type, BSL_PEM_Symbol *symbol)
+static int32_t EAL_GetPemPubKeySymbol(int32_t type, BSL_PEM_Symbol *symbol)
+{
+    int32_t ret = EAL_TryGetPemPubKeySymbol(type, symbol);
+    if (ret != CRYPT_SUCCESS) {
+        BSL_ERR_PUSH_ERROR(ret);
+    }
+    return ret;
+}
+
+static int32_t EAL_TryGetPemPriKeySymbol(int32_t type, BSL_PEM_Symbol *symbol)
 {
     switch (type) {
 #ifdef HITLS_CRYPTO_ECDSA
@@ -117,9 +125,17 @@ static int32_t EAL_GetPemPriKeySymbol(int32_t type, BSL_PEM_Symbol *symbol)
             symbol->tail = BSL_PEM_P8_PRI_KEY_END_STR;
             return CRYPT_SUCCESS;
         default:
-            BSL_ERR_PUSH_ERROR(CRYPT_DECODE_NO_SUPPORT_TYPE);
             return CRYPT_DECODE_NO_SUPPORT_TYPE;
     }
+}
+
+static int32_t EAL_GetPemPriKeySymbol(int32_t type, BSL_PEM_Symbol *symbol)
+{
+    int32_t ret = EAL_TryGetPemPriKeySymbol(type, symbol);
+    if (ret != CRYPT_SUCCESS) {
+        BSL_ERR_PUSH_ERROR(ret);
+    }
+    return ret;
 }
 #endif // HITLS_BSL_PEM
 
@@ -231,7 +247,6 @@ static int32_t ParseKeyPem(CRYPT_EAL_LibCtx *libctx, const char *attrName, int32
     ret = BSL_PEM_DecodePemToAsn1(&buff, &buffLen, &symbol, &asn1.data, &asn1.dataLen);
 #endif
     if (ret != BSL_SUCCESS) {
-        BSL_ERR_PUSH_ERROR(ret);
         return ret;
     }
     ret = method->parse(libctx, attrName, type, &asn1, pwd, key);
@@ -274,27 +289,117 @@ int32_t CRYPT_EAL_PubKeyParseBuff(CRYPT_EAL_LibCtx *libctx, const char *attrName
     return ParseKeyBuff(libctx, attrName, format, type, encode, NULL, key, &g_pubDecode);
 }
 
+typedef struct {
+    uint64_t entryId;
+    bool valid;
+} CodecsKeyErrSnapshot;
+
+static void CodecsKeyErrSave(CodecsKeyErrSnapshot *snap)
+{
+    snap->entryId = 0;
+    snap->valid = false;
+#ifdef HITLS_BSL_ERR
+    int32_t err = BSL_ERR_PeekLastErrorWithId(&snap->entryId);
+    snap->valid = (err == BSL_SUCCESS || snap->entryId != 0u);
+#endif
+}
+
+static void CodecsKeyErrRestore(const CodecsKeyErrSnapshot *snap)
+{
+    if (!snap->valid) {
+        return;
+    }
+#ifdef HITLS_BSL_ERR
+    uint64_t prevId = UINT64_MAX;
+    for (;;) {
+        uint64_t curId = 0;
+        int32_t curErr = BSL_ERR_PeekLastErrorWithId(&curId);
+        if (curErr == BSL_SUCCESS || curId == 0u || curId <= snap->entryId || curId >= prevId) {
+            break;
+        }
+        prevId = curId;
+        (void)BSL_ERR_GetLastError();
+    }
+#endif
+}
+
+#ifdef HITLS_BSL_PEM
+static bool CodecsKeyPemHasHeader(const BSL_Buffer *encode, const char *head)
+{
+    if (encode == NULL || encode->data == NULL || head == NULL) {
+        return false;
+    }
+    size_t headLen = strlen(head);
+    if (headLen == 0 || encode->dataLen < headLen) {
+        return false;
+    }
+    for (uint32_t i = 0; i + headLen <= encode->dataLen; i++) {
+        if (memcmp(encode->data + i, head, headLen) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+#endif
+
 int32_t CRYPT_EAL_UnKnownKeyParseBuff(CRYPT_EAL_LibCtx *libctx, const char *attrName, BSL_ParseFormat format,
     const BSL_Buffer *pwd, BSL_Buffer *encode, CRYPT_EAL_PkeyCtx **ealPKey)
 {
     int32_t ret;
-    BSL_ERR_SET_MARK();
+    CodecsKeyErrSnapshot errSnap;
+    CodecsKeyErrSave(&errSnap);
+#ifdef HITLS_BSL_ERR
+    bool suppressed = BSL_ERR_PushSuppressBegin();
+#endif
+#ifdef HITLS_BSL_PEM
+    bool isPem = (format == BSL_FORMAT_PEM) ||
+        (format == BSL_FORMAT_UNKNOWN && encode != NULL && encode->data != NULL && encode->dataLen > 0 &&
+         BSL_PEM_IsPemFormat((char *)encode->data, encode->dataLen));
+#endif
     for (int32_t type = CRYPT_PRIKEY_PKCS8_UNENCRYPT; type <= CRYPT_PRIKEY_DSA; type++) {
+#ifdef HITLS_BSL_PEM
+        if (isPem) {
+            BSL_PEM_Symbol sym = {0};
+            if (EAL_TryGetPemPriKeySymbol(type, &sym) != CRYPT_SUCCESS || !CodecsKeyPemHasHeader(encode, sym.head)) {
+                continue;
+            }
+        }
+#endif
         ret = CRYPT_EAL_PriKeyParseBuff(libctx, attrName, format, type, encode, pwd, ealPKey);
         if (ret == CRYPT_SUCCESS) {
-            BSL_ERR_POP_TO_MARK();
+#ifdef HITLS_BSL_ERR
+            BSL_ERR_PushSuppressEnd(suppressed);
+#endif
+            CodecsKeyErrRestore(&errSnap);
             return ret;
         }
+        CodecsKeyErrRestore(&errSnap);
     }
 
     for (int32_t type = CRYPT_PUBKEY_SUBKEY; type <= CRYPT_PUBKEY_SUBKEY_WITHOUT_SEQ; type++) {
+#ifdef HITLS_BSL_PEM
+        if (isPem) {
+            BSL_PEM_Symbol sym = {0};
+            if (EAL_TryGetPemPubKeySymbol(type, &sym) != CRYPT_SUCCESS || !CodecsKeyPemHasHeader(encode, sym.head)) {
+                continue;
+            }
+        }
+#endif
         ret = CRYPT_EAL_PubKeyParseBuff(libctx, attrName, format, type, encode, ealPKey);
         if (ret == CRYPT_SUCCESS) {
-            BSL_ERR_POP_TO_MARK();
+#ifdef HITLS_BSL_ERR
+            BSL_ERR_PushSuppressEnd(suppressed);
+#endif
+            CodecsKeyErrRestore(&errSnap);
             return ret;
         }
+        CodecsKeyErrRestore(&errSnap);
     }
 
+#ifdef HITLS_BSL_ERR
+    BSL_ERR_PushSuppressEnd(suppressed);
+#endif
+    BSL_ERR_PUSH_ERROR(CRYPT_DECODE_NO_SUPPORT_TYPE);
     return CRYPT_DECODE_NO_SUPPORT_TYPE;
 }
 

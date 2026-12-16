@@ -566,6 +566,7 @@ int32_t HS_ParseMsg(TLS_Ctx *ctx, const HS_MsgInfo *hsMsgInfo, HS_Msg *hsMsg)
         return ParseHandShakeMsg(ctx, &hsMsgInfo->rawMsg[DTLS_HS_MSG_HEADER_SIZE], hsMsgInfo->length, hsMsg);
     }
 #endif
+    int32_t parseRet = HITLS_PARSE_UNSUPPORT_VERSION;
 
     switch (version) {
 #ifdef HITLS_TLS_PROTO_TLS_BASIC
@@ -574,15 +575,19 @@ int32_t HS_ParseMsg(TLS_Ctx *ctx, const HS_MsgInfo *hsMsgInfo, HS_Msg *hsMsg)
         case HITLS_VERSION_TLCP_DTLCP11:
 #if defined(HITLS_TLS_PROTO_DTLCP11)
             if (IS_SUPPORT_DATAGRAM(ctx->config.tlsConfig.originVersionMask)) {
-                return ParseHandShakeMsg(ctx, &hsMsgInfo->rawMsg[DTLS_HS_MSG_HEADER_SIZE], hsMsgInfo->length, hsMsg);
+                parseRet = ParseHandShakeMsg(ctx, &hsMsgInfo->rawMsg[DTLS_HS_MSG_HEADER_SIZE],
+                    hsMsgInfo->length, hsMsg);
+                break;
             }
 #endif
 #endif
-            return ParseHandShakeMsg(ctx, &hsMsgInfo->rawMsg[HS_MSG_HEADER_SIZE], hsMsgInfo->length, hsMsg);
+            parseRet = ParseHandShakeMsg(ctx, &hsMsgInfo->rawMsg[HS_MSG_HEADER_SIZE], hsMsgInfo->length, hsMsg);
+            break;
 #endif /* HITLS_TLS_PROTO_TLS_BASIC */
 #ifdef HITLS_TLS_PROTO_TLS13
         case HITLS_VERSION_TLS13:
-            return Tls13ParseHandShakeMsg(ctx, &hsMsgInfo->rawMsg[HS_MSG_HEADER_SIZE], hsMsgInfo->length, hsMsg);
+            parseRet = Tls13ParseHandShakeMsg(ctx, &hsMsgInfo->rawMsg[HS_MSG_HEADER_SIZE], hsMsgInfo->length, hsMsg);
+            break;
 #endif /* HITLS_TLS_PROTO_TLS13 */
 #ifdef HITLS_TLS_PROTO_DTLS13
         case HITLS_VERSION_DTLS13:
@@ -591,10 +596,18 @@ int32_t HS_ParseMsg(TLS_Ctx *ctx, const HS_MsgInfo *hsMsgInfo, HS_Msg *hsMsg)
 #endif
 #ifdef HITLS_TLS_PROTO_DTLS12
         case HITLS_VERSION_DTLS12:
-            return ParseHandShakeMsg(ctx, &hsMsgInfo->rawMsg[DTLS_HS_MSG_HEADER_SIZE], hsMsgInfo->length, hsMsg);
+            parseRet = ParseHandShakeMsg(ctx, &hsMsgInfo->rawMsg[DTLS_HS_MSG_HEADER_SIZE], hsMsgInfo->length, hsMsg);
+            break;
 #endif
         default:
             break;
+    }
+
+    if (parseRet == HITLS_SUCCESS) {
+        return HITLS_SUCCESS;
+    }
+    if (parseRet != HITLS_PARSE_UNSUPPORT_VERSION) {
+        return parseRet;
     }
     BSL_ERR_PUSH_ERROR(HITLS_PARSE_UNSUPPORT_VERSION);
     BSL_LOG_BINLOG_FIXLEN(BINLOG_ID15609, BSL_LOG_LEVEL_ERR, BSL_LOG_BINLOG_TYPE_RUN,
@@ -710,7 +723,7 @@ int32_t HITLS_ClientHelloGetSessionID(HITLS_Ctx *ctx, uint8_t **out, uint8_t *ou
     }
     *out = ctx->hsCtx->hsMsg->body.clientHello.sessionId;
     *outlen = ctx->hsCtx->hsMsg->body.clientHello.sessionIdSize;
-    
+
     return HITLS_SUCCESS;
 }
 
@@ -724,7 +737,7 @@ int32_t HITLS_ClientHelloGetCiphers(HITLS_Ctx *ctx, uint16_t **out, uint16_t *ou
     }
     *out = ctx->hsCtx->hsMsg->body.clientHello.cipherSuites;
     *outlen = ctx->hsCtx->hsMsg->body.clientHello.cipherSuitesSize;
-    
+
     return HITLS_SUCCESS;
 }
 

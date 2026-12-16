@@ -123,6 +123,14 @@ static int32_t SessionConfig(TLS_Ctx *ctx)
     (void)HITLS_SESS_SetProtocolVersion(ctx->session, ctx->negotiatedInfo.version);
     (void)HITLS_SESS_SetCipherSuite(ctx->session, ctx->negotiatedInfo.cipherSuiteInfo.cipherSuite);
     (void)SESS_SetVerifyResult(ctx->session, ctx->peerInfo.verifyResult);
+#ifdef HITLS_TLS_MTC
+    bool sessUseMtc = (ctx->negotiatedInfo.version == HITLS_VERSION_TLS13) && ctx->negotiatedInfo.useMtc;
+    bool sessUseLandmark = sessUseMtc && ctx->negotiatedInfo.useLandmark;
+    ret = SESS_SetMtcMode(ctx->session, sessUseMtc, sessUseLandmark);
+    if (ret != HITLS_SUCCESS) {
+        return ret;
+    }
+#endif
 
     uint32_t masterKeySize = MASTER_SECRET_LEN;
 #if defined(HITLS_TLS_PROTO_TLS13_FAMILY)

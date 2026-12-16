@@ -301,19 +301,64 @@ void SAL_CERT_KeyFree(const CERT_MgrCtx *mgrCtx, HITLS_CERT_Key *key)
 #endif
 }
 
+static int32_t DispatchX509Ctrl(HITLS_Config *config, HITLS_CERT_X509 *cert, HITLS_CERT_CtrlCmd cmd,
+    void *in, void *out)
+{
+#ifdef HITLS_TLS_FEATURE_PROVIDER
+    return HITLS_X509_Adapt_CertCtrl(config, cert, cmd, in, out);
+#else
+    if (config == NULL || config->certMgrCtx == NULL || config->certMgrCtx->method.certCtrl == NULL) {
+        return HITLS_UNREGISTERED_CALLBACK;
+    }
+    return config->certMgrCtx->method.certCtrl(config, cert, cmd, in, out);
+#endif
+}
+
+static int32_t DispatchKeyCtrl(HITLS_Config *config, HITLS_CERT_Key *key, HITLS_CERT_CtrlCmd cmd,
+    void *in, void *out)
+{
+#ifdef HITLS_TLS_FEATURE_PROVIDER
+    return HITLS_X509_Adapt_KeyCtrl(config, key, cmd, in, out);
+#else
+    if (config == NULL || config->certMgrCtx == NULL || config->certMgrCtx->method.keyCtrl == NULL) {
+        return HITLS_UNREGISTERED_CALLBACK;
+    }
+    return config->certMgrCtx->method.keyCtrl(config, key, cmd, in, out);
+#endif
+}
+
 int32_t SAL_CERT_StoreCtrl(HITLS_Config *config, HITLS_CERT_Store *store, HITLS_CERT_CtrlCmd cmd, void *in, void *out)
 {
     if (cmd > CERT_CTRL_BUTT - 1) {
         BSL_ERR_PUSH_ERROR(HITLS_CERT_CTRL_ERR_INVALID_CMD);
         return HITLS_CERT_CTRL_ERR_INVALID_CMD;
     }
+#ifdef HITLS_BSL_ERR
+    uint64_t beforeErrId = 0;
+    (void)BSL_ERR_PeekLastErrorWithId(&beforeErrId);
+#endif
     int32_t ret;
 #ifdef HITLS_TLS_FEATURE_PROVIDER
     ret = HITLS_X509_Adapt_StoreCtrl(config, store, cmd, in, out);
 #else
+    if (config == NULL || config->certMgrCtx == NULL || config->certMgrCtx->method.certStoreCtrl == NULL) {
+        BSL_ERR_PUSH_ERROR(HITLS_UNREGISTERED_CALLBACK);
+        return HITLS_UNREGISTERED_CALLBACK;
+    }
     ret = config->certMgrCtx->method.certStoreCtrl(config, store, cmd, in, out);
 #endif
-    return CheckCertCallBackRetVal(BINGLOG_STR("cert store ctrl"), ret, BINLOG_ID16094, ret, cmd);
+    if (ret != HITLS_SUCCESS) {
+        BSL_LOG_BINLOG_FIXLEN(BINLOG_ID16094, BSL_LOG_LEVEL_ERR, BSL_LOG_BINLOG_TYPE_RUN,
+            "cert store ctrl cmd %d error: callback ret = 0x%x.", cmd, ret, 0, 0);
+#ifdef HITLS_BSL_ERR
+        uint64_t afterErrId = 0;
+        (void)BSL_ERR_PeekLastErrorWithId(&afterErrId);
+        if (afterErrId == beforeErrId) {
+            BSL_ERR_PUSH_ERROR(ret);
+        }
+#endif
+    }
+    return ret;
 }
 
 int32_t SAL_CERT_X509Ctrl(HITLS_Config *config, HITLS_CERT_X509 *cert, HITLS_CERT_CtrlCmd cmd, void *in, void *out)
@@ -327,12 +372,7 @@ int32_t SAL_CERT_X509Ctrl(HITLS_Config *config, HITLS_CERT_X509 *cert, HITLS_CER
         BSL_ERR_PUSH_ERROR(HITLS_CERT_CTRL_ERR_INVALID_CMD);
         return HITLS_CERT_CTRL_ERR_INVALID_CMD;
     }
-    int32_t ret;
-#ifdef HITLS_TLS_FEATURE_PROVIDER
-    ret = HITLS_X509_Adapt_CertCtrl(config, cert, cmd, in, out);
-#else
-    ret = config->certMgrCtx->method.certCtrl(config, cert, cmd, in, out);
-#endif
+    int32_t ret = DispatchX509Ctrl(config, cert, cmd, in, out);
     return CheckCertCallBackRetVal(BINGLOG_STR("cert ctrl"), ret, BINLOG_ID16096, ret, cmd);
 }
 
@@ -347,14 +387,75 @@ int32_t SAL_CERT_KeyCtrl(HITLS_Config *config, HITLS_CERT_Key *key, HITLS_CERT_C
         BSL_ERR_PUSH_ERROR(HITLS_CERT_CTRL_ERR_INVALID_CMD);
         return HITLS_CERT_CTRL_ERR_INVALID_CMD;
     }
-    int32_t ret;
-#ifdef HITLS_TLS_FEATURE_PROVIDER
-    ret = HITLS_X509_Adapt_KeyCtrl(config, key, cmd, in, out);
-#else
-    ret = config->certMgrCtx->method.keyCtrl(config, key, cmd, in, out);
-#endif
+    int32_t ret = DispatchKeyCtrl(config, key, cmd, in, out);
     return CheckCertCallBackRetVal(BINGLOG_STR("key ctrl"), ret, BINLOG_ID16098, ret, cmd);
 }
+
+#ifdef HITLS_TLS_MTC
+HITLS_MTC_LOCAL void SAL_CERT_ErrStackSave(SAL_CERT_ErrSnapshot *snap)
+{
+    if (snap == NULL) {
+        return;
+    }
+    snap->entryId = 0;
+    snap->valid = false;
+#ifdef HITLS_BSL_ERR
+    int32_t err = BSL_ERR_PeekLastErrorWithId(&snap->entryId);
+    snap->valid = (err == BSL_SUCCESS || snap->entryId != 0u);
+#endif
+}
+
+HITLS_MTC_LOCAL void SAL_CERT_ErrStackRestore(const SAL_CERT_ErrSnapshot *snap)
+{
+    if (snap == NULL || !snap->valid) {
+        return;
+    }
+#ifdef HITLS_BSL_ERR
+    uint64_t prevId = UINT64_MAX;
+    for (;;) {
+        uint64_t curId = 0;
+        int32_t curErr = BSL_ERR_PeekLastErrorWithId(&curId);
+        if (curErr == BSL_SUCCESS || curId == 0u || curId <= snap->entryId || curId >= prevId) {
+            break;
+        }
+        prevId = curId;
+        (void)BSL_ERR_GetLastError();
+    }
+#endif
+}
+
+HITLS_MTC_LOCAL int32_t SAL_CERT_X509CtrlSilent(HITLS_Config *config, HITLS_CERT_X509 *cert,
+    HITLS_CERT_CtrlCmd cmd, void *in, void *out)
+{
+    if (config == NULL || config->certMgrCtx == NULL || cert == NULL) {
+        return HITLS_NULL_INPUT;
+    }
+    if (cmd > CERT_CTRL_BUTT - 1) {
+        return HITLS_CERT_CTRL_ERR_INVALID_CMD;
+    }
+    SAL_CERT_ErrSnapshot snap;
+    SAL_CERT_ErrStackSave(&snap);
+    int32_t ret = DispatchX509Ctrl(config, cert, cmd, in, out);
+    SAL_CERT_ErrStackRestore(&snap);
+    return ret;
+}
+
+HITLS_MTC_LOCAL int32_t SAL_CERT_KeyCtrlSilent(HITLS_Config *config, HITLS_CERT_Key *key,
+    HITLS_CERT_CtrlCmd cmd, void *in, void *out)
+{
+    if (config == NULL || config->certMgrCtx == NULL || key == NULL) {
+        return HITLS_NULL_INPUT;
+    }
+    if (cmd > CERT_CTRL_BUTT - 1) {
+        return HITLS_CERT_CTRL_ERR_INVALID_CMD;
+    }
+    SAL_CERT_ErrSnapshot snap;
+    SAL_CERT_ErrStackSave(&snap);
+    int32_t ret = DispatchKeyCtrl(config, key, cmd, in, out);
+    SAL_CERT_ErrStackRestore(&snap);
+    return ret;
+}
+#endif /* HITLS_TLS_MTC */
 
 int32_t SAL_CERT_CreateSign(HITLS_Ctx *ctx, HITLS_CERT_Key *key, CERT_SignParam *signParam)
 {

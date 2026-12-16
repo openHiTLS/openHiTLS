@@ -21,6 +21,7 @@
 #include "hitls_pki_x509.h"
 #include "hitls_pki_cert.h"
 #include "bsl_types.h"
+#include "bsl_sal.h"
 #include "sal_atomic.h"
 #include "bsl_err_internal.h"
 #include "hitls_crl_local.h"
@@ -38,12 +39,26 @@
 #ifdef HITLS_PKI_X509_VFY_IDENTITY
 #include "sal_ip_util.h"
 #endif
+#ifdef HITLS_PKI_MTC
+#include "bsl_obj.h"
+#include "hitls_pki_mtc.h"
+#include "hitls_mtc_proof.h"
+#endif
 
 #define CRYPT_SHA1_DIGESTSIZE 20
 #define MAX_PATH_LEN 4096
 #define MAX_HOSTNAME_LEN 255
 
 typedef int32_t (*HITLS_X509_TrvListCallBack)(void *ctx, void *node, int32_t depth);
+
+typedef struct {
+    BSL_ASN1_List *subjectName;        /* parent->tbs.subjectName (X.509) or leaf->tbs.issuerName (MTC) */
+    const CRYPT_EAL_PkeyCtx *pubKey;   /* parent->tbs.ealPubKey (X.509) or MTC CA cosigner pubKey */
+    HITLS_X509_Cert *cert;             /* non-NULL for traditional X.509; NULL for MTC CA */
+#ifdef HITLS_PKI_MTC
+    const BSL_Buffer *ski;             /* optional SKI from MTC CA X.509 cert when cert == NULL */
+#endif
+} X509_CrlIssuer;
 
 #ifndef HITLS_PKI_X509_VFY_CRL_LITE
 #define MAX_DP_NAMES 16
@@ -61,7 +76,7 @@ typedef struct {
 typedef struct {
     HITLS_X509_Crl *baseCrl;
     HITLS_X509_Crl *deltaCrl;
-    HITLS_X509_Cert *issuerCert;
+    X509_CrlIssuer issuer;
     uint32_t newReasons;
     uint32_t reasons;
     uint8_t errorPath;
@@ -162,6 +177,10 @@ void HITLS_X509_StoreCtxFree(HITLS_X509_StoreCtx *storeCtx)
     storeCtx->crls = NULL;
     HITLS_X509_StoreFree(storeCtx->store);
     BSL_LIST_FREE(storeCtx->certChain, (BSL_LIST_PFUNC_FREE)HITLS_X509_CertFree);
+#ifdef HITLS_PKI_MTC
+    HITLS_MTC_TrustStoreFree(storeCtx->mtcTrustStore);
+    storeCtx->mtcTrustStore = NULL;
+#endif
 
     BSL_SAL_ReferencesFree(&storeCtx->references);
     BSL_SAL_Free(storeCtx);
@@ -528,10 +547,20 @@ static int32_t X509_CopyStringList(BslList *dst, const BslList *src)
             BSL_ERR_PUSH_ERROR(BSL_MALLOC_FAIL);
             return BSL_MALLOC_FAIL;
         }
+#ifdef HITLS_BSL_ERR
+        uint64_t beforeErrId = 0;
+        (void)BSL_ERR_PeekLastErrorWithId(&beforeErrId);
+#endif
         int32_t ret = BSL_LIST_AddElement(dst, copy, BSL_LIST_POS_END);
         if (ret != BSL_SUCCESS) {
             BSL_SAL_Free(copy);
-            BSL_ERR_PUSH_ERROR(ret);
+#ifdef HITLS_BSL_ERR
+            uint64_t afterErrId = 0;
+            (void)BSL_ERR_PeekLastErrorWithId(&afterErrId);
+            if (afterErrId == beforeErrId) {
+                BSL_ERR_PUSH_ERROR(ret);
+            }
+#endif
             return ret;
         }
     }
@@ -575,7 +604,6 @@ static int32_t X509_SetVerifyHost(HITLS_X509_StoreCtx *storeCtx, const char *hos
     int32_t ret = BSL_LIST_AddElement(storeCtx->verifyParam.hostnames, tmp, BSL_LIST_POS_END);
     if (ret != BSL_SUCCESS) {
         BSL_SAL_Free(tmp);
-        BSL_ERR_PUSH_ERROR(ret);
         return ret;
     }
     return HITLS_PKI_SUCCESS;
@@ -611,7 +639,6 @@ static int32_t X509_AddVerifyString(BslList **list, const char *val)
     int32_t ret = BSL_LIST_AddElement(*list, tmp, BSL_LIST_POS_END);
     if (ret != BSL_SUCCESS) {
         BSL_SAL_Free(tmp);
-        BSL_ERR_PUSH_ERROR(ret);
         return ret;
     }
     return HITLS_PKI_SUCCESS;
@@ -679,7 +706,7 @@ static int32_t X509_AddHost(HITLS_X509_StoreCtx *storeCtx, const void *val)
     if (hostnameLen > MAX_HOSTNAME_LEN || hostnameLen == 0) {
         return HITLS_X509_ERR_INVALID_PARAM;
     }
-    
+
     unsigned char buff[16];
     int32_t len = sizeof(buff) / sizeof(buff[0]);
     if (SAL_ParseIp(hostname, buff, &len) == BSL_SUCCESS) {
@@ -944,7 +971,6 @@ static int32_t X509_AddCertToChain(HITLS_X509_List *chain, HITLS_X509_Cert *cert
     if (ret != BSL_SUCCESS) {
         /* Drop the chain reference if the append fails. */
         HITLS_X509_CertFree(cert);
-        BSL_ERR_PUSH_ERROR(ret);
     }
     return ret;
 }
@@ -1146,31 +1172,6 @@ int32_t HITLS_X509_CertChainBuild(HITLS_X509_StoreCtx *storeCtx, bool isWithRoot
     }
     BSL_ERR_POP_TO_MARK();
     return HITLS_PKI_SUCCESS;
-}
-
-static uint32_t HITLS_X509_GetHashAlgSecBits(int32_t mdId)
-{
-    switch (mdId) {
-        case CRYPT_MD_MD5:
-            return 39;
-        case CRYPT_MD_SHA1:
-            return 63;
-        case CRYPT_MD_SHA224:
-        case CRYPT_MD_SHA3_224:
-            return 112;
-        case CRYPT_MD_SHA256:
-        case CRYPT_MD_SM3:
-        case CRYPT_MD_SHA3_256:
-            return 128;
-        case CRYPT_MD_SHA384:
-        case CRYPT_MD_SHA3_384:
-            return 192;
-        case CRYPT_MD_SHA512:
-        case CRYPT_MD_SHA3_512:
-            return 256;
-        default:
-            return 0;
-    }
 }
 
 static int32_t HITLS_X509_HashAlgSecBitsCheck(HITLS_X509_StoreCtx *storeCtx, HITLS_X509_Cert *cert, int32_t depth)
@@ -1422,6 +1423,18 @@ static int32_t X509_StoreCheckSignature(const BSL_Buffer *sm2UserId, const CRYPT
     uint8_t *rawData, uint32_t rawDataLen, const HITLS_X509_Asn1AlgId *alg, BSL_ASN1_BitString *signature)
 {
     HITLS_X509_Asn1AlgId tmpAlg = *alg;
+#ifdef HITLS_PKI_MTC
+    if (alg->algId == BSL_CID_ALG_UNSIGNED) {
+        /* RFC 9925 unsigned certificates cannot be cryptographically verified. */
+        BSL_ERR_PUSH_ERROR(HITLS_X509_ERR_ALG_UNSUPPORT);
+        return HITLS_X509_ERR_ALG_UNSUPPORT;
+    }
+    if (alg->algId == BSL_CID_MTC_PROOF) {
+        /* MTC proofs are verified only by the explicit MTC path in HITLS_X509_CertVerify. */
+        BSL_ERR_PUSH_ERROR(HITLS_X509_ERR_ALG_UNSUPPORT);
+        return HITLS_X509_ERR_ALG_UNSUPPORT;
+    }
+#endif
 #ifdef HITLS_CRYPTO_SM2
     if (tmpAlg.algId == BSL_CID_SM2DSAWITHSM3 && tmpAlg.sm2UserId.data == NULL && sm2UserId != NULL) {
         tmpAlg.sm2UserId = *sm2UserId;
@@ -1438,6 +1451,35 @@ static int32_t X509_StoreCheckSignature(const BSL_Buffer *sm2UserId, const CRYPT
     return ret;
 }
 
+static bool X509_CheckCrlIssuerAkiSki(const X509_CrlIssuer *issuer, HITLS_X509_Crl *crl)
+{
+    if (issuer->cert != NULL) {
+        return issuer->cert->tbs.version != HITLS_X509_VERSION_3 || crl->tbs.version != 1 ||
+            (HITLS_X509_CheckAki(&issuer->cert->tbs.ext, &crl->tbs.crlExt, issuer->cert->tbs.issuerName,
+                                 &issuer->cert->tbs.serialNum) == HITLS_PKI_SUCCESS);
+    }
+#ifdef HITLS_PKI_MTC
+    if (issuer->ski != NULL && issuer->ski->data != NULL && issuer->ski->dataLen != 0 && crl->tbs.version == 1) {
+        HITLS_X509_ExtAki aki = {0};
+        int32_t ret = X509_ExtCtrl(&crl->tbs.crlExt, HITLS_X509_EXT_GET_AKI, (void *)&aki, sizeof(HITLS_X509_ExtAki));
+        if (ret == HITLS_X509_ERR_EXT_NOT_FOUND) {
+            return true;
+        }
+        if (ret != HITLS_PKI_SUCCESS) {
+            return false;
+        }
+        bool match = true;
+        if (aki.kid.data != NULL && aki.kid.dataLen != 0) {
+            match = (aki.kid.dataLen == issuer->ski->dataLen &&
+                memcmp(aki.kid.data, issuer->ski->data, aki.kid.dataLen) == 0);
+        }
+        HITLS_X509_ClearAuthorityKeyId(&aki);
+        return match;
+    }
+#endif
+    return true;
+}
+
 #ifndef HITLS_PKI_X509_VFY_CRL_LITE
 static void X509_ClearCrlSelection(HITLS_X509_CrlSelection *selection)
 {
@@ -1448,7 +1490,7 @@ static void X509_ClearCrlSelection(HITLS_X509_CrlSelection *selection)
     HITLS_X509_CrlFree(selection->deltaCrl);
     selection->baseCrl = NULL;
     selection->deltaCrl = NULL;
-    selection->issuerCert = NULL;
+    (void)memset(&selection->issuer, 0, sizeof(selection->issuer));
     selection->newReasons = HITLS_X509_REASON_FLAG_NONE;
     selection->errorPath = 0;
 }
@@ -1502,7 +1544,6 @@ static BslList *X509_AppendIssuerToRelativeName(BslList *relativeName, BslList *
         if (ret != BSL_SUCCESS) {
             BSL_SAL_Free(dupNode);
             BSL_LIST_FREE(completeName, NULL);
-            BSL_ERR_PUSH_ERROR(ret);
             return NULL;
         }
     }
@@ -1968,18 +2009,29 @@ static bool X509_CheckIsDeltaCrl(HITLS_X509_Crl *crl)
     return ret != HITLS_X509_ERR_EXT_NOT_FOUND;
 }
 
-static bool X509_CheckAkiSkiMatch(HITLS_X509_Cert *cert, HITLS_X509_Crl *crl)
+static int32_t X509_CheckCrlSigSecBits(const HITLS_X509_StoreCtx *storeCtx, const HITLS_X509_Crl *crl)
 {
-    if (cert->tbs.version != HITLS_X509_VERSION_3 || crl->tbs.version != 1 ||
-        (HITLS_X509_CheckAki(&cert->tbs.ext, &crl->tbs.crlExt, cert->tbs.issuerName, &cert->tbs.serialNum) ==
-         HITLS_PKI_SUCCESS)) {
-        return true;
+    if ((storeCtx->verifyParam.flags & HITLS_X509_VFY_FLAG_SECBITS) == 0 ||
+        storeCtx->verifyParam.securityBits == 0) {
+        return HITLS_PKI_SUCCESS;
     }
-    return false;
+    int32_t mdId = BSL_CID_UNKNOWN;
+    if (X509_GetHashId(&crl->signAlgId, &mdId) == HITLS_PKI_SUCCESS && mdId != BSL_CID_UNKNOWN) {
+        if (HITLS_X509_GetHashAlgSecBits(mdId) < storeCtx->verifyParam.securityBits) {
+            return HITLS_X509_ERR_VFY_CHECK_SECBITS;
+        }
+    }
+#ifdef HITLS_CRYPTO_RSA
+    if (crl->signAlgId.algId == BSL_CID_RSASSAPSS &&
+        HITLS_X509_GetHashAlgSecBits(crl->signAlgId.rsaPssParam.mgfId) < storeCtx->verifyParam.securityBits) {
+        return HITLS_X509_ERR_VFY_CHECK_SECBITS;
+    }
+#endif
+    return HITLS_PKI_SUCCESS;
 }
 
 static int32_t X509_FindBaseCrlAndDeltaCrl(HITLS_X509_StoreCtx *storeCtx, int64_t *time, HITLS_X509_Cert *cert,
-    HITLS_X509_Cert *parent, HITLS_X509_CrlSelection *selection, X509_CdpMatchCtx *ctx)
+    const X509_CrlIssuer *issuer, HITLS_X509_CrlSelection *selection, X509_CdpMatchCtx *ctx)
 {
     int32_t ret;
     for (BslListNode *crlNode = BSL_LIST_FirstNode(storeCtx->crls); crlNode != NULL;
@@ -2001,11 +2053,11 @@ static int32_t X509_FindBaseCrlAndDeltaCrl(HITLS_X509_StoreCtx *storeCtx, int64_
             goto CONTINUE;
         }
         // Compare crl issuer name with cert issuer name
-        ret = HITLS_X509_CmpNameNode(crl->tbs.issuerName, parent->tbs.subjectName);
+        ret = HITLS_X509_CmpNameNode(crl->tbs.issuerName, issuer->subjectName);
         if (ret != HITLS_PKI_SUCCESS) {
             goto CONTINUE;
         }
-        if (!X509_CheckAkiSkiMatch(parent, crl)) {
+        if (!X509_CheckCrlIssuerAkiSki(issuer, crl)) {
             goto CONTINUE;
         }
         // Check if cert is in crl's scope, and if it matches crl's reasons for revocation
@@ -2050,7 +2102,7 @@ static int32_t X509_FindBaseCrlAndDeltaCrl(HITLS_X509_StoreCtx *storeCtx, int64_
             selection->deltaCrl = deltaCrl;
             selection->errorPath = errorPath;
             selection->newReasons = idp.onlySomeReasons;
-            selection->issuerCert = parent;
+            selection->issuer = *issuer;
             deltaCrl = NULL;
         }
 CONTINUE:
@@ -2063,17 +2115,21 @@ CONTINUE:
     return HITLS_PKI_SUCCESS;
 }
 
-static int32_t X509_VerifyCrlSig(HITLS_X509_StoreCtx *storeCtx, HITLS_X509_Cert *issuerCert, HITLS_X509_Crl *crl)
+static int32_t X509_VerifyCrlSig(HITLS_X509_StoreCtx *storeCtx, const X509_CrlIssuer *issuer, HITLS_X509_Crl *crl)
 {
     int32_t ret;
     RETURN_RET_IF_ERR(HITLS_X509_CheckSignAlgConsistency(&crl->tbs.signAlgId, &crl->signAlgId), ret);
-    RETURN_RET_IF_ERR(HITLS_X509_CheckAlg(issuerCert->tbs.ealPubKey, &crl->tbs.signAlgId), ret);
+    RETURN_RET_IF_ERR(HITLS_X509_CheckAlg((CRYPT_EAL_PkeyCtx *)(uintptr_t)issuer->pubKey, &crl->tbs.signAlgId), ret);
+    ret = X509_CheckCrlSigSecBits(storeCtx, crl);
+    if (ret != HITLS_PKI_SUCCESS) {
+        return ret;
+    }
 #ifdef HITLS_CRYPTO_SM2
-    ret = X509_StoreCheckSignature(&storeCtx->verifyParam.sm2UserId, issuerCert->tbs.ealPubKey, crl->tbs.tbsRawData,
+    ret = X509_StoreCheckSignature(&storeCtx->verifyParam.sm2UserId, issuer->pubKey, crl->tbs.tbsRawData,
         crl->tbs.tbsRawDataLen, &(crl->signAlgId), &(crl->signature));
 #else
     (void)storeCtx;
-    ret = X509_StoreCheckSignature(NULL, issuerCert->tbs.ealPubKey, crl->tbs.tbsRawData,
+    ret = X509_StoreCheckSignature(NULL, issuer->pubKey, crl->tbs.tbsRawData,
         crl->tbs.tbsRawDataLen, &(crl->signAlgId), &(crl->signature));
 #endif
     if (ret != HITLS_PKI_SUCCESS) {
@@ -2148,10 +2204,13 @@ static int32_t NotifyErrors(HITLS_X509_StoreCtx *storeCtx, HITLS_X509_Cert *cert
     return HITLS_PKI_SUCCESS;
 }
 
-static int32_t CheckCrlIssuerKeyUsage(HITLS_X509_Cert *issueCert)
+static int32_t CheckCrlIssuerKeyUsage(const X509_CrlIssuer *issuer)
 {
- // Issuer cert keyusage MUST include HITLS_X509_EXT_KU_CRL_SIGN
-    HITLS_X509_CertExt *certExt = (HITLS_X509_CertExt *)issueCert->tbs.ext.extData;
+    if (issuer->cert == NULL) {
+        return HITLS_PKI_SUCCESS;
+    }
+    // Issuer cert keyusage MUST include HITLS_X509_EXT_KU_CRL_SIGN
+    HITLS_X509_CertExt *certExt = (HITLS_X509_CertExt *)issuer->cert->tbs.ext.extData;
     if (((certExt->extFlags & HITLS_X509_EXT_FLAG_KUSAGE) != 0) &&
         (certExt->keyUsage & HITLS_X509_EXT_KU_CRL_SIGN) == 0) {
         return HITLS_X509_ERR_VFY_KU_NO_CRLSIGN;
@@ -2192,15 +2251,16 @@ static int32_t X509_CheckDeltaCrl(HITLS_X509_StoreCtx *storeCtx, HITLS_X509_Cert
             return ret;
         }
     }
-    ret = X509_VerifyCrlSig(storeCtx, selection->issuerCert, selection->deltaCrl);
+    ret = X509_VerifyCrlSig(storeCtx, &selection->issuer, selection->deltaCrl);
     if (ret != HITLS_PKI_SUCCESS) {
-        ret = X509_HandleVerifyError(storeCtx, cert, depth, HITLS_X509_ERR_VFY_CRLSIGN_FAIL);
+        int32_t err = (ret == HITLS_X509_ERR_VFY_CHECK_SECBITS) ? ret : HITLS_X509_ERR_VFY_CRLSIGN_FAIL;
+        ret = X509_HandleVerifyError(storeCtx, cert, depth, err);
     }
     return ret;
 }
 
-int32_t HITLS_X509_CheckCertCrl(HITLS_X509_StoreCtx *storeCtx, HITLS_X509_Cert *cert, HITLS_X509_Cert *parent,
-    int32_t depth, int64_t *time)
+static int32_t X509_CheckCertCrlByIssuer(HITLS_X509_StoreCtx *storeCtx, HITLS_X509_Cert *cert,
+    const X509_CrlIssuer *issuer, int32_t depth, int64_t *time)
 {
     int32_t ret;
     X509_CdpMatchCtx cdpCtx = {0};
@@ -2214,7 +2274,7 @@ int32_t HITLS_X509_CheckCertCrl(HITLS_X509_StoreCtx *storeCtx, HITLS_X509_Cert *
          * 2. HITLS_X509_CRL_ERROR_DIFF_SCOPE
          * 3. HITLS_X509_CRL_ERROR_CRITICAL_EXT
          */
-        ret = X509_FindBaseCrlAndDeltaCrl(storeCtx, time, cert, parent, &selection, &cdpCtx);
+        ret = X509_FindBaseCrlAndDeltaCrl(storeCtx, time, cert, issuer, &selection, &cdpCtx);
         if (ret != HITLS_PKI_SUCCESS) {
             if (cdpCtx.fullNameBuildError != HITLS_PKI_SUCCESS) {
                 ret = cdpCtx.fullNameBuildError;
@@ -2250,14 +2310,14 @@ int32_t HITLS_X509_CheckCertCrl(HITLS_X509_StoreCtx *storeCtx, HITLS_X509_Cert *
                 goto EXIT;
             }
         }
-        ret = CheckCrlIssuerKeyUsage(selection.issuerCert);
+        ret = CheckCrlIssuerKeyUsage(&selection.issuer);
         if (ret != HITLS_PKI_SUCCESS) {
             ret = X509_HandleVerifyError(storeCtx, cert, depth, HITLS_X509_ERR_VFY_KU_NO_CRLSIGN);
             if (ret != HITLS_PKI_SUCCESS) {
                 goto EXIT;
             }
         }
-        ret = X509_VerifyCrlSig(storeCtx, selection.issuerCert, selection.baseCrl);
+        ret = X509_VerifyCrlSig(storeCtx, &selection.issuer, selection.baseCrl);
         if (ret != HITLS_PKI_SUCCESS) {
             ret = X509_HandleVerifyError(storeCtx, cert, depth, ret);
             if (ret != HITLS_PKI_SUCCESS) {
@@ -2286,26 +2346,37 @@ EXIT:
     X509_ClearCdpMatchCtx(&cdpCtx);
     return HITLS_PKI_SUCCESS;
 }
+
+int32_t HITLS_X509_CheckCertCrl(HITLS_X509_StoreCtx *storeCtx, HITLS_X509_Cert *cert, HITLS_X509_Cert *parent,
+    int32_t depth, int64_t *time)
+{
+    X509_CrlIssuer issuer = {
+        .subjectName = parent->tbs.subjectName,
+        .pubKey = parent->tbs.ealPubKey,
+        .cert = parent
+    };
+    return X509_CheckCertCrlByIssuer(storeCtx, cert, &issuer, depth, time);
+}
 #endif /* HITLS_PKI_X509_VFY_CRL_LITE */
 
-static int32_t HITLS_X509_CheckCertCrlLite(HITLS_X509_StoreCtx *storeCtx, HITLS_X509_Cert *cert,
-                                           HITLS_X509_Cert *parent, int32_t depth, int64_t *time)
+static int32_t X509_CheckCertCrlLiteByIssuer(HITLS_X509_StoreCtx *storeCtx, HITLS_X509_Cert *cert,
+    const X509_CrlIssuer *issuer, int32_t depth, int64_t *time)
 {
     int32_t ret = HITLS_X509_ERR_VFY_CRL_NOT_FOUND;
-    HITLS_X509_CertExt *certExt = (HITLS_X509_CertExt *)parent->tbs.ext.extData;
-    VFYCBK_FAIL_IF((((certExt->extFlags & HITLS_X509_EXT_FLAG_KUSAGE) != 0) &&
-                    ((certExt->keyUsage & HITLS_X509_EXT_KU_CRL_SIGN) == 0)),
-                   storeCtx, cert, depth, HITLS_X509_ERR_VFY_KU_NO_CRLSIGN);
+    if (issuer->cert != NULL) {
+        HITLS_X509_CertExt *certExt = (HITLS_X509_CertExt *)issuer->cert->tbs.ext.extData;
+        VFYCBK_FAIL_IF((((certExt->extFlags & HITLS_X509_EXT_FLAG_KUSAGE) != 0) &&
+                        ((certExt->keyUsage & HITLS_X509_EXT_KU_CRL_SIGN) == 0)),
+                       storeCtx, cert, depth, HITLS_X509_ERR_VFY_KU_NO_CRLSIGN);
+    }
 
     for (BslListNode *crlNode = BSL_LIST_FirstNode(storeCtx->crls); crlNode != NULL;
          crlNode = BSL_LIST_GetNextNode(storeCtx->crls, crlNode)) {
         HITLS_X509_Crl *crl = (HITLS_X509_Crl *)BSL_LIST_GetData(crlNode);
-        if (HITLS_X509_CmpNameNode(crl->tbs.issuerName, parent->tbs.subjectName) != 0) {
+        if (HITLS_X509_CmpNameNode(crl->tbs.issuerName, issuer->subjectName) != 0) {
             continue;
         }
-        if (parent->tbs.version == HITLS_X509_VERSION_3 && crl->tbs.version == 1 &&
-            (HITLS_X509_CheckAki(&parent->tbs.ext, &crl->tbs.crlExt, parent->tbs.issuerName, &parent->tbs.serialNum) !=
-             HITLS_PKI_SUCCESS)) {
+        if (!X509_CheckCrlIssuerAkiSki(issuer, crl)) {
 #ifdef HITLS_PKI_X509_VFY_CB
             if (VerifyCertCbk(storeCtx, cert, depth, HITLS_X509_ERR_VFY_AKI_SKI_NOT_MATCH) != HITLS_PKI_SUCCESS) {
                 continue;
@@ -2324,14 +2395,30 @@ static int32_t HITLS_X509_CheckCertCrlLite(HITLS_X509_StoreCtx *storeCtx, HITLS_
         ret = HITLS_X509_CheckSignAlgConsistency(&crl->tbs.signAlgId, &crl->signAlgId);
         VFYCBK_FAIL_IF(ret != HITLS_PKI_SUCCESS, storeCtx, cert, depth, ret);
 
-        ret = HITLS_X509_CheckAlg(parent->tbs.ealPubKey, &crl->tbs.signAlgId);
+        ret = HITLS_X509_CheckAlg((CRYPT_EAL_PkeyCtx *)(uintptr_t)issuer->pubKey, &crl->tbs.signAlgId);
         VFYCBK_FAIL_IF(ret != HITLS_PKI_SUCCESS, storeCtx, cert, depth, ret);
 
+        if ((storeCtx->verifyParam.flags & HITLS_X509_VFY_FLAG_SECBITS) != 0 &&
+            storeCtx->verifyParam.securityBits > 0) {
+            int32_t mdId = BSL_CID_UNKNOWN;
+            if (X509_GetHashId(&crl->signAlgId, &mdId) == HITLS_PKI_SUCCESS && mdId != BSL_CID_UNKNOWN) {
+                VFYCBK_FAIL_IF(HITLS_X509_GetHashAlgSecBits(mdId) < storeCtx->verifyParam.securityBits,
+                    storeCtx, cert, depth, HITLS_X509_ERR_VFY_CHECK_SECBITS);
+            }
+#ifdef HITLS_CRYPTO_RSA
+            if (crl->signAlgId.algId == BSL_CID_RSASSAPSS) {
+                VFYCBK_FAIL_IF(
+                    HITLS_X509_GetHashAlgSecBits(crl->signAlgId.rsaPssParam.mgfId) < storeCtx->verifyParam.securityBits,
+                    storeCtx, cert, depth, HITLS_X509_ERR_VFY_CHECK_SECBITS);
+            }
+#endif
+        }
+
 #ifdef HITLS_CRYPTO_SM2
-        ret = X509_StoreCheckSignature(&storeCtx->verifyParam.sm2UserId, parent->tbs.ealPubKey, crl->tbs.tbsRawData,
+        ret = X509_StoreCheckSignature(&storeCtx->verifyParam.sm2UserId, issuer->pubKey, crl->tbs.tbsRawData,
                                        crl->tbs.tbsRawDataLen, &(crl->signAlgId), &(crl->signature));
 #else
-        ret = X509_StoreCheckSignature(NULL, parent->tbs.ealPubKey, crl->tbs.tbsRawData, crl->tbs.tbsRawDataLen,
+        ret = X509_StoreCheckSignature(NULL, issuer->pubKey, crl->tbs.tbsRawData, crl->tbs.tbsRawDataLen,
                                        &(crl->signAlgId), &(crl->signature));
 #endif
         VFYCBK_FAIL_IF(ret != HITLS_PKI_SUCCESS, storeCtx, cert, depth, HITLS_X509_ERR_VFY_CRLSIGN_FAIL);
@@ -2342,6 +2429,86 @@ static int32_t HITLS_X509_CheckCertCrlLite(HITLS_X509_StoreCtx *storeCtx, HITLS_
     VFYCBK_FAIL_IF(ret != HITLS_PKI_SUCCESS, storeCtx, cert, depth, HITLS_X509_ERR_VFY_CRL_NOT_FOUND);
     return HITLS_PKI_SUCCESS;
 }
+
+static int32_t HITLS_X509_CheckCertCrlLite(HITLS_X509_StoreCtx *storeCtx, HITLS_X509_Cert *cert,
+                                           HITLS_X509_Cert *parent, int32_t depth, int64_t *time)
+{
+    X509_CrlIssuer issuer = {
+        .subjectName = parent->tbs.subjectName,
+        .pubKey = parent->tbs.ealPubKey,
+        .cert = parent
+    };
+    return X509_CheckCertCrlLiteByIssuer(storeCtx, cert, &issuer, depth, time);
+}
+
+#ifdef HITLS_PKI_MTC
+static int32_t X509_VerifyMtcCrl(HITLS_X509_StoreCtx *storeCtx, HITLS_X509_Cert *leaf,
+    const HITLS_MTC_CrlIssuer *ca, int64_t *time)
+{
+    if ((storeCtx->verifyParam.flags & (HITLS_X509_VFY_FLAG_CRL_ALL | HITLS_X509_VFY_FLAG_CRL_DEV)) == 0) {
+        return HITLS_PKI_SUCCESS;
+    }
+    VFYCBK_FAIL_IF(ca->pubKey == NULL, storeCtx, leaf, 0, HITLS_X509_ERR_FUNC_UNSUPPORT);
+    if (ca->pubKey == NULL) {
+        return HITLS_PKI_SUCCESS;
+    }
+    VFYCBK_FAIL_IF(!ca->canSignCrl, storeCtx, leaf, 0, HITLS_X509_ERR_VFY_KU_NO_CRLSIGN);
+    if ((storeCtx->verifyParam.flags & HITLS_X509_VFY_FLAG_SECBITS) != 0 &&
+        storeCtx->verifyParam.securityBits > 0) {
+        uint32_t caKeyBits = CRYPT_EAL_PkeyGetSecurityBits(ca->pubKey);
+        VFYCBK_FAIL_IF(caKeyBits < storeCtx->verifyParam.securityBits, storeCtx, leaf, 0,
+            HITLS_X509_ERR_VFY_CHECK_SECBITS);
+    }
+
+    BSL_LIST_FREE(storeCtx->crls, (BSL_LIST_PFUNC_FREE)HITLS_X509_CrlFree);
+    storeCtx->crls = NULL;
+    int32_t ret = HITLS_X509_StoreGetCrlList(storeCtx->store, &storeCtx->crls);
+    if (ret != HITLS_PKI_SUCCESS) {
+        return ret;
+    }
+
+    X509_CrlIssuer issuer = {
+        .subjectName = leaf->tbs.issuerName,
+        .pubKey = ca->pubKey,
+        .cert = NULL,
+        .ski = &ca->ski
+    };
+#ifdef HITLS_PKI_X509_VFY_CRL_LITE
+    ret = X509_CheckCertCrlLiteByIssuer(storeCtx, leaf, &issuer, 0, time);
+#else
+    if ((storeCtx->verifyParam.flags & HITLS_X509_VFY_FLAG_CRL_LITE) != 0) {
+        ret = X509_CheckCertCrlLiteByIssuer(storeCtx, leaf, &issuer, 0, time);
+    } else {
+        ret = X509_CheckCertCrlByIssuer(storeCtx, leaf, &issuer, 0, time);
+    }
+#endif
+    BSL_LIST_FREE(storeCtx->crls, (BSL_LIST_PFUNC_FREE)HITLS_X509_CrlFree);
+    storeCtx->crls = NULL;
+    return ret;
+}
+
+static int32_t X509_NotifyMtcError(HITLS_X509_StoreCtx *storeCtx, HITLS_X509_Cert *cert,
+    int32_t err, bool pushError)
+{
+#ifdef HITLS_PKI_X509_VFY_CB
+    int32_t cbkRet = VerifyCertCbk(storeCtx, cert, 0, err);
+    if (cbkRet != HITLS_PKI_SUCCESS) {
+        if (pushError) {
+            BSL_ERR_PUSH_ERROR(err);
+        }
+        return cbkRet;
+    }
+    return HITLS_PKI_SUCCESS;
+#else
+    (void)storeCtx;
+    (void)cert;
+    if (pushError) {
+        BSL_ERR_PUSH_ERROR(err);
+    }
+    return err;
+#endif
+}
+#endif /* HITLS_PKI_MTC */
 
 
 int32_t HITLS_X509_VerifyCrl(HITLS_X509_StoreCtx *storeCtx, HITLS_X509_List *chain, int64_t *time)
@@ -2798,7 +2965,115 @@ int32_t HITLS_X509_CertVerify(HITLS_X509_StoreCtx *storeCtx, HITLS_X509_List *ch
     /* Release a chain retained by a previous keepCertChain-enabled verify before
      * it is overwritten below, matching the documented GET_CERT_CHAIN lifetime. */
     BSL_LIST_FREE(storeCtx->certChain, (BSL_LIST_PFUNC_FREE)HITLS_X509_CertFree);
-    int32_t ret = X509_GetVerifyCertChain(storeCtx, chain, &storeCtx->certChain);
+    int32_t ret;
+    bool verifyRoot;
+    bool isCheckTime;
+    int64_t time = 0;
+
+#ifdef HITLS_PKI_MTC
+    /* MTC certificates: skip chain building (no traditional CA issuer).
+     * Use the leaf cert ONLY for end-entity checks + MTC proof + optional CRL verification. */
+    HITLS_X509_Cert *firstCert = (HITLS_X509_Cert *)BSL_LIST_FirstNodeData(chain);
+    if (firstCert != NULL && firstCert->signAlgId.algId == BSL_CID_MTC_PROOF) {
+        bool mtcCheckTime = false;
+        int64_t mtcTime = 0;
+        HITLS_MTC_CrlIssuer crlIssuer = {0};
+        bool needCrlCheck =
+            (storeCtx->verifyParam.flags & (HITLS_X509_VFY_FLAG_CRL_ALL | HITLS_X509_VFY_FLAG_CRL_DEV)) != 0;
+
+        storeCtx->certChain = X509_NewCertChain(firstCert);
+        if (storeCtx->certChain == NULL) {
+            return BSL_MALLOC_FAIL;
+        }
+
+        ret = HITLS_X509_VerifyParamAndExt(storeCtx, storeCtx->certChain);
+        if (ret != HITLS_PKI_SUCCESS) {
+            goto EXIT;
+        }
+        ret = X509_CheckExt(storeCtx, storeCtx->certChain);
+        if (ret != HITLS_PKI_SUCCESS) {
+            goto EXIT;
+        }
+
+        ret = GetCheckTime(storeCtx, &mtcCheckTime, &mtcTime);
+        if (ret != HITLS_PKI_SUCCESS) {
+            goto EXIT;
+        }
+        if (mtcCheckTime) {
+            ret = HITLS_X509_CheckCertTime(storeCtx, firstCert, 0, &mtcTime);
+            if (ret != HITLS_PKI_SUCCESS) {
+                goto EXIT;
+            }
+        }
+
+        ret = HITLS_X509_CheckSignAlgConsistency(&firstCert->tbs.signAlgId, &firstCert->signAlgId);
+        if (ret != HITLS_PKI_SUCCESS) {
+            ret = X509_NotifyMtcError(storeCtx, firstCert, ret, true);
+            if (ret != HITLS_PKI_SUCCESS) {
+                goto EXIT;
+            }
+        }
+
+        /* draft-09 §Verifying Certificate Signatures step 2: signatureValue must be octet-aligned. */
+        if (firstCert->signature.unusedBits != 0) {
+            ret = X509_NotifyMtcError(storeCtx, firstCert, BSL_ASN1_ERR_DECODE_BIT_STRING, true);
+            if (ret != HITLS_PKI_SUCCESS) {
+                goto EXIT;
+            }
+        }
+
+        if (storeCtx->mtcTrustStore == NULL) {
+            ret = X509_NotifyMtcError(storeCtx, firstCert, HITLS_MTC_ERR_INVALID_PARAM, true);
+            if (ret != HITLS_PKI_SUCCESS) {
+                goto EXIT;
+            }
+        } else {
+            HITLS_MTC_VerifyOpts mtcOpts = {0};
+            if ((storeCtx->verifyParam.flags & HITLS_X509_VFY_FLAG_SECBITS) != 0) {
+                mtcOpts.minSecurityBits = storeCtx->verifyParam.securityBits;
+            }
+            mtcOpts.libCtx = storeCtx->libCtx;
+            mtcOpts.attrName = storeCtx->attrName;
+#ifdef HITLS_CRYPTO_SM2
+            if (storeCtx->verifyParam.sm2UserId.data != NULL) {
+                mtcOpts.sm2UserId = &storeCtx->verifyParam.sm2UserId;
+            }
+#endif
+            if (needCrlCheck) {
+                mtcOpts.crlIssuerOut = &crlIssuer;
+            }
+
+            ret = HITLS_MTC_VerifyCertWithStore(
+                (int32_t)firstCert->signAlgId.algId,
+                firstCert->tbs.tbsRawData, firstCert->tbs.tbsRawDataLen,
+                firstCert->signature.buff, firstCert->signature.len,
+                storeCtx->mtcTrustStore, &mtcOpts);
+            if (ret != HITLS_PKI_SUCCESS) {
+                if (ret == BSL_MALLOC_FAIL) {
+                    CRYPT_EAL_PkeyFreeCtx(crlIssuer.pubKey);
+                    BSL_SAL_FREE(crlIssuer.ski.data);
+                    goto EXIT;
+                }
+                ret = X509_NotifyMtcError(storeCtx, firstCert, ret, false);
+                if (ret != HITLS_PKI_SUCCESS) {
+                    CRYPT_EAL_PkeyFreeCtx(crlIssuer.pubKey);
+                    BSL_SAL_FREE(crlIssuer.ski.data);
+                    goto EXIT;
+                }
+            }
+        }
+
+        ret = X509_VerifyMtcCrl(storeCtx, firstCert, &crlIssuer, mtcCheckTime ? &mtcTime : NULL);
+        CRYPT_EAL_PkeyFreeCtx(crlIssuer.pubKey);
+        BSL_SAL_FREE(crlIssuer.ski.data);
+        if (ret != HITLS_PKI_SUCCESS) {
+            goto EXIT;
+        }
+        goto HOST_CHECK;
+    }
+#endif
+
+    ret = X509_GetVerifyCertChain(storeCtx, chain, &storeCtx->certChain);
     if (ret != HITLS_PKI_SUCCESS) {
         int32_t cbkRet = X509_NotifyBuildChainTrustError(storeCtx, storeCtx->certChain, ret);
         if (cbkRet != HITLS_PKI_SUCCESS) {
@@ -2809,11 +3084,9 @@ int32_t HITLS_X509_CertVerify(HITLS_X509_StoreCtx *storeCtx, HITLS_X509_List *ch
     /* if ret == HITLS_X509_ERR_VFY_ISSUE_CERT_NOT_FOUND_LOCALLY or ret == HITLS_X509_ERR_ISSUE_CERT_NOT_FOUND 
        or storeCtx->verifyParam.flags & HITLS_X509_VFY_FLAG_PARTIAL_CHAIN
        we don't need to verify the signature of the root cert in the chain */
-    bool verifyRoot =
+    verifyRoot =
         ((ret != HITLS_X509_ERR_VFY_ISSUE_CERT_NOT_FOUND_LOCALLY) && (ret != HITLS_X509_ERR_ISSUE_CERT_NOT_FOUND) &&
          ((storeCtx->verifyParam.flags & HITLS_X509_VFY_FLAG_PARTIAL_CHAIN) == 0));
-    bool isCheckTime;
-    int64_t time = 0;
     ret = HITLS_X509_VerifyParamAndExt(storeCtx, storeCtx->certChain);
     if (ret != HITLS_PKI_SUCCESS) {
         goto EXIT;
@@ -2835,6 +3108,9 @@ int32_t HITLS_X509_CertVerify(HITLS_X509_StoreCtx *storeCtx, HITLS_X509_List *ch
     if (ret != HITLS_PKI_SUCCESS) {
         goto EXIT;
     }
+#ifdef HITLS_PKI_MTC
+HOST_CHECK:
+#endif
 #ifdef HITLS_PKI_X509_VFY_IDENTITY
     ret = X509_CheckHost(storeCtx, storeCtx->certChain);
     if (ret != HITLS_PKI_SUCCESS) {
@@ -3015,11 +3291,37 @@ HITLS_X509_StoreCtx *HITLS_X509_StoreCtxDup(const HITLS_X509_StoreCtx *ctx)
     newCtx->verifyCb = ctx->verifyCb;
     newCtx->usrData = ctx->usrData;
 #endif
+#ifdef HITLS_PKI_MTC
+    if (ctx->mtcTrustStore != NULL) {
+        ret = HitlsMtcTrustStoreUpRef(ctx->mtcTrustStore);
+        if (ret != HITLS_PKI_SUCCESS) {
+            goto ERR;
+        }
+        newCtx->mtcTrustStore = ctx->mtcTrustStore;
+    }
+#endif
     return newCtx;
 
 ERR:
     HITLS_X509_StoreCtxFree(newCtx);
     return NULL;
+}
+
+int32_t HITLS_X509_StoreCtxDetachStore(HITLS_X509_StoreCtx *storeCtx)
+{
+    if (storeCtx == NULL || storeCtx->store == NULL) {
+        BSL_ERR_PUSH_ERROR(HITLS_X509_ERR_INVALID_PARAM);
+        return HITLS_X509_ERR_INVALID_PARAM;
+    }
+    HITLS_X509_Store *cloned = NULL;
+    int32_t ret = HITLS_X509_StoreClone(storeCtx->store, &cloned);
+    if (ret != HITLS_PKI_SUCCESS) {
+        return ret;
+    }
+    HITLS_X509_Store *oldStore = storeCtx->store;
+    storeCtx->store = cloned;
+    HITLS_X509_StoreFree(oldStore);
+    return HITLS_PKI_SUCCESS;
 }
 
 #endif // HITLS_PKI_X509_VFY

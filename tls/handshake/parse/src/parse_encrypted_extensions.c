@@ -50,6 +50,9 @@ void CleanEncryptedExtensions(EncryptedExtensions *msg)
 #ifdef HITLS_TLS_FEATURE_QUIC_TLS
     BSL_SAL_FREE(msg->quicTransportParams);
 #endif /* HITLS_TLS_FEATURE_QUIC_TLS */
+#ifdef HITLS_TLS_MTC
+    BSL_SAL_FREE(msg->trustAnchorIds);
+#endif
     return;
 }
 
@@ -116,6 +119,27 @@ static int32_t ParseEncryptedSupportGroups(ParsePacket *pkt, EncryptedExtensions
     return HITLS_SUCCESS;
 }
 
+#ifdef HITLS_TLS_MTC
+static int32_t ParseEncryptedTrustAnchors(ParsePacket *pkt, EncryptedExtensions *msg)
+{
+    if (msg->haveTrustAnchors) {
+        return ParseDupExtProcess(pkt->ctx, BINLOG_ID15975, BINGLOG_STR("trustAnchors"));
+    }
+    int32_t ret = ParseTrustAnchorIdList(pkt->buf, pkt->bufLen, false,
+        &msg->trustAnchorIds, &msg->trustAnchorIdsLen);
+    if (ret == HITLS_MEMALLOC_FAIL) {
+        return ParseErrorProcess(pkt->ctx, HITLS_MEMALLOC_FAIL, BINLOG_ID16982,
+            BINGLOG_STR("trust_anchors malloc fail"), ALERT_INTERNAL_ERROR);
+    }
+    if (ret != HITLS_SUCCESS) {
+        return ParseErrorProcess(pkt->ctx, HITLS_PARSE_INVALID_MSG_LEN, BINLOG_ID16982,
+            BINGLOG_STR("trust_anchors invalid"), ALERT_DECODE_ERROR);
+    }
+    msg->haveTrustAnchors = true;
+    return HITLS_SUCCESS;
+}
+#endif /* HITLS_TLS_MTC */
+
 static int32_t ParseEncryptedExBody(TLS_Ctx *ctx, uint16_t extMsgType, const uint8_t *buf, uint32_t extMsgLen,
     EncryptedExtensions *msg)
 {
@@ -154,6 +178,10 @@ static int32_t ParseEncryptedExBody(TLS_Ctx *ctx, uint16_t extMsgType, const uin
             return ParseServerSelectedAlpnProtocol(
                 &pkt, &msg->haveSelectedAlpn, &msg->alpnSelected, &msg->alpnSelectedSize);
 #endif /* HITLS_TLS_FEATURE_ALPN */
+#ifdef HITLS_TLS_MTC
+        case HS_EX_TYPE_TRUST_ANCHORS:
+            return ParseEncryptedTrustAnchors(&pkt, msg);
+#endif /* HITLS_TLS_MTC */
         default:
             break;
     }

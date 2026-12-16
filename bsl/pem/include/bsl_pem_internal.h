@@ -57,6 +57,11 @@ extern "C" {
 #define BSL_PEM_CERT_REQ_BEGIN_STR "-----BEGIN CERTIFICATE REQUEST-----"
 #define BSL_PEM_CERT_REQ_END_STR "-----END CERTIFICATE REQUEST-----"
 
+#ifdef HITLS_PKI_MTC
+#define BSL_PEM_TBS_CERT_LOG_ENTRY_BEGIN_STR "-----BEGIN TBS CERTIFICATE LOG ENTRY-----"
+#define BSL_PEM_TBS_CERT_LOG_ENTRY_END_STR "-----END TBS CERTIFICATE LOG ENTRY-----"
+#endif
+
 bool BSL_PEM_IsPemFormat(char *encode, uint32_t encodeLen);
 
 int32_t BSL_PEM_GetAsn1Encode(const char *encode, const uint32_t encodeLen, uint8_t **asn1Encode, uint32_t *asn1Len);

@@ -99,7 +99,6 @@ int32_t BSL_PEM_GetAsn1Encode(const char *encode, const uint32_t encodeLen, uint
     }
     int32_t ret = (int32_t)BSL_BASE64_Decode(encode, encodeLen, asn1, &len);
     if (ret != BSL_SUCCESS) {
-        BSL_ERR_PUSH_ERROR(ret);
         BSL_SAL_Free(asn1);
         return ret;
     }
@@ -201,7 +200,6 @@ int32_t BSL_PEM_DecodePemToAsn1(char **encode, uint32_t *encodeLen, BSL_PEM_Symb
 
     ret = BSL_PEM_GetAsn1Encode(realEncode, realLen, asn1Encode, asn1Len);
     if (ret != BSL_SUCCESS) {
-        BSL_ERR_PUSH_ERROR(ret);
         return ret;
     }
     *encode = nextEncode;
@@ -249,15 +247,18 @@ int32_t BSL_PEM_DecodeEncryptedPemToAsn1(char **encode, uint32_t *encodeLen, BSL
     BSL_Buffer asn1Buff = {0};
     if (PemMemStr(realEncode, realLen, procStr, procStrLen) == NULL) {
         ret = BSL_PEM_GetAsn1Encode(realEncode, realLen, &asn1Buff.data, &asn1Buff.dataLen);
+        if (ret != BSL_SUCCESS) {
+            return ret;
+        }
     } else {
         uint32_t tmpLen = BSL_PEM_SkipMatching(realEncode, realLen, " \t\r\n");
         realEncode += tmpLen;
         realLen -= tmpLen;
         ret = cb(realEncode, realLen, pwd, pwdLen, &asn1Buff);
-    }
-    if (ret != BSL_SUCCESS) {
-        BSL_ERR_PUSH_ERROR(ret);
-        return ret;
+        if (ret != BSL_SUCCESS) {
+            BSL_ERR_PUSH_ERROR(ret);
+            return ret;
+        }
     }
     *encode = nextEncode;
     *encodeLen = nextEncodeLen;
@@ -319,6 +320,9 @@ static PemHeaderInfo g_pemHeaderInfo[] = {
     {"CERT", {BSL_PEM_CERT_BEGIN_STR, BSL_PEM_CERT_END_STR}},
     {"CRL", {BSL_PEM_CRL_BEGIN_STR, BSL_PEM_CRL_END_STR}},
     {"CSR", {BSL_PEM_CERT_REQ_BEGIN_STR, BSL_PEM_CERT_REQ_END_STR}},
+#ifdef HITLS_PKI_MTC
+    {"TBS_CERT_LOG_ENTRY", {BSL_PEM_TBS_CERT_LOG_ENTRY_BEGIN_STR, BSL_PEM_TBS_CERT_LOG_ENTRY_END_STR}},
+#endif
 };
 
 int32_t BSL_PEM_GetSymbolAndType(char *encode, uint32_t encodeLen, BSL_PEM_Symbol *symbol, const char **type)

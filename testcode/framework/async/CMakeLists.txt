@@ -26,6 +26,7 @@ target_include_directories(frame_async PRIVATE
     ${openHiTLS_SRC}/include/bsl
     ${openHiTLS_SRC}/include/crypto
     ${openHiTLS_SRC}/include/tls
+    ${openHiTLS_SRC}/include/pki
     ${openHiTLS_SRC}/config/macro_config
     # driving group: TLS_CONNECTED / HITLS_GetHandShakeState live in the
     # internal tls.h (the SDV test framework's established convention)

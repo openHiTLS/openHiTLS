@@ -210,6 +210,10 @@ struct HsCtx {
     uint16_t nextSendSeq;    /* message sending sequence number */
     uint16_t expectRecvSeq;  /* message receiving sequence number */
 #endif /* HITLS_TLS_PROTO_DATAGRAM */
+#ifdef HITLS_TLS_MTC
+    uint32_t mtcUsableSlotMask; /* Bitmask of MTC slots usable for this server handshake */
+    bool mtcTrustAnchorMatched; /* True only when SelectMtcCert matched peer IDs and selected an MTC slot */
+#endif
 };
 
 #ifdef __cplusplus

@@ -749,6 +749,45 @@ uint32_t SESS_GetTicketAgeAdd(const HITLS_Session *sess)
     return ticketAgeAdd;
 }
 
+#ifdef HITLS_TLS_MTC
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((visibility("hidden")))
+#endif
+int32_t SESS_SetMtcMode(HITLS_Session *sess, bool useMtc, bool useLandmark)
+{
+    if (sess == NULL) {
+        return HITLS_NULL_INPUT;
+    }
+    if (!useMtc && useLandmark) {
+        return HITLS_INVALID_INPUT;
+    }
+
+    BSL_SAL_ThreadWriteLock(sess->lock);
+    sess->mtcMode = useMtc ? (useLandmark ? SESS_MTC_MODE_LANDMARK : SESS_MTC_MODE_STANDALONE) :
+        SESS_MTC_MODE_X509;
+    BSL_SAL_ThreadUnlock(sess->lock);
+    return HITLS_SUCCESS;
+}
+
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((visibility("hidden")))
+#endif
+int32_t SESS_GetMtcMode(const HITLS_Session *sess, bool *useMtc, bool *useLandmark)
+{
+    if (sess == NULL || useMtc == NULL) {
+        return HITLS_NULL_INPUT;
+    }
+
+    BSL_SAL_ThreadReadLock(sess->lock);
+    *useMtc = sess->mtcMode != SESS_MTC_MODE_X509;
+    if (useLandmark != NULL) {
+        *useLandmark = sess->mtcMode == SESS_MTC_MODE_LANDMARK;
+    }
+    BSL_SAL_ThreadUnlock(sess->lock);
+    return HITLS_SUCCESS;
+}
+#endif
+
 void *HITLS_SESS_GetUserData(const HITLS_Session *sess)
 {
     if (sess == NULL) {

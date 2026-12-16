@@ -165,6 +165,8 @@
 #cmakedefine HITLS_CRYPTO_RETAIL_MAC
 // Hpke
 #cmakedefine HITLS_CRYPTO_HPKE
+// Merkle Tree
+#cmakedefine HITLS_CRYPTO_MERKLE
 // Kdf
 #cmakedefine HITLS_CRYPTO_KDF
 #cmakedefine HITLS_CRYPTO_HKDF
@@ -369,6 +371,8 @@
 #cmakedefine HITLS_PKI_PKCS12
 #cmakedefine HITLS_PKI_PKCS12_GEN
 #cmakedefine HITLS_PKI_PKCS12_PARSE
+// MTC - Merkle Tree Certificate
+#cmakedefine HITLS_PKI_MTC
 // Info/Print
 #cmakedefine HITLS_PKI_INFO
 #cmakedefine HITLS_PKI_INFO_DN_CONF
@@ -684,6 +688,12 @@
 // TLS Maintain
 #cmakedefine HITLS_TLS_MAINTAIN
 #cmakedefine HITLS_TLS_MAINTAIN_KEYLOG
+
+// TLS MTC - Merkle Tree Certificate
+#cmakedefine HITLS_TLS_MTC
+
+// TLS Debug - per-connection handshake message dump formatter
+#cmakedefine HITLS_TLS_MSG_DUMP
 
 // TLS OTHER
 #cmakedefine HITLS_TLS_CAP_NO_STR

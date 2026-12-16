@@ -22,6 +22,9 @@
 #include "hitls_error.h"
 #include "tls.h"
 #include "hs_ctx.h"
+#ifdef HITLS_TLS_MTC
+#include "cert_mgr.h"
+#endif
 #include "hs_extensions.h"
 #include "pack_common.h"
 #include "pack_extensions.h"
@@ -86,6 +89,41 @@ static int32_t PackEncryptedQuicTransportParams(const TLS_Ctx *ctx, PackPacket *
 }
 #endif /* HITLS_TLS_FEATURE_QUIC_TLS */
 
+#ifdef HITLS_TLS_MTC
+static int32_t PackServerTrustAnchors(const TLS_Ctx *ctx, PackPacket *pkt)
+{
+    if (ctx->negotiatedInfo.version != HITLS_VERSION_TLS13 ||
+        ctx->hsCtx == NULL || ctx->hsCtx->mtcUsableSlotMask == 0 || ctx->negotiatedInfo.isResume) {
+        return HITLS_SUCCESS;
+    }
+    CERT_MgrCtx *mgrCtx = ctx->config.tlsConfig.certMgrCtx;
+    if (mgrCtx == NULL) {
+        return HITLS_SUCCESS;
+    }
+    uint8_t derived[2u * (1u + TLS_MTC_TA_ID_MAX_LEN)];
+    uint32_t derivedLen = (uint32_t)sizeof(derived);
+    if (SAL_CERT_BuildMtcAnchorList(mgrCtx, ctx->hsCtx->mtcUsableSlotMask, derived, &derivedLen) != HITLS_SUCCESS ||
+        derivedLen == 0 || derivedLen > TLS_MTC_TA_LIST_MAX_LEN) {
+        return HITLS_SUCCESS; /* draft §4.1: omit extension when no usable anchor IDs exist */
+    }
+    uint16_t listLen = (uint16_t)derivedLen;
+    uint16_t extLen = (uint16_t)(sizeof(uint16_t) + listLen);
+    int32_t ret = PackReserveBytes(pkt, (uint32_t)HS_EX_HEADER_LEN + extLen, NULL);
+    if (ret != HITLS_SUCCESS) {
+        return ret;
+    }
+    ret = PackExtensionHeader(HS_EX_TYPE_TRUST_ANCHORS, extLen, pkt);
+    if (ret != HITLS_SUCCESS) {
+        return ret;
+    }
+    ret = PackAppendUint16ToBuf(pkt, listLen);
+    if (ret != HITLS_SUCCESS) {
+        return ret;
+    }
+    return PackAppendDataToBuf(pkt, derived, listLen);
+}
+#endif
+
 /**
  * @brief Pack the Encrypted_extensions extension.
  *
@@ -127,6 +165,13 @@ static int32_t PackEncryptedExs(const TLS_Ctx *ctx, PackPacket *pkt)
          .needPack = QUIC_TLS_IsMode(ctx),
          .packFunc = PackEncryptedQuicTransportParams},
 #endif
+#ifdef HITLS_TLS_MTC
+        /* trust_anchors: advertise AvailableTrustAnchorList whenever peer sent trust_anchors (TLS 1.3 only) */
+        {.exMsgType = HS_EX_TYPE_TRUST_ANCHORS,
+         .needPack = (ctx->negotiatedInfo.version == HITLS_VERSION_TLS13 &&
+                      ctx->config.tlsConfig.isMtcSupport && ctx->negotiatedInfo.peerTrustAnchors),
+         .packFunc = PackServerTrustAnchors},
+#endif /* HITLS_TLS_MTC */
     };
 #ifdef HITLS_TLS_FEATURE_CUSTOM_EXTENSION
     if (IsPackNeedCustomExtensions(CUSTOM_EXT_FROM_CTX(ctx), HITLS_EX_TYPE_ENCRYPTED_EXTENSIONS)) {
@@ -176,7 +221,7 @@ static int32_t PackEncryptedExs(const TLS_Ctx *ctx, PackPacket *pkt)
 int32_t PackEncryptedExtensions(const TLS_Ctx *ctx, PackPacket *pkt)
 {
     uint32_t extensionsLenPosition = 0u;
-    
+
     /* Start packing extensions length field */
     int32_t ret = PackStartLengthField(pkt, sizeof(uint16_t), &extensionsLenPosition);
     if (ret != HITLS_SUCCESS) {

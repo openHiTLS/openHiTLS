@@ -968,3 +968,61 @@ int32_t HITLS_GetChangedAsyncNotifyHandles(const HITLS_Ctx *ctx, BSL_ASYNC_Notif
     return (ret == BSL_SUCCESS) ? HITLS_SUCCESS : HITLS_ASYNC_ERR_FRAMEWORK;
 }
 #endif /* HITLS_TLS_FEATURE_MODE_ASYNC */
+
+#ifdef HITLS_TLS_MTC
+int32_t HITLS_SetRequestedTrustAnchorIds(HITLS_Ctx *ctx, const uint8_t *ids, uint32_t idsLen)
+{
+    if (ctx == NULL) {
+        BSL_ERR_PUSH_ERROR(HITLS_NULL_INPUT);
+        return HITLS_NULL_INPUT;
+    }
+    return HITLS_CFG_SetRequestedTrustAnchorIds(&ctx->config.tlsConfig, ids, idsLen);
+}
+
+int32_t HITLS_GetMtcNegotiatedInfo(const HITLS_Ctx *ctx, bool *useMtc, bool *useLandmark)
+{
+    if (ctx == NULL || useMtc == NULL) {
+        return HITLS_NULL_INPUT;
+    }
+    bool isPostHandshake = (ctx->state == CM_STATE_TRANSPORTING);
+#ifdef HITLS_TLS_PROTO_CLOSE_STATE
+    isPostHandshake = isPostHandshake || (ctx->state == CM_STATE_CLOSED);
+#endif
+    if (!isPostHandshake || ctx->negotiatedInfo.version != HITLS_VERSION_TLS13) {
+        *useMtc = false;
+        if (useLandmark != NULL) {
+            *useLandmark = false;
+        }
+        return HITLS_SUCCESS;
+    }
+#ifdef HITLS_TLS_FEATURE_SESSION
+    if (ctx->negotiatedInfo.isResume && ctx->session != NULL) {
+        int32_t ret = SESS_GetMtcMode(ctx->session, useMtc, useLandmark);
+        if (ret == HITLS_SUCCESS && ctx->isClient && useLandmark != NULL) {
+            *useLandmark = false;
+        }
+        return ret;
+    }
+#endif
+    *useMtc = ctx->negotiatedInfo.useMtc;
+    if (useLandmark != NULL) {
+        *useLandmark = ctx->isClient ? false : ctx->negotiatedInfo.useLandmark;
+    }
+    return HITLS_SUCCESS;
+}
+
+int32_t HITLS_GetPeerTrustAnchorIds(const HITLS_Ctx *ctx, const uint8_t **ids, uint32_t *idsLen)
+{
+    if (ctx == NULL || ids == NULL || idsLen == NULL) {
+        return HITLS_NULL_INPUT;
+    }
+    if (ctx->negotiatedInfo.version != HITLS_VERSION_TLS13) {
+        *ids = NULL;
+        *idsLen = 0;
+        return HITLS_SUCCESS;
+    }
+    *ids = ctx->negotiatedInfo.peerTrustAnchorIds;
+    *idsLen = ctx->negotiatedInfo.peerTrustAnchorIdsLen;
+    return HITLS_SUCCESS;
+}
+#endif /* HITLS_TLS_MTC */

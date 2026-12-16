@@ -22,6 +22,7 @@
 #include "bsl_sal.h"
 #include "bsl_list.h"
 #include "bsl_asn1_internal.h"
+#include "bsl_der_internal.h"
 #include "bsl_err.h"
 #include "bsl_log.h"
 #include "sal_time.h"
@@ -681,6 +682,53 @@ void SDV_BSL_ASN1_PARSE_TIME_PRIMITIVEITEM_FUNC(int tag, Hex *val, int result,
         ASSERT_EQ(res.second, second);
         ASSERT_TRUE(TestIsErrStackEmpty());
     }
+EXIT:
+    return;
+}
+/* END_CASE */
+
+/**
+ * @test SDV_BSL_ASN1_READ_DER_TLV_TC001
+ * @precon BSL ASN.1 support is enabled.
+ * @brief Read a single TLV with an explicit or wildcard tag and check the DER length boundaries.
+ * @expect Only minimal, complete encodings succeed. A following TLV is excluded from the reported length.
+ */
+/* BEGIN_CASE */
+void SDV_BSL_ASN1_READ_DER_TLV_TC001(void)
+{
+    const uint8_t pair[] = {0x05, 0x00, 0x05, 0x00};
+    const uint8_t shortForm[2 + 127] = {0x04, 0x7F};
+    const uint8_t longForm[3 + 128] = {0x04, 0x81, 0x80};
+    const uint8_t twoOctets[4 + 256] = {0x04, 0x82, 0x01, 0x00};
+    const uint8_t nonMinimal[3 + 127] = {0x04, 0x81, 0x7F};
+    const uint8_t leadingZero[4 + 128] = {0x04, 0x82, 0x00, 0x80};
+    const uint8_t indefinite[] = {0x04, 0x80, 0x00, 0x00};
+    const uint8_t highTag[] = {0x9F, 0x01, 0x00};
+    uint32_t header = 0;
+    uint32_t value = 0;
+    uint32_t total = 0;
+
+    ASSERT_TRUE(BSL_ASN1_ReadDerTlv(pair, sizeof(pair), 0, NULL, NULL, &total));
+    ASSERT_EQ(total, 2u);
+    ASSERT_TRUE(BSL_ASN1_ReadDerTlv(shortForm, sizeof(shortForm), BSL_ASN1_TAG_OCTETSTRING, &header, &value, &total));
+    ASSERT_EQ(header, 2u);
+    ASSERT_EQ(value, 127u);
+    ASSERT_EQ(total, sizeof(shortForm));
+    ASSERT_TRUE(BSL_ASN1_ReadDerTlv(longForm, sizeof(longForm), 0, &header, &value, NULL));
+    ASSERT_EQ(header, 3u);
+    ASSERT_EQ(value, 128u);
+    ASSERT_TRUE(BSL_ASN1_ReadDerTlv(twoOctets, sizeof(twoOctets), 0, &header, &value, &total));
+    ASSERT_EQ(header, 4u);
+    ASSERT_EQ(value, 256u);
+    ASSERT_EQ(total, sizeof(twoOctets));
+    ASSERT_TRUE(!BSL_ASN1_ReadDerTlv(pair, sizeof(pair), BSL_ASN1_TAG_INTEGER, NULL, NULL, &total));
+    ASSERT_TRUE(!BSL_ASN1_ReadDerTlv(twoOctets, 3, 0, NULL, NULL, &total));
+    ASSERT_TRUE(!BSL_ASN1_ReadDerTlv(longForm, sizeof(longForm) - 1u, 0, NULL, NULL, &total));
+    ASSERT_TRUE(!BSL_ASN1_ReadDerTlv(nonMinimal, sizeof(nonMinimal), 0, NULL, NULL, &total));
+    ASSERT_TRUE(!BSL_ASN1_ReadDerTlv(leadingZero, sizeof(leadingZero), 0, NULL, NULL, &total));
+    ASSERT_TRUE(!BSL_ASN1_ReadDerTlv(indefinite, sizeof(indefinite), 0, NULL, NULL, &total));
+    ASSERT_TRUE(!BSL_ASN1_ReadDerTlv(highTag, sizeof(highTag), 0, NULL, NULL, &total));
+    ASSERT_EQ(total, sizeof(twoOctets));
 EXIT:
     return;
 }

@@ -32,6 +32,14 @@
 #ifndef HITLS_PKI_ERRNO_H
 #define HITLS_PKI_ERRNO_H
 
+#if defined(__has_include)
+#if __has_include("hitls_feature_config.h")
+#include "hitls_feature_config.h"
+#elif __has_include("../bsl/hitls_feature_config.h")
+#include "../bsl/hitls_feature_config.h"
+#endif
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -333,6 +341,38 @@ typedef enum {
     HITLS_OCSP_ERR_UNSUPPORT_CRITICAL_EXT, /**< An unrecognized critical extension was rejected. */
     HITLS_OCSP_ERR_NAME_LEN_EXCEEDED, /**< The DER encoding of responderID byName (Name) or
                                           requestorName (GeneralName) exceeds 4096 bytes. */
+
+#ifdef HITLS_PKI_MTC
+    /* MTC Certificate errors (pki/merkle_cert) */
+    HITLS_MTC_ERR_INVALID_PARAM = 0x040a0001,
+    HITLS_MTC_ERR_PARSE_FAIL,
+    HITLS_MTC_ERR_INVALID_FORMAT,
+    HITLS_MTC_ERR_TREE_HEAD_SIG_FAIL,
+    HITLS_MTC_ERR_PROOF_VERIFY_FAIL,
+    HITLS_MTC_ERR_VALIDITY_EXPIRED,
+    HITLS_MTC_ERR_VALIDITY_NOT_YET,
+    HITLS_MTC_ERR_UNKNOWN_SUBJECT_TYPE,
+    HITLS_MTC_ERR_UNKNOWN_CLAIM_TYPE,
+    HITLS_MTC_ERR_DNS_MISMATCH,
+    HITLS_MTC_ERR_UNSUPPORTED_SIG_SCHEME,
+    HITLS_MTC_ERR_NOT_MTC_CERT,
+    HITLS_MTC_ERR_COSIGNER_VERIFY_FAIL,
+    HITLS_MTC_ERR_LANDMARK_MISMATCH,
+    HITLS_MTC_ERR_REVOKED,
+    HITLS_MTC_ERR_LOG_ENTRY_BUILD_FAIL,
+    HITLS_MTC_ERR_PROOF_ORDER,        /* cosignature out of order or duplicate (draft-09 §6.3.1) */
+    HITLS_MTC_ERR_LOG_NUMBER_ZERO,    /* serialNumber's log_number field is zero (draft-09 §7.2) */
+    HITLS_MTC_ERR_SERIAL_RANGE,       /* serialNumber outside parseable [0, 2^64-1] */
+    HITLS_MTC_ERR_PROPS_LEN,          /* CERTIFICATE PROPERTIES: length prefix mismatch or truncation */
+    HITLS_MTC_ERR_PROPS_TYPE,         /* CERTIFICATE PROPERTIES: duplicate or out-of-order property type */
+    HITLS_MTC_ERR_PROPS_OID,          /* CERTIFICATE PROPERTIES: invalid relative-OID content */
+    HITLS_MTC_ERR_PROPS_RANGE,        /* CERTIFICATE PROPERTIES: invalid range (base empty/mid-component, min>max) */
+    HITLS_MTC_ERR_PROPS_ABSENT,       /* PEM input carries no CERTIFICATE PROPERTIES block */
+    HITLS_MTC_ERR_PROPS_FORMAT,       /* CERTIFICATE PROPERTIES block not first element, duplicated, or malformed */
+    HITLS_MTC_ERR_PROPS_ID_MISMATCH,  /* properties anchor ID missing, or not matching/derived from cert issuer arc */
+    HITLS_MTC_ERR_LOG_ENTRY_TOO_LARGE, /* MTCLogEntry exceeds maximum 65535-byte limit */
+    HITLS_MTC_ERR_CA_CERT_INVALID,    /* invalid MTC CA certificate representation */
+#endif
 } HITLS_X509_ERRNO;
 
 #ifdef __cplusplus

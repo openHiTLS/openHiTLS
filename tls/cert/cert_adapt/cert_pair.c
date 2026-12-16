@@ -21,6 +21,15 @@
 #include "cert_mgr.h"
 #include "cert_mgr_ctx.h"
 
+#ifdef HITLS_TLS_MTC
+HITLS_MTC_LOCAL bool SAL_CERT_IsMtcCertificate(HITLS_Config *config, HITLS_CERT_X509 *cert)
+{
+    HITLS_SignHashAlgo signAlg = CERT_SIG_SCHEME_UNKNOWN;
+    int32_t ret = SAL_CERT_X509CtrlSilent(config, cert, CERT_CTRL_GET_SIGN_ALGO, NULL, (void *)&signAlg);
+    return (ret == HITLS_SUCCESS && signAlg == CERT_SIG_SCHEME_MTC);
+}
+#endif
+
 #ifdef HITLS_TLS_PROTO_TLCP11
 static int32_t TlcpCertPairDup(CERT_MgrCtx *mgrCtx, CERT_Pair *srcCertPair, CERT_Pair *destCertPair)
 {
@@ -86,6 +95,21 @@ CERT_Pair *SAL_CERT_PairDup(CERT_MgrCtx *mgrCtx, CERT_Pair *srcCertPair)
                 break;
             }
         }
+#ifdef HITLS_TLS_MTC
+        if (srcCertPair->mtcAnchorIdLen > 0) {
+            destCertPair->mtcAnchorId =
+                (uint8_t *)BSL_SAL_Dump(srcCertPair->mtcAnchorId, srcCertPair->mtcAnchorIdLen);
+            if (destCertPair->mtcAnchorId == NULL) {
+                break;
+            }
+            destCertPair->mtcAnchorIdLen = srcCertPair->mtcAnchorIdLen;
+        }
+        if (TLS_MtcDupPatterns(srcCertPair->mtcPatterns, srcCertPair->mtcPatternCount,
+                &destCertPair->mtcPatterns) != HITLS_PKI_SUCCESS) {
+            break;
+        }
+        destCertPair->mtcPatternCount = srcCertPair->mtcPatternCount;
+#endif
         return destCertPair;
     } while (false);
     SAL_CERT_PairFree(mgrCtx, destCertPair);
@@ -116,6 +140,10 @@ void SAL_CERT_PairClear(CERT_MgrCtx *mgrCtx, CERT_Pair *certPair)
     if (certPair->chain != NULL) {
         SAL_CERT_ChainFree(certPair->chain);
     }
+#ifdef HITLS_TLS_MTC
+    BSL_SAL_FREE(certPair->mtcAnchorId);
+    TLS_MtcFreePatterns(certPair->mtcPatterns, certPair->mtcPatternCount);
+#endif
 
     memset(certPair, 0, sizeof(CERT_Pair));
     return;

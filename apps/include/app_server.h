@@ -57,6 +57,7 @@ typedef struct {
     /* Output parameters */
     bool quiet;
     bool state;
+    bool showMsg;
     
     /* Format parameters */
     BSL_ParseFormat certFormat;
@@ -64,6 +65,17 @@ typedef struct {
     AppProvider *provider;
 #ifdef HITLS_APP_SM_MODE
     HITLS_APP_SM_Param *smParam;
+#endif
+#ifdef HITLS_TLS_MTC
+    bool mtcMode;
+    char *mtcCertFile;       /* standalone MTC cert (X.509 with id-alg-mtcProof) */
+    char *mtcKeyFile;        /* private key file for MTC cert(s) */
+    bool mtcCertIsLandmark;  /* legacy: force MTC cert as landmark-relative (single-cert mode) */
+    char *mtcAnchorId;       /* hex-encoded trust anchor ID for EncryptedExtensions */
+    char *mtcLandmarkCert;   /* landmark-relative MTC cert (three-way mode) */
+    char *mtcX509Cert;       /* X.509 fallback cert (three-way mode) */
+    char *mtcX509Key;        /* X.509 private key (defaults to mtcKeyFile) */
+    char *mtcLandmarkPattern;/* Hex-encoded TrustAnchorIDPattern for ClientHello-driven choice */
 #endif
 } HITLS_ServerParams;
 

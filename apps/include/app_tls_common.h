@@ -24,6 +24,7 @@
 #include "hitls_pki_cert.h"
 #include "hitls.h"
 #include "hitls_cert.h"
+#include "hitls_debug.h"
 #include "crypt_eal_pkey.h"
 #include "app_provider.h"
 #include "app_sm.h"
@@ -200,6 +201,72 @@ int ParseConnectString(const char *connectStr, APP_NetworkAddr *addr);
 int32_t GetHeartBeat(uint8_t *buffer, uint32_t *len);
 
 int32_t ParseHeartBeat(uint8_t *buffer, uint32_t len);
+
+#ifdef HITLS_TLS_MTC
+/**
+ * @brief Server MTC certificate configuration.
+ *
+ * In single-cert mode, --mtc_cert loads the standalone slot by default or the
+ * landmark slot with --mtc_landmark. In adaptive mode, --mtc_landmark_cert and
+ * --mtc_x509_cert configure separate landmark and X.509 slots.
+ *
+ * In both modes, TLS 1.3 selects only usable MTC certificates matching a requested
+ * trust anchor, preferring landmark over standalone. An absent or empty request,
+ * or no usable match, falls back to X.509. Selection fails if no fallback is usable.
+ */
+typedef struct {
+    const char *standaloneCert;  /* --mtc_cert: standalone or, with --mtc_landmark, single landmark cert */
+    const char *landmarkCert;    /* --mtc_landmark_cert: landmark-relative MTC cert (optional) */
+    const char *x509Cert;        /* --mtc_x509_cert: X.509 fallback cert (optional) */
+    const char *mtcKey;          /* --mtc_key: private key for the MTC cert(s) */
+    const char *x509Key;         /* --mtc_x509_key: X.509 key (optional; falls back to mtcKey) */
+    const char *anchorId;        /* --mtc_anchor_id hex trust anchor ID (optional, for CLI pattern override) */
+    const char *landmarkPattern; /* --mtc_landmark_pattern hex TrustAnchorIDPattern (optional) */
+    bool forceLandmark;          /* --mtc_landmark: load --mtc_cert into landmark slot (not with --mtc_landmark_cert) */
+} HITLS_MtcServerCfg;
+
+/**
+ * @brief Configure MTC mode for server (draft-ietf-plants), single-cert or three-way adaptive.
+ * @param config TLS configuration
+ * @param mtc    Server MTC certificate configuration
+ * @return 0 on success, error code otherwise
+ */
+int32_t ConfigureMtcServer(HITLS_Config *config, const HITLS_MtcServerCfg *mtc);
+
+/**
+ * @brief Configure MTC mode for client (draft-ietf-plants-merkle-tree-certs-09)
+ * @param config             TLS configuration
+ * @param caFile             MTC CA certificate file, X.509 CA cert, or raw cosigner pubkey PEM
+ * @param certFile           Client certificate file (NULL if no client auth)
+ * @param keyFile            Client private key file (NULL if no client auth)
+ * @param caIdHex            Hex-encoded CA ID relative-OID (used with raw pubkey PEM or landmark-only)
+ * @param trustedSubtreeFile Path to trusted subtree JSON file (optional)
+ * @return 0 on success, error code otherwise
+ */
+int32_t ConfigureMtcClient(HITLS_Config *config, const char *caFile, const char *certFile, const char *keyFile,
+    const char *caIdHex, const char *trustedSubtreeFile);
+#endif
+
+/**
+ * @brief Message callback for detailed TLS handshake message tracing
+ * @param writePoint Message direction (1 = sent, 0 = received)
+ * @param tlsVersion TLS version
+ * @param contentType Content type of the message
+ * @param msg Message data
+ * @param msgLen Message length
+ * @param ctx TLS context
+ * @param arg User data (side name string, e.g. "Server" or "Client")
+ */
+void APP_MsgCallback(int32_t writePoint, int32_t tlsVersion, int32_t contentType,
+                     const void *msg, uint32_t msgLen, HITLS_Ctx *ctx, void *arg);
+
+/**
+ * @brief Info callback for TLS event tracing
+ * @param ctx TLS context
+ * @param eventType Event type flags
+ * @param value Event value
+ */
+void APP_InfoCallback(const HITLS_Ctx *ctx, int32_t eventType, int32_t value);
 
 #ifdef __cplusplus
 }

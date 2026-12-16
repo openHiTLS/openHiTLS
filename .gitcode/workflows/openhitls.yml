@@ -94,6 +94,49 @@ jobs:
           sudo bash build_hitls.sh asan gcov
           sudo bash build_sdv.sh asan gcov fail-repeat
           sudo bash execute_sdv.sh
+      - name: Collect default OFF ASan SDV and Demo logs
+        if: always()
+        run: |
+          set -eo pipefail
+          STAGING="$(pwd)/ci-logs/build-asan"
+          mkdir -p "${STAGING}/demo-logs"
+          sudo bash -eo pipefail -c '
+              staging="$1"
+              owner_uid="$2"
+              owner_gid="$3"
+              for f in build/macros.txt testcode/output/result.log testcode/output/asan.log*; do
+                  if [ -f "$f" ]; then
+                      cp -f "$f" "${staging}/"
+                  fi
+              done
+              if compgen -G "testcode/demo/build/demo-logs.*" >/dev/null; then
+                  found_demo_logs=0
+                  while IFS= read -r -d "" f; do
+                      rel="${f#testcode/demo/build/}"
+                      mkdir -p "${staging}/demo-logs/$(dirname "$rel")"
+                      cp -f "$f" "${staging}/demo-logs/${rel}"
+                      found_demo_logs=$((found_demo_logs + 1))
+                  done < <(find testcode/demo/build -maxdepth 2 \
+                      -path "testcode/demo/build/demo-logs.*/*" ! -path "*/work/*" \
+                      -type f \( -name "*.log" -o -name "*.asan*" -o -name "*asan.log*" \) -print0)
+                  if [ "${found_demo_logs}" -eq 0 ]; then
+                      echo "demo-logs.* directories exist but no .log/asan files were collected" >&2
+                      exit 1
+                  fi
+              fi
+              chown -R "${owner_uid}:${owner_gid}" "${staging}"
+              chmod -R u=rwX,go=rX "${staging}"
+          ' _ "${STAGING}" "$(id -u)" "$(id -g)"
+          while IFS= read -r -d "" f; do
+              test -r "${f}"
+          done < <(find "${STAGING}" -type f -print0)
+      - name: Upload default OFF ASan SDV and Demo logs
+        if: always()
+        uses: upload-artifact
+        with:
+          name: build-asan-logs
+          path: ci-logs/build-asan
+          retention-days: 5
 
   build-app-arm64:
     name: build/app-arm64
@@ -238,3 +281,333 @@ jobs:
           bash build_hitls.sh gcov
           bash build_sdv.sh gcov fail-repeat
           bash execute_sdv.sh
+
+  build-mtc-on:
+    name: build/mtc_on
+    runs-on: [ubuntu-latest, x64, large]
+    steps:
+      - name: Checkout source code
+        uses: checkout
+      - name: Build and run MTC ON SDV suites (default + full-crl)
+        run: |
+          set -eo pipefail
+          codeBranch="${ATOMGIT_BASE_REF:-$ATOMGIT_REF_NAME}"
+          if [ "${codeBranch}" = "openhitls-0.2" ] || [ "${codeBranch}" = "openhitls-0.3" ]; then
+              echo "Skipping MTC ON job on legacy branch ${codeBranch}"
+              exit 0
+          fi
+          LOG_ROOT="$(pwd)/ci-logs/mtc-on"
+          mkdir -p "${LOG_ROOT}/on" "${LOG_ROOT}/full-crl"
+          archive_logs() {
+              local dest=$1
+              mkdir -p "${dest}/suite-logs"
+              cp -f ../../build/macros.txt "${dest}/" 2>/dev/null || true
+              cp -f ../output/result.log "${dest}/" 2>/dev/null || true
+              cp -f ../output/asan.log* "${dest}/" 2>/dev/null || true
+              cp -f ../output/log/*.log "${dest}/suite-logs/" 2>/dev/null || true
+          }
+          clean_stage_outputs() {
+              rm -rf ../../build/macros.txt ../output/result.log ../output/asan.log* ../output/log/*
+          }
+          assert_no_match() {
+              local pattern=$1
+              local file=$2
+              local rc=0
+              test -r "${file}"
+              grep -Eq "${pattern}" "${file}" || rc=$?
+              if [ "${rc}" -ne 1 ]; then
+                  echo "Expected no match for '${pattern}' in ${file}, got grep rc=${rc}" >&2
+                  exit 1
+              fi
+          }
+          assert_macro_present() {
+              test -r ../../build/macros.txt
+              grep -Eq "^-D${1}(=1)?$" ../../build/macros.txt
+          }
+          assert_macro_absent() {
+              assert_no_match "^-D${1}(=.*)?$" ../../build/macros.txt
+          }
+          check_suites_finished() {
+              for suite in "$@"; do
+                  local slog="../output/log/${suite}.log"
+                  test -s "${slog}"
+                  grep -Eq "^Result: Run [1-9][0-9]* tests, Passed: [1-9][0-9]*, Skipped: [0-9]+, Failed: 0$" "${slog}"
+              done
+          }
+          check_cases_pass() {
+              local log_file=$1
+              shift
+              test -s "${log_file}"
+              assert_no_match '[[:space:]]FAIL$' "${log_file}"
+              for tc in "$@"; do
+                  grep -Eq "^${tc}[[:space:]].*[[:space:]]PASS$" "${log_file}"
+                  assert_no_match "^${tc}[[:space:]].*[[:space:]](SKIP|FAIL)$" "${log_file}"
+              done
+          }
+          cd testcode/script
+          clean_stage_outputs
+          trap 'archive_logs "${LOG_ROOT}/on"' EXIT
+          bash build_hitls.sh debug add-feature-options=-DHITLS_TLS_MTC=ON
+          for f in HITLS_TLS_MTC HITLS_PKI_MTC HITLS_CRYPTO_MERKLE HITLS_PKI_X509_CRT_AUTH \
+              HITLS_TLS_FEATURE_INDICATOR HITLS_PKI_X509_CRL_LITE HITLS_PKI_X509_VFY_CRL_LITE; do
+              assert_macro_present "${f}"
+          done
+          SUITES=(
+              test_suite_sdv_obj
+              test_suite_sdv_x509_cert
+              test_suite_sdv_crypto_merkle
+              test_suite_sdv_pki_mtc
+              test_suite_sdv_x509_vfy
+              test_suite_sdv_x509_vfy_store
+              test_suite_sdv_frame_session_ticket
+              test_suite_sdv_frame_tls13_consistency_rfc8446_extensions_1
+              test_suite_sdv_frame_tls13_consistency_rfc8446_extensions_2
+              test_suite_sdv_frame_dtls13_handshake
+              test_suite_sdv_frame_mtu
+          )
+          SELECTOR=$(IFS='|'; printf '%s' "${SUITES[*]}")
+          bash build_sdv.sh no-demos run-tests="${SELECTOR}"
+          bash execute_sdv.sh "${SUITES[@]}"
+          check_suites_finished "${SUITES[@]}"
+          check_cases_pass ../output/result.log \
+              SDV_BSL_OBJ_MTC_DRAFT09_OIDS_TC001 \
+              SDV_BSL_OBJ_MTC_OFF_ISOLATION_TC001 \
+              SDV_X509_CERT_RELATIVE_OID_NAME_C18_TC001 \
+              UT_CRYPTO_MERKLE_001 \
+              UT_PKI_MTC_TLS_HANDSHAKE_001 \
+              UT_PKI_MTC_TLS_SELECTION_AND_MATCH_T31_001 \
+              UT_PKI_MTC_TLS_USABILITY_PRIORITY_AND_SCOPE_T32_001 \
+              UT_PKI_MTC_TLS_STRICT_VERIFY_T51_001 \
+              UT_PKI_MTC_X509_CRL_POLICY_C07_001 \
+              UT_PKI_MTC_X509_CRL_AKI_SKI_D2_001 \
+              SDV_X509_STORE_VFY_CRL_FUNC_TC001 \
+              SDV_STORE_CTX_DUP_REF_COUNT_TC001 \
+              SDV_TLS13_MTC_ADAPTIVE_NEGOTIATION_AND_RESUME_TC001 \
+              SDV_TLS13_MTC_STRICT_RESUME_THREE_MODES_T52_001 \
+              UT_TLS_TLS13_RFC8446_CONSISTENCY_PSK_CERT_FUNC_TC001 \
+              UT_TLS_TLS13_RFC8446_CONSISTENCY_PSK_MODES_FUNC_TC001 \
+              SDV_TLS_DTLS13_HANDSHAKE_CONSISTENCY_FUNC_TC001 \
+              UT_TLS_CM_SET_NO_QUERY_MTU_API_TC001
+          archive_logs "${LOG_ROOT}/on"
+          trap - EXIT
+
+          clean_stage_outputs
+          trap 'archive_logs "${LOG_ROOT}/full-crl"' EXIT
+          bash build_hitls.sh pure_c add-feature-options=-DHITLS_TLS_MTC=ON \
+              add-feature-options=-DHITLS_PKI_X509_CRL_LITE=OFF \
+              add-feature-options=-DHITLS_PKI_X509_VFY_CRL_LITE=OFF
+          for f in HITLS_TLS_MTC HITLS_PKI_MTC HITLS_CRYPTO_MERKLE HITLS_TLS_FEATURE_INDICATOR; do
+              assert_macro_present "${f}"
+          done
+          for f in HITLS_PKI_X509_CRL_LITE HITLS_PKI_X509_VFY_CRL_LITE; do
+              assert_macro_absent "${f}"
+          done
+          bash build_sdv.sh no-demos run-tests="test_suite_sdv_pki_mtc|test_suite_sdv_x509_vfy"
+          bash execute_sdv.sh test_suite_sdv_pki_mtc test_suite_sdv_x509_vfy
+          check_suites_finished test_suite_sdv_pki_mtc test_suite_sdv_x509_vfy
+          check_cases_pass ../output/result.log \
+              UT_PKI_MTC_TLS_STRICT_VERIFY_T51_001 \
+              UT_PKI_MTC_X509_CRL_POLICY_C07_001 \
+              UT_PKI_MTC_X509_CRL_AKI_SKI_D2_001 \
+              SDV_X509_STORE_VFY_CRL_FUNC_TC001
+          archive_logs "${LOG_ROOT}/full-crl"
+          trap - EXIT
+      - name: Upload MTC ON logs
+        if: always()
+        uses: upload-artifact
+        with:
+          name: mtc-on-logs
+          path: ci-logs/mtc-on
+          retention-days: 5
+
+  build-mtc-sdk:
+    name: build/mtc_dual_sdk
+    runs-on: [ubuntu-latest, x64, large]
+    steps:
+      - name: Checkout source code
+        uses: checkout
+      - name: Run dual-profile installed SDK, strict verify, and cross-profile session tests
+        run: |
+          set -eo pipefail
+          codeBranch="${ATOMGIT_BASE_REF:-$ATOMGIT_REF_NAME}"
+          if [ "${codeBranch}" = "openhitls-0.2" ] || [ "${codeBranch}" = "openhitls-0.3" ]; then
+              echo "Skipping MTC SDK job on legacy branch ${codeBranch}"
+              exit 0
+          fi
+          mkdir -p ci-logs/mtc-dual-sdk
+          python3 testcode/script/test_mtc_sdk.py 2>&1 | tee ci-logs/mtc-dual-sdk/test_mtc_sdk.log
+      - name: Upload MTC SDK logs
+        if: always()
+        uses: upload-artifact
+        with:
+          name: mtc-dual-sdk-logs
+          path: ci-logs/mtc-dual-sdk
+          retention-days: 5
+
+  build-mtc-msg-dump:
+    name: build/mtc_msg_dump
+    runs-on: [ubuntu-latest, x64, medium]
+    steps:
+      - name: Checkout source code
+        uses: checkout
+      - name: Build and run HITLS_TLS_MSG_DUMP SDV suite
+        run: |
+          set -eo pipefail
+          codeBranch="${ATOMGIT_BASE_REF:-$ATOMGIT_REF_NAME}"
+          if [ "${codeBranch}" = "openhitls-0.2" ] || [ "${codeBranch}" = "openhitls-0.3" ]; then
+              echo "Skipping MTC msg dump job on legacy branch ${codeBranch}"
+              exit 0
+          fi
+          LOG_DIR="$(pwd)/ci-logs/mtc-msg-dump"
+          mkdir -p "${LOG_DIR}/suite-logs"
+          assert_no_match() {
+              local pattern=$1
+              local file=$2
+              local rc=0
+              test -r "${file}"
+              grep -Eq "${pattern}" "${file}" || rc=$?
+              if [ "${rc}" -ne 1 ]; then
+                  echo "Expected no match for '${pattern}' in ${file}, got grep rc=${rc}" >&2
+                  exit 1
+              fi
+          }
+          archive_dump() {
+              cp -f ../../build/macros.txt ../output/result.log "${LOG_DIR}/" 2>/dev/null || true
+              cp -f ../output/log/*.log "${LOG_DIR}/suite-logs/" 2>/dev/null || true
+          }
+          cd testcode/script
+          rm -rf ../../build/macros.txt ../output/result.log ../output/log/*
+          trap archive_dump EXIT
+          bash build_hitls.sh debug add-feature-options=-DHITLS_TLS_MTC=ON \
+              add-feature-options=-DHITLS_TLS_MSG_DUMP=ON
+          for f in HITLS_TLS_MTC HITLS_PKI_MTC HITLS_CRYPTO_MERKLE HITLS_TLS_MSG_DUMP HITLS_TLS_FEATURE_INDICATOR; do
+              test -r ../../build/macros.txt
+              grep -Eq "^-D${f}(=1)?$" ../../build/macros.txt
+          done
+          bash build_sdv.sh no-demos run-tests="test_suite_sdv_hs_msg_dump"
+          bash execute_sdv.sh test_suite_sdv_hs_msg_dump
+          test -s ../output/log/test_suite_sdv_hs_msg_dump.log
+          grep -Eq "^Result: Run [1-9][0-9]* tests, Passed: [1-9][0-9]*, Skipped: 0, Failed: 0$" \
+              ../output/log/test_suite_sdv_hs_msg_dump.log
+          test -s ../output/result.log
+          assert_no_match '[[:space:]]FAIL$' ../output/result.log
+          for tc in \
+              UT_TLS_HS_MSG_DUMP_CLIENTHELLO_EXTENSIONS_TC001 \
+              SDV_TLS_HS_MSG_DUMP_PER_CONN_TC001 \
+              UT_TLS_HS_MSG_DUMP_RAW_CB_TC001; do
+              grep -Eq "^${tc}[[:space:]].*[[:space:]]PASS$" ../output/result.log
+              assert_no_match "^${tc}[[:space:]].*[[:space:]](SKIP|FAIL)$" ../output/result.log
+          done
+          archive_dump
+          trap - EXIT
+      - name: Upload message dump logs
+        if: always()
+        uses: upload-artifact
+        with:
+          name: mtc-msg-dump-logs
+          path: ci-logs/mtc-msg-dump
+          retention-days: 5
+
+  build-mtc-apps-demos:
+    name: build/mtc_apps_demos
+    runs-on: [ubuntu-latest, x64, large]
+    steps:
+      - name: Checkout source code
+        uses: checkout
+      - name: Build and run dual-profile Apps and Demos with ASan
+        run: |
+          set -eo pipefail
+          codeBranch="${ATOMGIT_BASE_REF:-$ATOMGIT_REF_NAME}"
+          if [ "${codeBranch}" = "openhitls-0.2" ] || [ "${codeBranch}" = "openhitls-0.3" ]; then
+              echo "Skipping MTC apps/demos job on legacy branch ${codeBranch}"
+              exit 0
+          fi
+          LOG_ROOT="$(pwd)/ci-logs/mtc-apps-demos"
+          mkdir -p "${LOG_ROOT}/off" "${LOG_ROOT}/on"
+          archive_profile() {
+              local dest=$1
+              mkdir -p "${dest}/suite-logs" "${dest}/demo-logs"
+              cp -f ../../build/macros.txt "${dest}/" 2>/dev/null || true
+              cp -f ../output/result.log "${dest}/" 2>/dev/null || true
+              cp -f ../output/asan.log* "${dest}/" 2>/dev/null || true
+              cp -f ../output/log/*.log "${dest}/suite-logs/" 2>/dev/null || true
+              if [ -d ../demo/build ]; then
+                  while IFS= read -r -d "" f; do
+                      local rel="${f#../demo/build/}"
+                      mkdir -p "${dest}/demo-logs/$(dirname "${rel}")"
+                      cp -f "${f}" "${dest}/demo-logs/${rel}"
+                  done < <(find ../demo/build -maxdepth 2 \
+                      -path "../demo/build/demo-logs.*/*" ! -path "*/work/*" \
+                      -type f \( -name "*.log" -o -name "*.asan*" -o -name "*asan.log*" \) -print0)
+              fi
+              chmod -R u=rwX,go=rX "${dest}" 2>/dev/null || true
+          }
+          clean_profile_outputs() {
+              rm -rf ../../build/macros.txt ../output/result.log ../output/asan.log* ../output/log/* \
+                  ../demo/build/demo-logs.*
+          }
+          assert_no_match() {
+              local pattern=$1
+              local file=$2
+              local rc=0
+              test -r "${file}"
+              grep -Eq "${pattern}" "${file}" || rc=$?
+              if [ "${rc}" -ne 1 ]; then
+                  echo "Expected no match for '${pattern}' in ${file}, got grep rc=${rc}" >&2
+                  exit 1
+              fi
+          }
+          cd testcode/script
+
+          clean_profile_outputs
+          trap 'archive_profile "${LOG_ROOT}/off"' EXIT
+          bash build_hitls.sh asan exe
+          for f in HITLS_TLS_MTC HITLS_PKI_MTC HITLS_CRYPTO_MERKLE; do
+              assert_no_match "^-D${f}(=.*)?$" ../../build/macros.txt
+          done
+          bash build_sdv.sh asan apps run-tests="test_suite_ut_app_tls"
+          bash execute_sdv.sh test_suite_ut_app_tls
+          test -s ../output/log/test_suite_ut_app_tls.log
+          grep -Eq "^Result: Run [1-9][0-9]* tests, Passed: [1-9][0-9]*, Skipped: [0-9]+, Failed: 0$" \
+              ../output/log/test_suite_ut_app_tls.log
+          assert_no_match '[[:space:]]FAIL$' ../output/result.log
+          grep -Eq "^UT_HITLS_APP_ServerMsgCbAndResponse_TC001[[:space:]].*[[:space:]]PASS$" ../output/result.log
+          assert_no_match "^UT_HITLS_APP_ServerMsgCbAndResponse_TC001[[:space:]].*[[:space:]](SKIP|FAIL)$" \
+              ../output/result.log
+          bash execute_demos.sh
+          archive_profile "${LOG_ROOT}/off"
+          trap - EXIT
+
+          clean_profile_outputs
+          trap 'archive_profile "${LOG_ROOT}/on"' EXIT
+          bash build_hitls.sh asan exe add-feature-options=-DHITLS_TLS_MTC=ON
+          for f in HITLS_TLS_MTC HITLS_PKI_MTC HITLS_CRYPTO_MERKLE; do
+              test -r ../../build/macros.txt
+              grep -Eq "^-D${f}(=1)?$" ../../build/macros.txt
+          done
+          bash build_sdv.sh asan apps run-tests="test_suite_ut_app_tls"
+          bash execute_sdv.sh test_suite_ut_app_tls
+          test -s ../output/log/test_suite_ut_app_tls.log
+          grep -Eq "^Result: Run [1-9][0-9]* tests, Passed: [1-9][0-9]*, Skipped: 0, Failed: 0$" \
+              ../output/log/test_suite_ut_app_tls.log
+          assert_no_match '[[:space:]]FAIL$' ../output/result.log
+          for tc in \
+              UT_HITLS_APP_MtcThreeEntryConsistency_TC001 \
+              UT_HITLS_APP_MtcClientTrustAndOwnership_TC001 \
+              UT_HITLS_APP_MtcServerAndAnchorOpt_TC001 \
+              UT_HITLS_APP_MtcTrustedSubtreeJson_TC001 \
+              UT_HITLS_APP_ServerMsgCbAndResponse_TC001 \
+              UT_HITLS_APP_PkiErrStackAndClone_TC001; do
+              grep -Eq "^${tc}[[:space:]].*[[:space:]]PASS$" ../output/result.log
+              assert_no_match "^${tc}[[:space:]].*[[:space:]](SKIP|FAIL)$" ../output/result.log
+          done
+          bash execute_demos.sh
+          archive_profile "${LOG_ROOT}/on"
+          trap - EXIT
+      - name: Upload Apps and Demo logs
+        if: always()
+        uses: upload-artifact
+        with:
+          name: mtc-apps-demos-logs
+          path: ci-logs/mtc-apps-demos
+          retention-days: 5

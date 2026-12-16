@@ -37,4 +37,11 @@ target_include_directories(_hitls_pki_x509_verify
         ${PROJECT_SOURCE_DIR}/bsl/list/include
 )
 
+if(HITLS_PKI_MTC)
+    target_include_directories(_hitls_pki_x509_verify
+        PRIVATE
+            ${PROJECT_SOURCE_DIR}/pki/merkle_cert/include
+    )
+endif()
+
 hitls_register_objects(PKI _hitls_pki_x509_verify)

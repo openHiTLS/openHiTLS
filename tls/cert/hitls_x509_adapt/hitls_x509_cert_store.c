@@ -24,6 +24,9 @@
 #ifdef HITLS_TLS_CONFIG_CERT_CRL
 #include "hitls_pki_crl.h"
 #endif
+#if defined(HITLS_TLS_MTC) && defined(HITLS_PKI_MTC)
+#include "hitls_pki_mtc.h"
+#endif
 #include "hitls_cert_local.h"
 #include "hitls_error.h"
 #include "hitls_x509_adapt.h"
@@ -114,6 +117,11 @@ int32_t HITLS_X509_Adapt_StoreCtrl(HITLS_Config *config, HITLS_CERT_Store *store
             return HITLS_X509_StoreCtxCtrl(store, HITLS_X509_STORECTX_ADD_SRV_ID, input, 0);
         case CERT_STORE_CTRL_GET_PEERNAME:
             return HITLS_X509_StoreCtxCtrl(store, HITLS_X509_STORECTX_GET_PEERNAME, output, 0);
+#endif
+#if defined(HITLS_TLS_MTC) && defined(HITLS_PKI_MTC)
+        case CERT_STORE_CTRL_SET_MTC_TRUST_STORE:
+            return HITLS_MTC_StoreCtxSetTrustStore((HITLS_X509_StoreCtx *)store,
+                (const HITLS_MTC_TrustStore *)input);
 #endif
         default:
             return HITLS_CERT_SELF_ADAPT_ERR;

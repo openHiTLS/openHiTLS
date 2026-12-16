@@ -18,7 +18,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
 #include <signal.h>
+#include <time.h>
 #include <unistd.h>
 #include "app_errno.h"
 #include "app_print.h"
@@ -31,6 +34,7 @@
 #include "hitls.h"
 #include "hitls_cert_init.h"
 #include "hitls_crypt_init.h"
+#include "hitls_debug.h"
 #include "hitls_session.h"
 #include "crypt_errno.h"
 #include "bsl_uio.h"
@@ -105,6 +109,7 @@ typedef enum {
     /* Output options */
     HITLS_SERVER_OPT_QUIET,
     HITLS_SERVER_OPT_STATE,
+    HITLS_SERVER_OPT_MSG,
     
     /* Format options */
     HITLS_SERVER_OPT_CERTFORM,
@@ -114,6 +119,17 @@ typedef enum {
 #ifdef HITLS_APP_SM_MODE
     /* SM mode options */
     HITLS_SM_OPTIONS_ENUM,
+#endif
+#ifdef HITLS_TLS_MTC
+    HITLS_SERVER_OPT_MTC,
+    HITLS_SERVER_OPT_MTC_CERT,
+    HITLS_SERVER_OPT_MTC_X509_CERT,
+    HITLS_SERVER_OPT_MTC_KEY,
+    HITLS_SERVER_OPT_MTC_LANDMARK,
+    HITLS_SERVER_OPT_MTC_ANCHOR_ID,
+    HITLS_SERVER_OPT_MTC_LANDMARK_CERT,
+    HITLS_SERVER_OPT_MTC_X509_KEY,
+    HITLS_SERVER_OPT_MTC_LANDMARK_PATTERN,
 #endif
     HITLS_SERVER_OPT_MAX,
 } HITLS_ServerOptType;
@@ -151,6 +167,7 @@ static const HITLS_CmdOption g_serverOptions[] = {
     /* Output options */
     {"quiet",       HITLS_SERVER_OPT_QUIET,       HITLS_APP_OPT_VALUETYPE_NO_VALUE,    "Quiet mode"},
     {"state",       HITLS_SERVER_OPT_STATE,       HITLS_APP_OPT_VALUETYPE_NO_VALUE,    "Show handshake state"},
+    {"msg",         HITLS_SERVER_OPT_MSG,         HITLS_APP_OPT_VALUETYPE_NO_VALUE,    "Show handshake messages"},
     
     /* Format options */
     {"certform",    HITLS_SERVER_OPT_CERTFORM,    HITLS_APP_OPT_VALUETYPE_FMT_PEMDER,  "Certificate format (PEM|DER)"},
@@ -161,6 +178,17 @@ static const HITLS_CmdOption g_serverOptions[] = {
 #ifdef HITLS_APP_SM_MODE
     /* SM mode options */
     HITLS_SM_OPTIONS,
+#endif
+#ifdef HITLS_TLS_MTC
+    {"mtc",           HITLS_SERVER_OPT_MTC,           HITLS_APP_OPT_VALUETYPE_NO_VALUE, "Enable MTC mode"},
+    {"mtc_cert",      HITLS_SERVER_OPT_MTC_CERT,      HITLS_APP_OPT_VALUETYPE_IN_FILE,  "MTC certificate file"},
+    {"mtc_x509_cert", HITLS_SERVER_OPT_MTC_X509_CERT, HITLS_APP_OPT_VALUETYPE_IN_FILE,  "X.509 cert for cert manager"},
+    {"mtc_key",       HITLS_SERVER_OPT_MTC_KEY,       HITLS_APP_OPT_VALUETYPE_IN_FILE,  "Private key file for MTC mode"},
+    {"mtc_landmark",  HITLS_SERVER_OPT_MTC_LANDMARK,  HITLS_APP_OPT_VALUETYPE_NO_VALUE, "Mark MTC cert as landmark-relative (legacy single-cert)"},
+    {"mtc_anchor_id", HITLS_SERVER_OPT_MTC_ANCHOR_ID, HITLS_APP_OPT_VALUETYPE_STRING,   "Trust anchor ID (hex OID binary, e.g. 82da4b300e)"},
+    {"mtc_landmark_cert", HITLS_SERVER_OPT_MTC_LANDMARK_CERT, HITLS_APP_OPT_VALUETYPE_IN_FILE, "Landmark-relative MTC cert (three-way adaptive)"},
+    {"mtc_x509_key",  HITLS_SERVER_OPT_MTC_X509_KEY,  HITLS_APP_OPT_VALUETYPE_IN_FILE,  "X.509 private key (defaults to mtc_key)"},
+    {"mtc_landmark_pattern", HITLS_SERVER_OPT_MTC_LANDMARK_PATTERN, HITLS_APP_OPT_VALUETYPE_STRING, "Landmark TrustAnchorIDPattern (hex) for ClientHello-driven selection"},
 #endif
     {NULL,          0,                            0,                                   NULL}
 };
@@ -309,6 +337,11 @@ static int HandleServerState(HITLS_ServerParams *params)
     params->state = true;
     return HITLS_APP_SUCCESS;
 }
+static int HandleServerMsg(HITLS_ServerParams *params)
+{
+    params->showMsg = true;
+    return HITLS_APP_SUCCESS;
+}
 static int HandleServerCertForm(HITLS_ServerParams *params)
 {
     HITLS_APP_OptGetFormatType(HITLS_APP_OptGetValueStr(), HITLS_APP_OPT_VALUETYPE_FMT_PEMDER, &params->certFormat);
@@ -325,6 +358,54 @@ static int HandleServerHelp(HITLS_ServerParams *params)
     HITLS_APP_OptHelpPrint(g_serverOptions);
     return HITLS_APP_HELP;
 }
+
+#ifdef HITLS_TLS_MTC
+static int HandleServerMtc(HITLS_ServerParams *params)
+{
+    params->mtcMode = true;
+    return HITLS_APP_SUCCESS;
+}
+static int HandleServerMtcCert(HITLS_ServerParams *params)
+{
+    params->mtcCertFile = HITLS_APP_OptGetValueStr();
+    return HITLS_APP_SUCCESS;
+}
+static int HandleServerMtcKey(HITLS_ServerParams *params)
+{
+    params->mtcKeyFile = HITLS_APP_OptGetValueStr();
+    return HITLS_APP_SUCCESS;
+}
+static int HandleServerMtcLandmark(HITLS_ServerParams *params)
+{
+    params->mtcCertIsLandmark = true;
+    return HITLS_APP_SUCCESS;
+}
+static int HandleServerMtcAnchorId(HITLS_ServerParams *params)
+{
+    params->mtcAnchorId = HITLS_APP_OptGetValueStr();
+    return HITLS_APP_SUCCESS;
+}
+static int HandleServerMtcX509Cert(HITLS_ServerParams *params)
+{
+    params->mtcX509Cert = HITLS_APP_OptGetValueStr();
+    return HITLS_APP_SUCCESS;
+}
+static int HandleServerMtcLandmarkCert(HITLS_ServerParams *params)
+{
+    params->mtcLandmarkCert = HITLS_APP_OptGetValueStr();
+    return HITLS_APP_SUCCESS;
+}
+static int HandleServerMtcX509Key(HITLS_ServerParams *params)
+{
+    params->mtcX509Key = HITLS_APP_OptGetValueStr();
+    return HITLS_APP_SUCCESS;
+}
+static int HandleServerMtcLandmarkPattern(HITLS_ServerParams *params)
+{
+    params->mtcLandmarkPattern = HITLS_APP_OptGetValueStr();
+    return HITLS_APP_SUCCESS;
+}
+#endif
 
     // 映射表
 static const ServerOptHandleFuncMap g_serverOptHandleFuncMap[] = {
@@ -348,9 +429,21 @@ static const ServerOptHandleFuncMap g_serverOptHandleFuncMap[] = {
     {HITLS_SERVER_OPT_ACCEPT_ONCE, HandleServerAcceptOnce},
     {HITLS_SERVER_OPT_QUIET, HandleServerQuiet},
     {HITLS_SERVER_OPT_STATE, HandleServerState},
+    {HITLS_SERVER_OPT_MSG, HandleServerMsg},
     {HITLS_SERVER_OPT_CERTFORM, HandleServerCertForm},
     {HITLS_SERVER_OPT_KEYFORM, HandleServerKeyForm},
     {HITLS_APP_OPT_HELP, HandleServerHelp},
+#ifdef HITLS_TLS_MTC
+    {HITLS_SERVER_OPT_MTC, HandleServerMtc},
+    {HITLS_SERVER_OPT_MTC_CERT, HandleServerMtcCert},
+    {HITLS_SERVER_OPT_MTC_KEY, HandleServerMtcKey},
+    {HITLS_SERVER_OPT_MTC_LANDMARK, HandleServerMtcLandmark},
+    {HITLS_SERVER_OPT_MTC_ANCHOR_ID, HandleServerMtcAnchorId},
+    {HITLS_SERVER_OPT_MTC_X509_CERT, HandleServerMtcX509Cert},
+    {HITLS_SERVER_OPT_MTC_LANDMARK_CERT, HandleServerMtcLandmarkCert},
+    {HITLS_SERVER_OPT_MTC_X509_KEY, HandleServerMtcX509Key},
+    {HITLS_SERVER_OPT_MTC_LANDMARK_PATTERN, HandleServerMtcLandmarkPattern},
+#endif
 };
 
 static int ParseServerOptLoop(HITLS_ServerParams *params)
@@ -478,6 +571,32 @@ static HITLS_Config *CreateServerConfig(HITLS_ServerParams *params)
         return NULL;
     }
     
+#ifdef HITLS_TLS_MTC
+    if (params->mtcMode) {
+        HITLS_MtcServerCfg mtcCfg = {
+            .standaloneCert = params->mtcCertFile,
+            .landmarkCert = params->mtcLandmarkCert,
+            .x509Cert = params->mtcX509Cert,
+            .mtcKey = params->mtcKeyFile,
+            .x509Key = params->mtcX509Key,
+            .anchorId = params->mtcAnchorId,
+            .landmarkPattern = params->mtcLandmarkPattern,
+            .forceLandmark = params->mtcCertIsLandmark,
+        };
+        ret = ConfigureMtcServer(config, &mtcCfg);
+        if (ret != 0) {
+            AppPrintError("MTC server configuration failed: 0x%x\n", ret);
+            HITLS_CFG_FreeConfig(config);
+            return NULL;
+        }
+    }
+#endif
+    if (params->showMsg) {
+        HITLS_CFG_SetMsgCb(config, APP_MsgCallback);
+        HITLS_CFG_SetInfoCb(config, APP_InfoCallback);
+        HITLS_CFG_SetMsgCbArg(config, (void *)"Server");
+    }
+
     return config;
 }
 
@@ -573,18 +692,129 @@ static int32_t HandleSm(HITLS_Ctx *ctx, HITLS_ServerParams *params)
 }
 #endif
 
+#define APP_DEFAULT_READ_DEADLINE_MS   2000
+#define APP_DEFAULT_POLL_SLICE_MS      100
+#define APP_DEFAULT_MAX_FALLBACK_ITERS 200u
+
+static bool GetMonotonicMs(int64_t *msOut)
+{
+    struct timespec ts;
+    if (msOut == NULL || clock_gettime(CLOCK_MONOTONIC, &ts) != 0) {
+        return false;
+    }
+    *msOut = (int64_t)ts.tv_sec * 1000 + (int64_t)(ts.tv_nsec / 1000000);
+    return true;
+}
+
+static int HandleDefaultClientData(HITLS_Ctx *ctx, HITLS_ServerParams *params)
+{
+    uint8_t *buffer = (uint8_t *)BSL_SAL_Malloc(HTTP_BUF_MAXLEN + 1);
+    if (buffer == NULL) {
+        AppPrintError("Failed to alloc memory.\n");
+        return HITLS_APP_MEM_ALLOC_FAIL;
+    }
+
+    int fd = -1;
+    int origFlags = -1;
+    bool changedNonblock = false;
+    bool isNonblock = false;
+    BSL_UIO *uio = HITLS_GetUio(ctx);
+    if (uio != NULL && BSL_UIO_Ctrl(uio, BSL_UIO_GET_FD, (int32_t)sizeof(fd), &fd) == BSL_SUCCESS && fd >= 0) {
+        origFlags = fcntl(fd, F_GETFL, 0);
+        if (origFlags >= 0) {
+            if ((origFlags & O_NONBLOCK) != 0) {
+                isNonblock = true;
+            } else if (fcntl(fd, F_SETFL, origFlags | O_NONBLOCK) == 0) {
+                changedNonblock = true;
+                isNonblock = true;
+            }
+        }
+    }
+
+    if (!isNonblock) {
+        AppPrintError("Failed to configure non-blocking mode for client read\n");
+        BSL_SAL_FREE(buffer);
+        return HITLS_APP_UIO_FAIL;
+    }
+
+    uint32_t readLen = 0;
+    int32_t ret = HITLS_REC_NORMAL_RECV_BUF_EMPTY;
+    int64_t startMs = 0;
+    bool hasClock = GetMonotonicMs(&startMs);
+    int64_t deadlineMs = startMs + APP_DEFAULT_READ_DEADLINE_MS;
+    uint32_t fallbackIters = 0;
+    while (g_loopFlag) {
+        ret = HITLS_Read(ctx, buffer, HTTP_BUF_MAXLEN, &readLen);
+        if (ret != HITLS_REC_NORMAL_RECV_BUF_EMPTY && ret != HITLS_REC_NORMAL_IO_BUSY) {
+            break;
+        }
+        int waitMs = APP_DEFAULT_POLL_SLICE_MS;
+        if (hasClock) {
+            int64_t nowMs = 0;
+            if (!GetMonotonicMs(&nowMs) || nowMs >= deadlineMs) {
+                break;
+            }
+            int64_t remainMs = deadlineMs - nowMs;
+            waitMs = (remainMs > APP_DEFAULT_POLL_SLICE_MS) ? APP_DEFAULT_POLL_SLICE_MS : (int)remainMs;
+        } else {
+            if (fallbackIters >= APP_DEFAULT_MAX_FALLBACK_ITERS) {
+                break;
+            }
+            fallbackIters++;
+            waitMs = 10;
+        }
+        struct pollfd pfd = {
+            .fd = fd,
+            .events = (ret == HITLS_REC_NORMAL_IO_BUSY) ? (POLLIN | POLLOUT) : POLLIN,
+        };
+        int pr = poll(&pfd, 1, waitMs);
+        if (pr < 0 && errno != EINTR) {
+            break;
+        }
+        if (pr > 0 && (pfd.revents & (POLLERR | POLLNVAL)) != 0) {
+            break;
+        }
+    }
+
+    if (changedNonblock) {
+        (void)fcntl(fd, F_SETFL, origFlags);
+    }
+
+    if (ret == HITLS_SUCCESS && readLen > 0) {
+        buffer[readLen] = '\0';
+        if (!params->quiet) {
+            AppPrintInfo("Received %u bytes from client:\n%s\n", readLen, buffer);
+        }
+
+        const char *response = "HTTP/1.1 200 OK\r\nContent-Length: 12\r\n\r\nHello World!";
+        uint32_t written = 0;
+        ret = HITLS_Write(ctx, (const uint8_t *)response, strlen(response), &written);
+        if (ret == HITLS_SUCCESS) {
+            if (!params->quiet) {
+                AppPrintInfo("Sent %u bytes response to client\n", written);
+            }
+        } else {
+            AppPrintError("Failed to send response: 0x%x\n", ret);
+        }
+    } else if (ret != HITLS_SUCCESS) {
+        AppPrintError("Failed to read client data: 0x%x\n", ret);
+    }
+    BSL_SAL_FREE(buffer);
+    return HITLS_APP_SUCCESS;
+}
+
 static int HandleClientConnection(HITLS_Ctx *ctx, HITLS_ServerParams *params)
 {
     if (ctx == NULL || params == NULL) {
         return HITLS_APP_INVALID_ARG;
     }
-    
+
     int ret = HITLS_APP_SUCCESS;
-    
+
     if (!params->quiet) {
         AppPrintInfo("Starting TLS handshake with client...\n");
     }
-    
+
     /* Perform handshake */
     do {
         if (!g_loopFlag) {
@@ -601,10 +831,10 @@ static int HandleClientConnection(HITLS_Ctx *ctx, HITLS_ServerParams *params)
         /* Non-blocking I/O, retry */
         usleep(10000); /* Sleep 10000us. */
     } while (ret == HITLS_REC_NORMAL_RECV_BUF_EMPTY || ret == HITLS_REC_NORMAL_IO_BUSY);
-    
+
     if (!params->quiet) {
         AppPrintInfo("TLS handshake completed successfully\n");
-        
+
         /* Print connection information */
         PrintConnectionInfo(ctx, params->state);
     }
@@ -613,40 +843,7 @@ static int HandleClientConnection(HITLS_Ctx *ctx, HITLS_ServerParams *params)
         return HandleSm(ctx, params);
     }
 #endif
-    /* Handle data exchange */
-    uint8_t *buffer = (uint8_t *)BSL_SAL_Malloc(HTTP_BUF_MAXLEN + 1);
-    if (buffer == NULL) {
-        AppPrintError("Failed to alloc memory.\n");
-        return HITLS_APP_MEM_ALLOC_FAIL;
-    }
-    uint32_t read_len = 0;
-    
-    /* Read client data */
-    ret = HITLS_Read(ctx, buffer, HTTP_BUF_MAXLEN, &read_len);
-    if (ret == HITLS_SUCCESS && read_len > 0) {
-        buffer[read_len] = '\0';
-        
-        if (!params->quiet) {
-            AppPrintInfo("Received %u bytes from client:\n%s\n", read_len, buffer);
-        }
-        
-        /* Send response */
-        const char *response = "HTTP/1.1 200 OK\r\nContent-Length: 12\r\n\r\nHello World!";
-        uint32_t written = 0;
-        
-        ret = HITLS_Write(ctx, (const uint8_t *)response, strlen(response), &written);
-        if (ret == HITLS_SUCCESS) {
-            if (!params->quiet) {
-                AppPrintInfo("Sent %u bytes response to client\n", written);
-            }
-        } else {
-            AppPrintError("Failed to send response: 0x%x\n", ret);
-        }
-    } else if (ret != HITLS_SUCCESS) {
-        AppPrintError("Failed to read client data: 0x%x\n", ret);
-    }
-    BSL_SAL_FREE(buffer);
-    return HITLS_APP_SUCCESS;
+    return HandleDefaultClientData(ctx, params);
 }
 
 static void CleanupConnection(HITLS_Ctx *ctx, BSL_UIO *uio, int clientFd)

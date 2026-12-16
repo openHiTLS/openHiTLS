@@ -70,6 +70,18 @@ int32_t SESS_SetStartTime(HITLS_Session *sess, uint64_t startTime);
 int32_t SESS_SetTicketAgeAdd(HITLS_Session *sess, uint32_t ticketAgeAdd);
 
 uint32_t SESS_GetTicketAgeAdd(const HITLS_Session *sess);
+
+#ifdef HITLS_TLS_MTC
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((visibility("hidden")))
+#endif
+int32_t SESS_SetMtcMode(HITLS_Session *sess, bool useMtc, bool useLandmark);
+
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((visibility("hidden")))
+#endif
+int32_t SESS_GetMtcMode(const HITLS_Session *sess, bool *useMtc, bool *useLandmark);
+#endif
 #ifdef __cplusplus
 }
 #endif

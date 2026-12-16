@@ -21,6 +21,9 @@
 #include "bsl_log.h"
 #include "tls_binlog_id.h"
 #include "hitls_error.h"
+#ifdef HITLS_TLS_MTC
+#include "cert_mtc_props.h"
+#endif
 #include "rec.h"
 #ifdef HITLS_TLS_FEATURE_PSK
 #include "hitls_psk.h"
@@ -751,3 +754,64 @@ int32_t HITLS_CFG_SetClientHelloCb(HITLS_Config *config, HITLS_ClientHelloCb cal
     return HITLS_SUCCESS;
 }
 #endif /* HITLS_TLS_FEATURE_CLIENT_HELLO_CB */
+
+#ifdef HITLS_TLS_MTC
+int32_t HITLS_CFG_SetMtcSupport(HITLS_Config *config, bool enable)
+{
+    if (config == NULL) {
+        return HITLS_NULL_INPUT;
+    }
+
+    config->isMtcSupport = enable;
+    return HITLS_SUCCESS;
+}
+
+int32_t HITLS_CFG_GetMtcSupport(const HITLS_Config *config, bool *enable)
+{
+    if (config == NULL || enable == NULL) {
+        return HITLS_NULL_INPUT;
+    }
+
+    *enable = config->isMtcSupport;
+    return HITLS_SUCCESS;
+}
+
+int32_t HITLS_CFG_SetRequestedTrustAnchorIds(HITLS_Config *config, const uint8_t *ids, uint32_t idsLen)
+{
+    if (config == NULL || (ids == NULL && idsLen > 0)) {
+        BSL_ERR_PUSH_ERROR(HITLS_NULL_INPUT);
+        return HITLS_NULL_INPUT;
+    }
+    if (ids == NULL) {
+        /* Clear: ClientHello omits the trust_anchors extension. */
+        BSL_SAL_FREE(config->requestedTrustAnchorIds);
+        config->requestedTrustAnchorIdsLen = 0;
+        config->hasRequestedTrustAnchors = false;
+        return HITLS_SUCCESS;
+    }
+    if (idsLen == 0) {
+        /* Empty-list query: ClientHello sends an empty trust_anchors extension. */
+        BSL_SAL_FREE(config->requestedTrustAnchorIds);
+        config->requestedTrustAnchorIdsLen = 0;
+        config->hasRequestedTrustAnchors = true;
+        return HITLS_SUCCESS;
+    }
+
+    int32_t ret = TLS_MtcValidateTrustAnchorIdList(ids, idsLen, true);
+    if (ret != HITLS_SUCCESS) {
+        BSL_ERR_PUSH_ERROR(ret);
+        return ret;
+    }
+
+    uint8_t *newIds = (uint8_t *)BSL_SAL_Dump(ids, idsLen);
+    if (newIds == NULL) {
+        BSL_ERR_PUSH_ERROR(HITLS_MEMALLOC_FAIL);
+        return HITLS_MEMALLOC_FAIL;
+    }
+    BSL_SAL_FREE(config->requestedTrustAnchorIds);
+    config->requestedTrustAnchorIds = newIds;
+    config->requestedTrustAnchorIdsLen = idsLen;
+    config->hasRequestedTrustAnchors = true;
+    return HITLS_SUCCESS;
+}
+#endif /* HITLS_TLS_MTC */

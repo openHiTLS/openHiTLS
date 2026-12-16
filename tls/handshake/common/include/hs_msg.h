@@ -151,6 +151,10 @@ typedef struct {
     HITLS_TrustedCAList *caList;
     PreSharedKey *preSharedKey;
     KeyShare *keyShare; /* In the ClientHello message, this extension provides a set of KeyShares */
+#ifdef HITLS_TLS_MTC
+    uint8_t *trustAnchorIds;    /* Client's trust anchor IDs: repeated {uint8 id_len, uint8 id[id_len]} */
+    uint32_t trustAnchorIdsLen;
+#endif
 } ExtensionContent;
 
 typedef struct {
@@ -177,6 +181,9 @@ typedef struct {
     bool haveConnectionId;   /* Whether the DTLS connection_id extension exists. */
     bool haveQuicTlsTransportParams; /* Whether the QUIC transport_parameters extension exists. */
     bool haveCertWithExternalPsk; /* Whether RFC 9973 tls_cert_with_extern_psk exists. */
+#ifdef HITLS_TLS_MTC
+    bool haveTrustAnchors;    /* Whether the trust_anchors extension is present */
+#endif
 } ExtensionFlag;
 
 typedef struct {
@@ -393,6 +400,11 @@ typedef struct {
     bool haveRecordSizeLimit;
     bool haveSelectedAlpn;
     bool haveQuicTlsTransportParams; /* Whether the QUIC transport_parameters extension exists. */
+#ifdef HITLS_TLS_MTC
+    bool haveTrustAnchors;     /* trust_anchors extension present */
+    uint8_t *trustAnchorIds;   /* Server's trust anchor IDs: repeated {uint8 id_len, uint8 id[id_len]} */
+    uint32_t trustAnchorIdsLen;
+#endif
 } EncryptedExtensions;
 
 /* Used to parse the handshake message header. */

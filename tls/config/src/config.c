@@ -111,6 +111,12 @@ void CFG_CleanConfig(HITLS_Config *config)
     FreeCustomExtensions(config->customExts);
     config->customExts = NULL;
 #endif /* HITLS_TLS_FEATURE_CUSTOM_EXTENSION */
+#ifdef HITLS_TLS_MTC
+    config->isMtcSupport = false;
+    BSL_SAL_FREE(config->requestedTrustAnchorIds);
+    config->requestedTrustAnchorIdsLen = 0;
+    config->hasRequestedTrustAnchors = false;
+#endif
     BSL_SAL_ReferencesFree(&(config->references));
 #ifdef HITLS_TLS_FEATURE_SESSION_CUSTOM_TICKET
     BSL_SAL_FREE(config->sessionTicketExt);
@@ -251,6 +257,10 @@ static void ShallowCopy(HITLS_Ctx *ctx, const HITLS_Config *srcConfig)
     destConfig->statusCbArg = srcConfig->statusCbArg;
     destConfig->staplingCb = srcConfig->staplingCb;
     destConfig->staplingCbArg = srcConfig->staplingCbArg;
+#endif
+#ifdef HITLS_TLS_MTC
+    destConfig->isMtcSupport = srcConfig->isMtcSupport;
+    destConfig->hasRequestedTrustAnchors = srcConfig->hasRequestedTrustAnchors;
 #endif
 }
 
@@ -537,6 +547,24 @@ static int32_t CustomExtsDeepCopy(HITLS_Config *destConfig, const HITLS_Config *
 }
 #endif /* HITLS_TLS_FEATURE_CUSTOM_EXTENSION */
 
+#ifdef HITLS_TLS_MTC
+static int32_t MtcCfgDeepCopy(HITLS_Config *destConfig, const HITLS_Config *srcConfig)
+{
+    BSL_SAL_FREE(destConfig->requestedTrustAnchorIds);
+    destConfig->requestedTrustAnchorIdsLen = 0;
+    destConfig->hasRequestedTrustAnchors = srcConfig->hasRequestedTrustAnchors;
+    if (srcConfig->requestedTrustAnchorIds != NULL && srcConfig->requestedTrustAnchorIdsLen > 0) {
+        int32_t ret = DeepCopy((void **)&destConfig->requestedTrustAnchorIds,
+            srcConfig->requestedTrustAnchorIds, BINLOG_ID16608, srcConfig->requestedTrustAnchorIdsLen);
+        if (ret != HITLS_SUCCESS) {
+            return ret;
+        }
+        destConfig->requestedTrustAnchorIdsLen = srcConfig->requestedTrustAnchorIdsLen;
+    }
+    return HITLS_SUCCESS;
+}
+#endif /* HITLS_TLS_MTC */
+
 static int32_t BasicConfigDeepCopy(HITLS_Config *destConfig, const HITLS_Config *srcConfig)
 {
     int32_t ret = HITLS_SUCCESS;
@@ -561,6 +589,9 @@ static int32_t BasicConfigDeepCopy(HITLS_Config *destConfig, const HITLS_Config 
 #endif
 #ifdef HITLS_TLS_FEATURE_CUSTOM_EXTENSION
         {CustomExtsDeepCopy},
+#endif
+#ifdef HITLS_TLS_MTC
+        {MtcCfgDeepCopy},
 #endif
     };
 

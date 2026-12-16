@@ -52,7 +52,9 @@ HITLS_X509_StoreCtx *HITLS_X509_StoreCtxNew(void);
 
 /**
  * @ingroup pki
- * @brief Duplicate a StoreCtx (share Store contents, deep copy configuration, leave session state initialized).
+ * @brief Duplicate a StoreCtx, sharing store contents and initializing fresh session state.
+ * @attention The duplicate borrows the same provider library context and attribute string as the original.
+ *            Keep both valid until the original and all duplicates have been freed.
  *
  * @param ctx [IN] The StoreCtx to duplicate.
  * @retval HITLS_X509_StoreCtx *
@@ -63,6 +65,8 @@ HITLS_X509_StoreCtx *HITLS_X509_StoreCtxDup(const HITLS_X509_StoreCtx *ctx);
  * @ingroup pki
  * @brief Create a new X509 store object using the provider mechanism
  *
+ * @attention The store borrows libCtx and attrName. Keep the context valid and the string unchanged
+ *            until the store and all copies created by HITLS_X509_StoreCtxDup have been freed.
  * @param libCtx [IN] Library context from CRYPT_EAL
  * @param attrName [IN] Provider attribute name for capability matching
  *

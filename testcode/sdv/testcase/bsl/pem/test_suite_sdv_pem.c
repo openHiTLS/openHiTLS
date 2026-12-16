@@ -177,6 +177,117 @@ EXIT:
 }
 /* END_CASE */
 
+/**
+ * @test SDV_BSL_PEM_PARSE_FUNC_TC004
+ * @spec  -
+ * @title  Caller-supplied CERTIFICATE PROPERTIES symbol in a multi-block PEM file
+ * @precon  nan
+ * @brief   1. Build a PEM file with a CERTIFICATE PROPERTIES block followed by a CERTIFICATE block
+ *             (draft-ietf-tls-trust-anchor-ids section 6 order).
+ *          2. Decode the properties block with a caller-constructed symbol; check exact DER bytes.
+ *          3. Decode the remaining buffer with the certificate symbol.
+ *          4. Repeat with the block order reversed; extraction must still succeed.
+ * @expect  1. Properties decode succeeds and returns the exact 40-byte payload.
+ *          2. The advanced remainder decodes the certificate block successfully.
+ *          3. Reversed block order also decodes.
+ * @prior  Level 1
+ * @auto  TRUE
+ */
+/* BEGIN_CASE */
+void SDV_BSL_PEM_PARSE_FUNC_TC004(void)
+{
+    /* 40-byte CertificatePropertyList: anchor 44494.3.1.1 + range base 44494.3.1 [1,1] */
+    static const uint8_t expProps[] = {
+        0x00, 0x26, 0x00, 0x00, 0x00, 0x06, 0x82, 0xdb, 0x4e, 0x03, 0x01, 0x01,
+        0x00, 0x01, 0x00, 0x18, 0x00, 0x16, 0x05, 0x82, 0xdb, 0x4e, 0x03, 0x01,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x01
+    };
+    static const char *propsBlock =
+        "-----BEGIN CERTIFICATE PROPERTIES-----\n"
+        "ACYAAAAGgttOAwEBAAEAGAAWBYLbTgMBAAAAAAAAAAEAAAAAAAAAAQ==\n"
+        "-----END CERTIFICATE PROPERTIES-----\n";
+    static const char *certBlock =
+        "-----BEGIN CERTIFICATE-----\n"
+        "MHcCAQEEIAadtjyegBKXLH9xvNDvH24j7cn3PsaNSXSMIVmvJZM7oAoGCCqGSM49\n"
+        "AwEHoUQDQgAEPFKNDGyE7HES1hPd8mXydX4QunGvk37ISPOhXJStzxTt8sWdcEtV\n"
+        "gaXhArNx9Dz8pKIhoGcviy8xML3wPICv9Q==\n"
+        "-----END CERTIFICATE-----\n";
+    char pem[1024];
+    BSL_PEM_Symbol propSym = {"-----BEGIN CERTIFICATE PROPERTIES-----",
+                              "-----END CERTIFICATE PROPERTIES-----"};
+    BSL_PEM_Symbol certSym = {BSL_PEM_CERT_BEGIN_STR, BSL_PEM_CERT_END_STR};
+    uint8_t *asn1 = NULL;
+    uint32_t asn1Len = 0;
+
+    TestMemInit();
+    /* Draft order: properties first, certificate second. */
+    (void)snprintf(pem, sizeof(pem), "%s%s", propsBlock, certBlock);
+    char *next = pem;
+    uint32_t nextLen = (uint32_t)strlen(pem);
+    ASSERT_EQ(BSL_PEM_DecodePemToAsn1(&next, &nextLen, &propSym, &asn1, &asn1Len), BSL_SUCCESS);
+    ASSERT_EQ(asn1Len, (uint32_t)sizeof(expProps));
+    ASSERT_TRUE(memcmp(asn1, expProps, sizeof(expProps)) == 0);
+    BSL_SAL_Free(asn1);
+    asn1 = NULL;
+    /* The advanced remainder holds exactly the certificate block. */
+    ASSERT_EQ(BSL_PEM_DecodePemToAsn1(&next, &nextLen, &certSym, &asn1, &asn1Len), BSL_SUCCESS);
+    /* Block decode consumes through the END marker; only the trailing newline remains. */
+    ASSERT_EQ(nextLen, 1u);
+    ASSERT_TRUE(next[0] == '\n');
+    BSL_SAL_Free(asn1);
+    asn1 = NULL;
+
+    /* Reversed order: certificate first, properties second. */
+    (void)snprintf(pem, sizeof(pem), "%s%s", certBlock, propsBlock);
+    next = pem;
+    nextLen = (uint32_t)strlen(pem);
+    ASSERT_EQ(BSL_PEM_DecodePemToAsn1(&next, &nextLen, &propSym, &asn1, &asn1Len), BSL_SUCCESS);
+    ASSERT_EQ(asn1Len, (uint32_t)sizeof(expProps));
+    ASSERT_TRUE(memcmp(asn1, expProps, sizeof(expProps)) == 0);
+    BSL_SAL_Free(asn1);
+    asn1 = NULL;
+    ASSERT_TRUE(TestIsErrStackEmpty());
+EXIT:
+    BSL_SAL_Free(asn1);
+    return;
+}
+/* END_CASE */
+
+/**
+ * @test SDV_BSL_PEM_PARSE_FUNC_TC005
+ * @spec  -
+ * @title  Absent CERTIFICATE PROPERTIES block yields a distinguishable error
+ * @precon  nan
+ * @brief   1. Build a PEM file containing only a CERTIFICATE block.
+ *          2. Decode with the caller-supplied CERTIFICATE PROPERTIES symbol.
+ * @expect  1. The decoder reports BSL_PEM_SYMBOL_NOT_FOUND, so callers can tell
+ *             "properties absent" apart from decode failures.
+ * @prior  Level 1
+ * @auto  TRUE
+ */
+/* BEGIN_CASE */
+void SDV_BSL_PEM_PARSE_FUNC_TC005(void)
+{
+    BSL_PEM_Symbol propSym = {"-----BEGIN CERTIFICATE PROPERTIES-----",
+                              "-----END CERTIFICATE PROPERTIES-----"};
+    char *pemdata = "-----BEGIN CERTIFICATE-----\n"
+                    "MHcCAQEEIAadtjyegBKXLH9xvNDvH24j7cn3PsaNSXSMIVmvJZM7oAoGCCqGSM49\n"
+                    "AwEHoUQDQgAEPFKNDGyE7HES1hPd8mXydX4QunGvk37ISPOhXJStzxTt8sWdcEtV\n"
+                    "gaXhArNx9Dz8pKIhoGcviy8xML3wPICv9Q==\n"
+                    "-----END CERTIFICATE-----\n";
+    char *next = pemdata;
+    uint32_t nextLen = (uint32_t)strlen(pemdata);
+    uint8_t *asn1 = NULL;
+    uint32_t asn1Len = 0;
+    ASSERT_EQ(BSL_PEM_DecodePemToAsn1(&next, &nextLen, &propSym, &asn1, &asn1Len),
+        BSL_PEM_SYMBOL_NOT_FOUND);
+EXIT:
+    BSL_SAL_Free(asn1);
+    return;
+}
+/* END_CASE */
+
 static int32_t STUB_BSL_BASE64_Encode_LargeOutput(const uint8_t *srcBuf, const uint32_t srcBufLen,
     char *dstBuf, uint32_t *dstBufLen)
 {

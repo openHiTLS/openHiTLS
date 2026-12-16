@@ -181,6 +181,9 @@ option(HITLS_CRYPTO_MAC                                        "MAC" OFF)
 ## Hpke
 option(HITLS_CRYPTO_HPKE                                       "HPKE" OFF)
 
+## Merkle Tree
+option(HITLS_CRYPTO_MERKLE                                     "Merkle Tree" OFF)
+
 ## Kdf
 option(HITLS_CRYPTO_KDF                                        "KDF" OFF)
   option(HITLS_CRYPTO_HKDF                                       "HKDF" OFF)
@@ -482,6 +485,9 @@ option(HITLS_PKI_PKCS12                                        "PKCS12" OFF)
   option(HITLS_PKI_PKCS12_PARSE                                  "PKCS12 Parse" OFF)
 
 ## Info/Print
+## MTC - Merkle Tree Certificate
+option(HITLS_PKI_MTC                                           "MTC Certificate" OFF)
+
 option(HITLS_PKI_INFO                                          "PKI Info" OFF)
   option(HITLS_PKI_INFO_DN_CONF                                  "PKI Info DN Config" OFF)
   option(HITLS_PKI_INFO_DN_HASH                                  "PKI Info DN Hash" OFF)
@@ -494,6 +500,9 @@ option(HITLS_PKI_INFO                                          "PKI Info" OFF)
 option(HITLS_PKI_OCSP                                          "OCSP" OFF)
 
 # --- TLS Features ---
+## TLS MTC - Merkle Tree Certificate
+option(HITLS_TLS_MTC                                           "TLS MTC Support" OFF)
+
 option(HITLS_TLS_PROTO_TLS                                     "TLS Protocol TLS" OFF)
 option(HITLS_TLS_PROTO_TLS_BASIC                               "TLS Protocol TLS Basic" OFF)
 option(HITLS_TLS_PROTO_DTLS                                    "TLS Protocol DTLS" OFF)
@@ -567,6 +576,9 @@ option(HITLS_TLS_FEATURE                                       "TLS Feature" OFF
   option(HITLS_TLS_FEATURE_DTLS_CID                            "TLS Feature DTLS Connection ID (RFC 9146/9147)" OFF)
   option(HITLS_TLS_FEATURE_QUIC_TLS                               "TLS Feature QUIC-TLS push API (RFC 9001)" OFF)
   option(HITLS_TLS_FEATURE_STATUS_REQUEST                          "TLS Feature OCSP Stapling (RFC 6066)" OFF)
+
+## TLS Debug
+option(HITLS_TLS_MSG_DUMP                                      "Enable per-connection handshake message dump callback" OFF)
 
 ## TLS Proto Module
 option(HITLS_TLS_PROTO                                         "TLS Proto Module" OFF)

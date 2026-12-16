@@ -21,6 +21,7 @@
 #include "bsl_err_internal.h"
 #include "hitls_error.h"
 #include "hs_msg.h"
+#include "hs_ctx.h"
 #include "hs_common.h"
 #include "parse_msg.h"
 #include "parse_common.h"
@@ -103,7 +104,7 @@ static int32_t ParseCertExtension(ParsePacket *pkt, CertificateMsg *msg, CERT_It
 #ifdef HITLS_TLS_FEATURE_CUSTOM_EXTENSION
     uint32_t customExtSeenMask = 0;
 #endif
-#if defined(HITLS_TLS_FEATURE_STATUS_REQUEST) && defined(HITLS_TLS_HOST_CLIENT)
+#if (defined(HITLS_TLS_FEATURE_STATUS_REQUEST) && defined(HITLS_TLS_HOST_CLIENT)) || defined(HITLS_TLS_MTC)
     uint64_t extensionTypeMask = 0;
 #endif
     while (offset < certExLen) {
@@ -158,6 +159,32 @@ static int32_t ParseCertExtension(ParsePacket *pkt, CertificateMsg *msg, CERT_It
                 return ret;
             }
             extensionTypeMask |= 1ULL << HS_GetExtensionTypeId(extMsgType);
+        }
+#endif
+#ifdef HITLS_TLS_MTC
+        if (extMsgType == HS_EX_TYPE_TRUST_ANCHORS) {
+            uint32_t extensionId = HS_GetExtensionTypeId(extMsgType);
+            if ((extensionTypeMask & (1ULL << extensionId)) != 0) {
+                BSL_ERR_PUSH_ERROR(HITLS_PARSE_DUPLICATE_EXTENDED_MSG);
+                pkt->ctx->method.sendAlert(pkt->ctx, ALERT_LEVEL_FATAL, ALERT_ILLEGAL_PARAMETER);
+                return HITLS_PARSE_DUPLICATE_EXTENDED_MSG;
+            }
+            if (!pkt->ctx->isClient || pkt->ctx->negotiatedInfo.version != HITLS_VERSION_TLS13 ||
+                pkt->ctx->hsCtx == NULL || !pkt->ctx->hsCtx->extFlag.haveTrustAnchors) {
+                BSL_ERR_PUSH_ERROR(HITLS_PARSE_UNSUPPORTED_EXTENSION);
+                pkt->ctx->method.sendAlert(pkt->ctx, ALERT_LEVEL_FATAL, ALERT_UNSUPPORTED_EXTENSION);
+                return HITLS_PARSE_UNSUPPORTED_EXTENSION;
+            }
+            if (certIndex != 0) {
+                BSL_ERR_PUSH_ERROR(HITLS_PARSE_UNSUPPORTED_EXTENSION);
+                pkt->ctx->method.sendAlert(pkt->ctx, ALERT_LEVEL_FATAL, ALERT_ILLEGAL_PARAMETER);
+                return HITLS_PARSE_UNSUPPORTED_EXTENSION;
+            }
+            if (extMsgLen != 0) {
+                return ParseErrorProcess(pkt->ctx, HITLS_PARSE_INVALID_MSG_LEN, BINLOG_ID15330,
+                    BINGLOG_STR("certificate trust_anchors must be empty"), ALERT_DECODE_ERROR);
+            }
+            extensionTypeMask |= 1ULL << extensionId;
         }
 #endif
 
@@ -300,6 +327,7 @@ int32_t Tls13ParseCertificateReqCtx(ParsePacket *pkt, HS_Msg *hsMsg)
  */
 int32_t Tls13ParseCertificate(TLS_Ctx *ctx, const uint8_t *buf, uint32_t bufLen, HS_Msg *hsMsg)
 {
+    /* MTC certificates (draft-ietf-plants) are standard X.509 and use this same parsing path. */
     CertificateMsg *certMsg = &hsMsg->body.certificate;
     uint32_t offset = 0;
     ParsePacket pkt = {.ctx = ctx, .buf = buf, .bufLen = bufLen, .bufOffset = &offset};

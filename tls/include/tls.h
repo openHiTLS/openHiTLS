@@ -334,6 +334,13 @@ typedef struct {
                                          with the INUSE send slot. cidLen > 0 means the record layer packs it */
     DTLS_CidCtx *cidCtx;                            /* heap 16-slot table, NULL until first post-handshake CID op */
 #endif
+#ifdef HITLS_TLS_MTC
+    bool useMtc;                                   /* MTC negotiated for this connection */
+    bool useLandmark;                              /* Server selected landmark-relative MTC cert */
+    bool peerTrustAnchors;                         /* Peer sent trust_anchors extension */
+    uint8_t *peerTrustAnchorIds;                   /* Peer's trust anchor IDs without list length prefix */
+    uint32_t peerTrustAnchorIdsLen;
+#endif
 } TLS_NegotiatedInfo;
 
 typedef struct {

@@ -1,0 +1,55 @@
+/*
+ * This file is part of the openHiTLS project.
+ *
+ * openHiTLS is licensed under the Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *
+ *     http://license.coscl.org.cn/MulanPSL2
+ *
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
+#ifndef HITLS_FEATURE_CONFIG_H
+#define HITLS_FEATURE_CONFIG_H
+
+#if @HITLS_TLS_MTC_01@
+#ifndef HITLS_TLS_MTC
+#define HITLS_TLS_MTC 1
+#endif
+#endif
+
+#if @HITLS_PKI_MTC_01@
+#ifndef HITLS_PKI_MTC
+#define HITLS_PKI_MTC 1
+#endif
+#endif
+
+#if @HITLS_TLS_MSG_DUMP_01@
+#ifndef HITLS_TLS_MSG_DUMP
+#define HITLS_TLS_MSG_DUMP 1
+#endif
+#endif
+
+#if @HITLS_TLS_FEATURE_INDICATOR_01@
+#ifndef HITLS_TLS_FEATURE_INDICATOR
+#define HITLS_TLS_FEATURE_INDICATOR 1
+#endif
+#endif
+
+#if @HITLS_TLS_CONFIG_CIPHER_SUITE_01@
+#ifndef HITLS_TLS_CONFIG_CIPHER_SUITE
+#define HITLS_TLS_CONFIG_CIPHER_SUITE 1
+#endif
+#endif
+
+#if @HITLS_TLS_CONNECTION_INFO_NEGOTIATION_01@
+#ifndef HITLS_TLS_CONNECTION_INFO_NEGOTIATION
+#define HITLS_TLS_CONNECTION_INFO_NEGOTIATION 1
+#endif
+#endif
+
+#endif /* HITLS_FEATURE_CONFIG_H */

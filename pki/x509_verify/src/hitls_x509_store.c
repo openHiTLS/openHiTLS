@@ -98,7 +98,6 @@ static int32_t X509_SetCA(HITLS_X509_Store *store, HITLS_X509_Cert *cert, bool i
         /* Deep-copy mode shares the caller certificate object with the store by taking one more reference. */
         ret = HITLS_X509_CertCtrl(cert, HITLS_X509_REF_UP, &ref, sizeof(int));
         if (ret != HITLS_PKI_SUCCESS) {
-            BSL_ERR_PUSH_ERROR(ret);
             (void)BSL_SAL_ThreadUnlock(store->rwLock);
             return ret;
         }
@@ -110,7 +109,6 @@ static int32_t X509_SetCA(HITLS_X509_Store *store, HITLS_X509_Cert *cert, bool i
             /* Roll back the reference taken for the store when insertion fails. */
             HITLS_X509_CertFree(cert);
         }
-        BSL_ERR_PUSH_ERROR(ret);
     }
     return ret;
 }
@@ -136,7 +134,6 @@ static int32_t X509_StoreSetCRL(HITLS_X509_Store *store, HITLS_X509_Crl *crl)
     if (ret != BSL_SUCCESS) {
         /* Drop the store reference when the list insertion fails. */
         HITLS_X509_CrlFree(crl);
-        BSL_ERR_PUSH_ERROR(ret);
     }
 EXIT:
     (void)BSL_SAL_ThreadUnlock(store->rwLock);
@@ -178,7 +175,6 @@ static int32_t X509_StoreAddCAPath(HITLS_X509_Store *store, const char *caPath, 
     (void)BSL_SAL_ThreadUnlock(store->rwLock);
     if (ret != BSL_SUCCESS) {
         BSL_SAL_Free(pathCopy);
-        BSL_ERR_PUSH_ERROR(ret);
     }
     return ret;
 }
@@ -318,6 +314,82 @@ int32_t HITLS_X509_StoreUpRef(HITLS_X509_Store *store)
     if (ret != BSL_SUCCESS) {
         BSL_ERR_PUSH_ERROR(ret);
     }
+    return ret;
+}
+
+int32_t HITLS_X509_StoreClone(HITLS_X509_Store *src, HITLS_X509_Store **dstOut)
+{
+    if (src == NULL || dstOut == NULL) {
+        BSL_ERR_PUSH_ERROR(HITLS_X509_ERR_INVALID_PARAM);
+        return HITLS_X509_ERR_INVALID_PARAM;
+    }
+    HITLS_X509_Store *dst = HITLS_X509_StoreNew();
+    if (dst == NULL) {
+        BSL_ERR_PUSH_ERROR(BSL_MALLOC_FAIL);
+        return BSL_MALLOC_FAIL;
+    }
+    int32_t ret = BSL_SAL_ThreadReadLock(src->rwLock);
+    if (ret != BSL_SUCCESS) {
+        BSL_ERR_PUSH_ERROR(ret);
+        HITLS_X509_StoreFree(dst);
+        return ret;
+    }
+    for (BslListNode *node = BSL_LIST_FirstNode(src->certs); node != NULL;
+         node = BSL_LIST_GetNextNode(src->certs, node)) {
+        HITLS_X509_Cert *cert = (HITLS_X509_Cert *)BSL_LIST_GetData(node);
+        int ref = 0;
+        ret = HITLS_X509_CertCtrl(cert, HITLS_X509_REF_UP, &ref, sizeof(int));
+        if (ret != HITLS_PKI_SUCCESS) {
+            goto ERR;
+        }
+        ret = BSL_LIST_AddElement(dst->certs, cert, BSL_LIST_POS_END);
+        if (ret != BSL_SUCCESS) {
+            HITLS_X509_CertFree(cert);
+            goto ERR;
+        }
+    }
+    for (BslListNode *node = BSL_LIST_FirstNode(src->crls); node != NULL;
+         node = BSL_LIST_GetNextNode(src->crls, node)) {
+        HITLS_X509_Crl *crl = (HITLS_X509_Crl *)BSL_LIST_GetData(node);
+        int ref = 0;
+        ret = HITLS_X509_CrlCtrl(crl, HITLS_X509_REF_UP, &ref, sizeof(int));
+        if (ret != HITLS_PKI_SUCCESS) {
+            goto ERR;
+        }
+        ret = BSL_LIST_AddElement(dst->crls, crl, BSL_LIST_POS_END);
+        if (ret != BSL_SUCCESS) {
+            HITLS_X509_CrlFree(crl);
+            goto ERR;
+        }
+    }
+#ifdef HITLS_PKI_X509_VFY_LOCATION
+    for (BslListNode *node = BSL_LIST_FirstNode(src->caPaths); node != NULL;
+         node = BSL_LIST_GetNextNode(src->caPaths, node)) {
+        const char *path = (const char *)BSL_LIST_GetData(node);
+        if (path == NULL) {
+            continue;
+        }
+        size_t pathLen = strlen(path);
+        char *pathCopy = (char *)BSL_SAL_Calloc(pathLen + 1u, sizeof(char));
+        if (pathCopy == NULL) {
+            ret = BSL_MALLOC_FAIL;
+            BSL_ERR_PUSH_ERROR(ret);
+            goto ERR;
+        }
+        (void)memcpy(pathCopy, path, pathLen);
+        ret = BSL_LIST_AddElement(dst->caPaths, pathCopy, BSL_LIST_POS_END);
+        if (ret != BSL_SUCCESS) {
+            BSL_SAL_Free(pathCopy);
+            goto ERR;
+        }
+    }
+#endif
+    (void)BSL_SAL_ThreadUnlock(src->rwLock);
+    *dstOut = dst;
+    return HITLS_PKI_SUCCESS;
+ERR:
+    (void)BSL_SAL_ThreadUnlock(src->rwLock);
+    HITLS_X509_StoreFree(dst);
     return ret;
 }
 
@@ -516,7 +588,6 @@ int32_t HITLS_X509_StoreFindIssuerInTrust(HITLS_X509_Store *store, HITLS_X509_St
                 (void)BSL_SAL_ThreadUnlock(store->rwLock);
                 BSL_SAL_Free(pathCopy);
                 BSL_LIST_FREE(caPathList, (BSL_LIST_PFUNC_FREE)BSL_SAL_Free);
-                BSL_ERR_PUSH_ERROR(ret);
                 return ret;
             }
         }
@@ -566,7 +637,6 @@ int32_t HITLS_X509_StoreGetCrlList(HITLS_X509_Store *store, HITLS_X509_List **cr
         if (ret != BSL_SUCCESS) {
             /* Undo the retained reference when we fail to append the CRL into the snapshot list. */
             HITLS_X509_CrlFree(crl);
-            BSL_ERR_PUSH_ERROR(ret);
             goto EXIT;
         }
     }

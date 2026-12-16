@@ -280,6 +280,13 @@ BslOidInfo g_oidTable[] = {
     {{9, "\52\206\110\206\367\15\1\11\64", BSL_OID_GLOBAL},
      "algorithmProtection",
      BSL_CID_PKCS9_AT_ALGORITHM_PROTECTION},
+#ifdef HITLS_PKI_MTC
+    {{8, "\53\6\1\5\5\7\6\103", BSL_OID_GLOBAL}, "id-alg-mtcProof", BSL_CID_MTC_PROOF},
+    {{8, "\53\6\1\5\5\7\1\46", BSL_OID_GLOBAL}, "id-pe-mtcCertificationAuthority-SHA256",
+     BSL_CID_PE_MTC_CA_SHA256},
+    {{8, "\53\6\1\5\5\7\31\3", BSL_OID_GLOBAL}, "id-rdna-trustAnchorID", BSL_CID_RDNA_TRUST_ANCHOR_ID},
+    {{8, "\53\6\1\5\5\7\6\44", BSL_OID_GLOBAL}, "id-alg-unsigned", BSL_CID_ALG_UNSIGNED},
+#endif
 };
 
 uint32_t g_tableSize = (uint32_t)sizeof(g_oidTable) / sizeof(g_oidTable[0]);

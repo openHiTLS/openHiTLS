@@ -50,6 +50,7 @@ typedef struct CertMgrCtxInner CERT_MgrCtx;
 
 typedef struct TlsSessionManager TLS_SessionMgr;
 
+
 /**
 * @ingroup  config
 * @brief    DTLS 1.0
@@ -303,6 +304,13 @@ typedef struct TlsConfig {
     void *staplingCbArg;                /* user data of staplingCb */
 #endif
     bool noQueryMtu;                    /* Don't query the mtu from bio */
+
+#ifdef HITLS_TLS_MTC
+    bool isMtcSupport;                  /* Whether MTC is enabled */
+    uint8_t *requestedTrustAnchorIds;   /* Client: requested trust anchor IDs (inner list format) */
+    uint32_t requestedTrustAnchorIdsLen;
+    bool hasRequestedTrustAnchors;      /* true when client configured requested IDs (including empty query) */
+#endif
 } TLS_Config;
 
 #define LIBCTX_FROM_CONFIG(config) (((config) == NULL) ? NULL : (config)->libCtx)

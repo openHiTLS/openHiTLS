@@ -367,6 +367,46 @@ static int32_t DecSessObjTicket(HITLS_Session *sess, SessionObjType type, const 
     return HITLS_SUCCESS;
 }
 
+#ifdef HITLS_TLS_MTC
+static int32_t DecSessObjMtcMode(HITLS_Session *sess, SessionObjType type, const uint8_t *data, uint32_t length,
+    uint32_t *readLen)
+{
+    /* SESS_OBJ_MTC_MODE is only valid for TLS 1.3 standalone or landmark sessions. */
+    if (sess->version != HITLS_VERSION_TLS13) {
+        BSL_ERR_PUSH_ERROR(HITLS_SESS_ERR_DECODE_TICKET);
+        BSL_LOG_BINLOG_FIXLEN(BINLOG_ID16009, BSL_LOG_LEVEL_ERR, BSL_LOG_BINLOG_TYPE_RUN,
+            "decode session mtc mode fail. version 0x%x", (uint32_t)sess->version, 0, 0, 0);
+        return HITLS_SESS_ERR_DECODE_TICKET;
+    }
+
+    uint32_t tlvLen = BSL_ByteToUint32(&data[sizeof(uint32_t)]);
+    if (tlvLen != sizeof(uint8_t) || tlvLen > length - TLV_HEADER_LENGTH) {
+        BSL_ERR_PUSH_ERROR(HITLS_SESS_ERR_DECODE_TICKET);
+        BSL_LOG_BINLOG_FIXLEN(BINLOG_ID16009, BSL_LOG_LEVEL_ERR, BSL_LOG_BINLOG_TYPE_RUN,
+            "decode session mtc mode length fail. tlvLen = %u", tlvLen, 0, 0, 0);
+        return HITLS_SESS_ERR_DECODE_TICKET;
+    }
+
+    uint8_t mode = SESS_MTC_MODE_X509;
+    BSL_Tlv tlv = {0, (uint32_t)sizeof(mode), &mode};
+    int32_t ret = BSL_TLV_Parse(type, data, length, &tlv, readLen);
+    if (ret != BSL_SUCCESS) {
+        BSL_LOG_BINLOG_FIXLEN(BINLOG_ID16009, BSL_LOG_LEVEL_ERR, BSL_LOG_BINLOG_TYPE_RUN,
+            "decode session mtc mode fail. ret %d", ret, 0, 0, 0);
+        return HITLS_SESS_ERR_DECODE_TICKET;
+    }
+    if (tlv.length != sizeof(mode) ||
+        (mode != SESS_MTC_MODE_STANDALONE && mode != SESS_MTC_MODE_LANDMARK)) {
+        BSL_ERR_PUSH_ERROR(HITLS_SESS_ERR_DECODE_TICKET);
+        BSL_LOG_BINLOG_FIXLEN(BINLOG_ID16009, BSL_LOG_LEVEL_ERR, BSL_LOG_BINLOG_TYPE_RUN,
+            "decode session mtc mode value fail. mode %u", (uint32_t)mode, 0, 0, 0);
+        return HITLS_SESS_ERR_DECODE_TICKET;
+    }
+    sess->mtcMode = mode;
+    return HITLS_SUCCESS;
+}
+#endif
+
 /*
  * Decoding function list.
  * Ensure that the sequence of decode and encode types is the same.
@@ -387,6 +427,9 @@ static const SessObjDecFunc OBJ_LIST[] = {
     {SESS_OBJ_VERIFY_RESULT, DecSessObjVerifyResult},
     {SESS_OBJ_AGE_ADD, DecSessObjTicketAgeAdd},
     {SESS_OBJ_TICKET, DecSessObjTicket},
+#ifdef HITLS_TLS_MTC
+    {SESS_OBJ_MTC_MODE, DecSessObjMtcMode},
+#endif
 };
 
 int32_t SESS_Decode(HITLS_Session *sess, const uint8_t *data, uint32_t length)
@@ -398,6 +441,11 @@ int32_t SESS_Decode(HITLS_Session *sess, const uint8_t *data, uint32_t length)
         return HITLS_INTERNAL_EXCEPTION;
     }
 
+#ifdef HITLS_TLS_MTC
+    /* Default to normal X.509 when SESS_OBJ_MTC_MODE is omitted, including on session reuse. */
+    sess->mtcMode = SESS_MTC_MODE_X509;
+#endif
+
     int32_t ret;
     uint32_t index;
     const uint8_t *curPos = data;
@@ -405,10 +453,15 @@ int32_t SESS_Decode(HITLS_Session *sess, const uint8_t *data, uint32_t length)
     uint32_t readLen = 0;
 
     for (index = 0; index < sizeof(OBJ_LIST) / sizeof(SessObjDecFunc); index++) {
-        /* SESS_OBJ_TICKET was appended to the format.  Reaching the exact end
-         * only at this optional trailing object keeps older encodings readable
-         * without accepting a truncated mandatory prefix. */
-        if (offset == length && OBJ_LIST[index].type == SESS_OBJ_TICKET) {
+        /* SESS_OBJ_TICKET and (when enabled) SESS_OBJ_MTC_MODE are optional
+         * trailing objects. Reaching the exact end only at these optional tail
+         * start points keeps older and normal X.509 encodings readable without
+         * accepting a truncated mandatory prefix. */
+        bool isOptionalTail = (OBJ_LIST[index].type == SESS_OBJ_TICKET);
+#ifdef HITLS_TLS_MTC
+        isOptionalTail = isOptionalTail || (OBJ_LIST[index].type == SESS_OBJ_MTC_MODE);
+#endif
+        if (offset == length && isOptionalTail) {
             break;
         }
         if (length - offset < TLV_HEADER_LENGTH) {

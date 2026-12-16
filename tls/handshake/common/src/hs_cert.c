@@ -17,6 +17,7 @@
 #include "bsl_err_internal.h"
 #include "bsl_hash.h"
 #include "bsl_list.h"
+#include "bsl_sal.h"
 
 #include "tls_binlog_id.h"
 #include "tls_config.h"
@@ -27,6 +28,7 @@
 #include "cert.h"
 #include "cert_mgr.h"
 #include "security.h"
+#include "hs_ctx.h"
 #include "hs_common.h"
 #include "hs_cert.h"
 
@@ -239,23 +241,60 @@ static int32_t CheckCertTypeAndSignScheme(HITLS_Ctx *ctx, const CERT_ExpectInfo 
     return ret;
 }
 
-int32_t HS_CheckCertInfo(HITLS_Ctx *ctx, const CERT_ExpectInfo *expectCertInfo, HITLS_CERT_X509 *cert,
-    bool isNegotiateSignAlgo, bool signCheck)
+#ifdef HITLS_TLS_FEATURE_SECURITY
+static int32_t CheckCertKeySecbits(HITLS_Ctx *ctx, HITLS_CERT_X509 *cert, HITLS_CERT_Key *key, bool sendAlert)
 {
+    if (sendAlert) {
+        return SAL_CERT_CheckKeySecbits(ctx, cert, key);
+    }
+    int32_t secBits = 0;
+    HITLS_Config *config = &ctx->config.tlsConfig;
+#ifdef HITLS_TLS_MTC
+    int32_t ret = SAL_CERT_KeyCtrlSilent(config, key, CERT_KEY_CTRL_GET_SECBITS, NULL, (void *)&secBits);
+#else
+    int32_t ret = SAL_CERT_KeyCtrl(config, key, CERT_KEY_CTRL_GET_SECBITS, NULL, (void *)&secBits);
+#endif
+    if (ret != HITLS_SUCCESS) {
+        return ret;
+    }
+    if (SECURITY_CfgCheck(config, HITLS_SECURITY_SECOP_EE_KEY, secBits, 0, cert) != SECURITY_SUCCESS) {
+        return HITLS_CERT_ERR_EE_KEY_WITH_INSECURE_SECBITS;
+    }
+    return HITLS_SUCCESS;
+}
+#endif
+
+static int32_t CheckCertInfoInternal(HITLS_Ctx *ctx, const CERT_ExpectInfo *expectCertInfo, HITLS_CERT_X509 *cert,
+    bool isNegotiateSignAlgo, bool signCheck, bool sendSecAlert)
+{
+    (void)sendSecAlert;
     HITLS_Config *config = &ctx->config.tlsConfig;
     CERT_MgrCtx *mgrCtx = config->certMgrCtx;
     HITLS_CERT_Key *pubkey = NULL;
-    int32_t ret = SAL_CERT_X509Ctrl(config, cert, CERT_CTRL_GET_PUB_KEY, NULL, (void *)&pubkey);
-    if (ret != HITLS_SUCCESS) {
-        return RETURN_ERROR_NUMBER_PROCESS(ret, BINLOG_ID15040, "get pubkey fail");
+    int32_t ret;
+#ifdef HITLS_TLS_MTC
+    if (!sendSecAlert) {
+        ret = SAL_CERT_X509CtrlSilent(config, cert, CERT_CTRL_GET_PUB_KEY, NULL, (void *)&pubkey);
+        if (ret != HITLS_SUCCESS) {
+            return ret;
+        }
+    } else
+#endif
+    {
+        ret = SAL_CERT_X509Ctrl(config, cert, CERT_CTRL_GET_PUB_KEY, NULL, (void *)&pubkey);
+        if (ret != HITLS_SUCCESS) {
+            return RETURN_ERROR_NUMBER_PROCESS(ret, BINLOG_ID15040, "get pubkey fail");
+        }
     }
 
     do {
 #ifdef HITLS_TLS_FEATURE_SECURITY
-        ret = SAL_CERT_CheckKeySecbits(ctx, cert, pubkey);
+        ret = CheckCertKeySecbits(ctx, cert, pubkey, sendSecAlert);
         if (ret != HITLS_SUCCESS) {
-            BSL_LOG_BINLOG_FIXLEN(BINLOG_ID16307, BSL_LOG_LEVEL_ERR, BSL_LOG_BINLOG_TYPE_RUN,
-                "CheckKeySecbits fail", 0, 0, 0, 0);
+            if (sendSecAlert) {
+                BSL_LOG_BINLOG_FIXLEN(BINLOG_ID16307, BSL_LOG_LEVEL_ERR, BSL_LOG_BINLOG_TYPE_RUN,
+                    "CheckKeySecbits fail", 0, 0, 0, 0);
+            }
             break;
         }
 #endif
@@ -268,6 +307,12 @@ int32_t HS_CheckCertInfo(HITLS_Ctx *ctx, const CERT_ExpectInfo *expectCertInfo, 
 
     SAL_CERT_KeyFree(mgrCtx, pubkey);
     return ret;
+}
+
+int32_t HS_CheckCertInfo(HITLS_Ctx *ctx, const CERT_ExpectInfo *expectCertInfo, HITLS_CERT_X509 *cert,
+    bool isNegotiateSignAlgo, bool signCheck)
+{
+    return CheckCertInfoInternal(ctx, expectCertInfo, cert, isNegotiateSignAlgo, signCheck, true);
 }
 
 static int32_t CheckLocalChainSigAlg(HITLS_Ctx *ctx, HITLS_CERT_X509 *eeCert,
@@ -292,18 +337,21 @@ static int32_t CheckLocalChainSigAlg(HITLS_Ctx *ctx, HITLS_CERT_X509 *eeCert,
         return ret;
     }
     for (uint32_t i = 0; i < certNum; i++) {
+#ifdef HITLS_TLS_MTC
+        if (i > 0 && SAL_CERT_IsMtcCertificate(config, certList[i])) {
+            ret = HITLS_CERT_ERR_CHAIN_SIG_ALG_MISMATCH;
+            break;
+        }
+#endif
         ret = SAL_CERT_CheckChainSigAlg(ctx, certList[i], NULL, allowList, allowListSize);
         if (ret != HITLS_SUCCESS) {
-            for (uint32_t j = 0; j < certNum; j++) {
-                SAL_CERT_X509Free(certList[j]);
-            }
-            return ret;
+            break;
         }
     }
-    for (uint32_t j = 0; j < certNum; j++) {
-        SAL_CERT_X509Free(certList[j]);
+    for (uint32_t index = 0; index < certNum; index++) {
+        SAL_CERT_X509Free(certList[index]);
     }
-    return HITLS_SUCCESS;
+    return ret;
 }
 
 /*
@@ -393,6 +441,13 @@ static int32_t SelectCertBySignScheme(HITLS_Ctx *ctx, CERT_ExpectInfo *info)
         if (ret != HITLS_SUCCESS || certPair == NULL || certPair->cert == NULL || certPair->privateKey == NULL) {
             continue;
         }
+#ifdef HITLS_TLS_MTC
+        if ((!ctx->isClient || ctx->negotiatedInfo.version != HITLS_VERSION_TLS13 ||
+            !ctx->config.tlsConfig.isMtcSupport) &&
+            SAL_CERT_IsMtcCertificate(&ctx->config.tlsConfig, certPair->cert)) {
+            continue;
+        }
+#endif
         uint16_t *tmpsignSchemeList = info->signSchemeList;
         uint32_t tmpSignSchemeNum = info->signSchemeNum;
         uint16_t signScheme = baseSignAlgorithms[i];
@@ -437,11 +492,31 @@ static int32_t SelectCertByInfo(HITLS_Ctx *ctx, CERT_ExpectInfo *info)
         uint32_t keyType = (uint32_t)BSL_HASH_HashIterKey(certPairs, it);
         uintptr_t ptr = BSL_HASH_IterValue(certPairs, it);
         CERT_Pair *certPair = (CERT_Pair *)ptr;
+#ifdef HITLS_TLS_MTC
+        /*
+         * MTC certs live in synthetic keyType slots and must only be chosen via the MTC
+         * negotiation path (SelectMtcCert). Skip them here so this generic fallback never
+         * presents an MTC certificate as if it were a plain X.509 cert.
+         */
+        if (keyType == (uint32_t)TLS_CERT_KEY_TYPE_MTC_STANDALONE ||
+            keyType == (uint32_t)TLS_CERT_KEY_TYPE_MTC_LANDMARK) {
+            it = BSL_HASH_IterNext(certPairs, it);
+            continue;
+        }
+#endif
         if (certPair == NULL || certPair->cert == NULL || certPair->privateKey == NULL ||
             CheckCertType(info->certType, keyType) != HITLS_SUCCESS) {
             it = BSL_HASH_IterNext(certPairs, it);
             continue;
         }
+#ifdef HITLS_TLS_MTC
+        if ((!ctx->isClient || ctx->negotiatedInfo.version != HITLS_VERSION_TLS13 ||
+            !ctx->config.tlsConfig.isMtcSupport) &&
+            SAL_CERT_IsMtcCertificate(&ctx->config.tlsConfig, certPair->cert)) {
+            it = BSL_HASH_IterNext(certPairs, it);
+            continue;
+        }
+#endif
         ret = HS_CheckCertInfo(ctx, info, certPair->cert, true, true);
         if (ret != HITLS_SUCCESS) {
             it = BSL_HASH_IterNext(certPairs, it);
@@ -463,6 +538,92 @@ static int32_t SelectCertByInfo(HITLS_Ctx *ctx, CERT_ExpectInfo *info)
     return HITLS_CERT_ERR_SELECT_CERTIFICATE;
 }
 
+#ifdef HITLS_TLS_MTC
+HITLS_MTC_LOCAL bool HS_IsMtcTrustAnchorMatched(const HITLS_Ctx *ctx)
+{
+    return (ctx != NULL && ctx->hsCtx != NULL && ctx->hsCtx->mtcTrustAnchorMatched);
+}
+
+static uint32_t ProbeUsableMtcSlots(HITLS_Ctx *ctx, CERT_MgrCtx *mgrCtx, const CERT_ExpectInfo *info)
+{
+    static const struct {
+        uint32_t keyType;
+        uint32_t slotBit;
+    } kSlots[] = {
+        {(uint32_t)TLS_CERT_KEY_TYPE_MTC_LANDMARK, TLS_MTC_SLOT_BIT_LANDMARK},
+        {(uint32_t)TLS_CERT_KEY_TYPE_MTC_STANDALONE, TLS_MTC_SLOT_BIT_STANDALONE},
+    };
+    uint32_t mask = 0;
+    for (uint32_t i = 0; i < sizeof(kSlots) / sizeof(kSlots[0]); i++) {
+        CERT_Pair *pair = NULL;
+        if (BSL_HASH_At(mgrCtx->certPairs, (uintptr_t)kSlots[i].keyType, (uintptr_t *)&pair) != HITLS_SUCCESS ||
+            pair == NULL || pair->cert == NULL || pair->privateKey == NULL) {
+            continue;
+        }
+        SAL_CERT_ErrSnapshot errSnap;
+        SAL_CERT_ErrStackSave(&errSnap);
+#ifdef HITLS_TLS_FEATURE_SECURITY
+        if (CheckCertKeySecbits(ctx, pair->cert, pair->privateKey, false) != HITLS_SUCCESS) {
+            SAL_CERT_ErrStackRestore(&errSnap);
+            continue;
+        }
+#endif
+        if (CheckCertInfoInternal(ctx, info, pair->cert, false, true, false) == HITLS_SUCCESS) {
+            mask |= kSlots[i].slotBit;
+        }
+        SAL_CERT_ErrStackRestore(&errSnap);
+    }
+    return mask;
+}
+
+/*
+ * Server-side certificate selection when client offered trust_anchors and MTC is enabled.
+ * Computes usable MTC slots for this handshake once (shared with PackServerTrustAnchors),
+ * selects landmark or standalone if matched, or falls back to X.509 while preserving
+ * peerTrustAnchorIds and mtcUsableSlotMask.
+ */
+static int32_t SelectMtcCert(HITLS_Ctx *ctx, CERT_MgrCtx *mgrCtx, CERT_ExpectInfo *info)
+{
+    uint32_t usableMask = ProbeUsableMtcSlots(ctx, mgrCtx, info);
+    if (ctx->hsCtx != NULL) {
+        ctx->hsCtx->mtcUsableSlotMask = usableMask;
+        ctx->hsCtx->mtcTrustAnchorMatched = false;
+    }
+
+    uint32_t want = SAL_CERT_MtcSelectSlot(mgrCtx, usableMask,
+        ctx->negotiatedInfo.peerTrustAnchorIds, ctx->negotiatedInfo.peerTrustAnchorIdsLen);
+    if (want != 0) {
+        CERT_Pair *certPair = NULL;
+        int32_t ret = BSL_HASH_At(mgrCtx->certPairs, (uintptr_t)want, (uintptr_t *)&certPair);
+        if (ret == HITLS_SUCCESS && certPair != NULL && certPair->cert != NULL && certPair->privateKey != NULL) {
+            SAL_CERT_ErrSnapshot errSnap;
+            SAL_CERT_ErrStackSave(&errSnap);
+            ret = CheckCertInfoInternal(ctx, info, certPair->cert, true, true, false);
+            SAL_CERT_ErrStackRestore(&errSnap);
+            if (ret == HITLS_SUCCESS) {
+                mgrCtx->currentCertKeyType = want;
+                ctx->negotiatedInfo.useMtc = true;
+                ctx->negotiatedInfo.useLandmark = (want == (uint32_t)TLS_CERT_KEY_TYPE_MTC_LANDMARK);
+                if (ctx->hsCtx != NULL) {
+                    ctx->hsCtx->mtcTrustAnchorMatched = true;
+                }
+                return HITLS_SUCCESS;
+            }
+        }
+    }
+
+    BSL_LOG_BINLOG_FIXLEN(BINLOG_ID17447, BSL_LOG_LEVEL_INFO, BSL_LOG_BINLOG_TYPE_RUN,
+        "Client trust anchors do not overlap any usable MTC candidate path; falling back to X.509.",
+        0, 0, 0, 0);
+    ctx->negotiatedInfo.useMtc = false;
+    ctx->negotiatedInfo.useLandmark = false;
+    if (ctx->hsCtx != NULL) {
+        ctx->hsCtx->mtcTrustAnchorMatched = false;
+    }
+    return HITLS_CERT_ERR_SELECT_CERTIFICATE;
+}
+#endif /* HITLS_TLS_MTC */
+
 int32_t HS_SelectCertByInfo(HITLS_Ctx *ctx, CERT_ExpectInfo *info)
 {
     int32_t ret = HITLS_SUCCESS;
@@ -470,6 +631,23 @@ int32_t HS_SelectCertByInfo(HITLS_Ctx *ctx, CERT_ExpectInfo *info)
     if (mgrCtx == NULL) {
         return RETURN_ERROR_NUMBER_PROCESS(HITLS_UNREGISTERED_CALLBACK, BINLOG_ID16313, "unregistered callback");
     }
+#ifdef HITLS_TLS_MTC
+    if (ctx->isClient == false) {
+        ctx->negotiatedInfo.useMtc = false;
+        ctx->negotiatedInfo.useLandmark = false;
+        if (ctx->hsCtx != NULL) {
+            ctx->hsCtx->mtcUsableSlotMask = 0;
+            ctx->hsCtx->mtcTrustAnchorMatched = false;
+        }
+        if (ctx->negotiatedInfo.version == HITLS_VERSION_TLS13 &&
+            ctx->config.tlsConfig.isMtcSupport && ctx->negotiatedInfo.peerTrustAnchors) {
+            if (SelectMtcCert(ctx, mgrCtx, info) == HITLS_SUCCESS) {
+                return HITLS_SUCCESS;
+            }
+            /* fall through to standard X.509 selection below */
+        }
+    }
+#endif /* HITLS_TLS_MTC */
 #ifdef HITLS_TLS_PROTO_TLCP11
     if (ctx->negotiatedInfo.version == HITLS_VERSION_TLCP_DTLCP11) {
         ret = TlcpSelectCertByInfo(ctx, info);
@@ -479,6 +657,15 @@ int32_t HS_SelectCertByInfo(HITLS_Ctx *ctx, CERT_ExpectInfo *info)
         ret = SelectCertByInfo(ctx, info);
     }
     if (ret == HITLS_SUCCESS) {
+#ifdef HITLS_TLS_MTC
+        if (!ctx->isClient) {
+            ctx->negotiatedInfo.useMtc = false;
+            ctx->negotiatedInfo.useLandmark = false;
+            if (ctx->hsCtx != NULL) {
+                ctx->hsCtx->mtcTrustAnchorMatched = false;
+            }
+        }
+#endif
         return ret;
     }
     BSL_LOG_BINLOG_FIXLEN(BINLOG_ID16151, BSL_LOG_LEVEL_INFO, BSL_LOG_BINLOG_TYPE_RUN,

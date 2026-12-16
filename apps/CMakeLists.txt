@@ -37,6 +37,7 @@ target_include_directories(_hitls_apps
         ${PROJECT_SOURCE_DIR}/bsl/conf/include
         ${PROJECT_SOURCE_DIR}/bsl/print/include
         ${PROJECT_SOURCE_DIR}/bsl/list/include
+        ${PROJECT_SOURCE_DIR}/bsl/err/include
         ${PROJECT_SOURCE_DIR}/bsl/asn1/include
         ${PROJECT_SOURCE_DIR}/bsl/buffer/include
         ${PROJECT_SOURCE_DIR}/bsl/sal/include

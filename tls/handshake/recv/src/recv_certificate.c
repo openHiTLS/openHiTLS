@@ -452,6 +452,7 @@ static int32_t ProcessEmptyCert(TLS_Ctx *ctx)
         "peer certificate is needed!", ALERT_CERTIFICATE_REQUIRED);
 }
 
+
 int32_t Tls13RecvCertificateProcess(TLS_Ctx *ctx, const HS_Msg *msg)
 {
     const CertificateMsg *certs = &msg->body.certificate;
@@ -459,6 +460,10 @@ int32_t Tls13RecvCertificateProcess(TLS_Ctx *ctx, const HS_Msg *msg)
     if (ctx->isClient == false) {
         ctx->plainAlertForbid = true;
     }
+
+    /* MTC certificates (draft-ietf-plants) are standard X.509 and verified
+     * through the normal X.509 chain verification path via SAL_CERT_VerifyCertChain,
+     * which detects id-alg-mtcProof and invokes HITLS_MTC_VerifyCertPlants. */
 
     int32_t ret = HS_CheckReceivedExtension(
         ctx, CERTIFICATE, certs->extensionTypeMask, HS_EX_TYPE_TLS1_3_ALLOWED_OF_CERTIFICATE);
@@ -505,11 +510,20 @@ int32_t Tls13RecvCertificateProcess(TLS_Ctx *ctx, const HS_Msg *msg)
 #ifdef HITLS_TLS_PROTO_DFX_INFO
             ctx->method.sendAlert(ctx, ALERT_LEVEL_FATAL, GetAlertfromX509Err(ctx->peerInfo.verifyResult));
 #else
-            ctx->method.sendAlert(ctx, ALERT_LEVEL_FATAL, ALERT_BAD_CERTIFICATE); 
+            ctx->method.sendAlert(ctx, ALERT_LEVEL_FATAL, ALERT_BAD_CERTIFICATE);
 #endif
             return ret;
         }
     }
+
+#ifdef HITLS_TLS_MTC
+    if (ctx->isClient && ctx->hsCtx->peerCert != NULL) {
+        ctx->negotiatedInfo.useMtc = (ctx->negotiatedInfo.version == HITLS_VERSION_TLS13) &&
+            ctx->config.tlsConfig.isMtcSupport &&
+            SAL_CERT_IsMtcCertificate(&ctx->config.tlsConfig, ctx->hsCtx->peerCert->cert);
+        ctx->negotiatedInfo.useLandmark = false;
+    }
+#endif
 
 #if defined(HITLS_TLS_FEATURE_STATUS_REQUEST) && defined(HITLS_TLS_HOST_CLIENT)
     /* The Certificate message is fully processed and verified, and the

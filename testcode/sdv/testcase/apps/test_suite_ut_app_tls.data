@@ -63,3 +63,21 @@ UT_HITLS_APP_TlsPskOption_TC004:
 
 UT_HITLS_APP_TlsPskOption_TC005 accepts valid PSK length boundaries
 UT_HITLS_APP_TlsPskOption_TC005:
+
+UT_HITLS_APP_MtcThreeEntryConsistency_TC001 verifies PEM, CLI (ConfigureMtcServer), and API MTC rule consistency
+UT_HITLS_APP_MtcThreeEntryConsistency_TC001:
+
+UT_HITLS_APP_MtcClientTrustAndOwnership_TC001 verifies MTC client CA classification, non-masking, and trust-store lifecycle
+UT_HITLS_APP_MtcClientTrustAndOwnership_TC001:
+
+UT_HITLS_APP_MtcServerAndAnchorOpt_TC001 verifies s_client --mtc_anchor_id validation and ConfigureMtcServer conflict/advertising rules
+UT_HITLS_APP_MtcServerAndAnchorOpt_TC001:
+
+UT_HITLS_APP_MtcTrustedSubtreeJson_TC001 verifies strict RFC 8259 JSON parsing and identity/hex/range validation for MTC subtrees
+UT_HITLS_APP_MtcTrustedSubtreeJson_TC001:
+
+UT_HITLS_APP_ServerMsgCbAndResponse_TC001 verifies s_server registers msgCb only with -msg and never returns embedded demo HTML
+UT_HITLS_APP_ServerMsgCbAndResponse_TC001:
+
+UT_HITLS_APP_PkiErrStackAndClone_TC001 verifies single-push error discipline and exact clone status propagation across StoreClone, X.509 extensions, CSR, and CRL
+UT_HITLS_APP_PkiErrStackAndClone_TC001:

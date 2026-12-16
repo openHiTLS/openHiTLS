@@ -431,6 +431,37 @@ static int32_t EncSessObjTicket(const HITLS_Session *sess, SessionObjType type, 
     return HITLS_SUCCESS;
 }
 
+#ifdef HITLS_TLS_MTC
+static int32_t EncSessObjMtcMode(const HITLS_Session *sess, SessionObjType type, uint8_t *data, uint32_t length,
+    uint32_t *encLen)
+{
+    /*
+     * MTC is TLS 1.3-only. Omit SESS_OBJ_MTC_MODE for non-TLS 1.3 and normal
+     * X.509 sessions so normal encodings remain identical across MTC ON/OFF.
+     */
+    if (sess->version != HITLS_VERSION_TLS13 || sess->mtcMode == SESS_MTC_MODE_X509) {
+        return HITLS_SUCCESS;
+    }
+    if (sess->mtcMode != SESS_MTC_MODE_STANDALONE && sess->mtcMode != SESS_MTC_MODE_LANDMARK) {
+        if (data != NULL) {
+            BSL_ERR_PUSH_ERROR(HITLS_INVALID_INPUT);
+            BSL_LOG_BINLOG_FIXLEN(BINLOG_ID16008, BSL_LOG_LEVEL_ERR, BSL_LOG_BINLOG_TYPE_RUN,
+                "encode session mtc mode fail. invalid mode %u", (uint32_t)sess->mtcMode, 0, 0, 0);
+        }
+        return HITLS_INVALID_INPUT;
+    }
+    uint8_t mode = sess->mtcMode;
+    BSL_Tlv tlv = {type, (uint32_t)sizeof(mode), &mode};
+
+    if (data == NULL) {
+        /* If the input parameter is NULL, return the length after encoding. */
+        *encLen = sizeof(tlv.type) + sizeof(tlv.length) + tlv.length;
+        return HITLS_SUCCESS;
+    }
+    return BSL_TLV_Pack(&tlv, data, length, encLen);
+}
+#endif
+
 /*
  * Encoding function list.
  * Ensure that the sequence of decode and encode types is the same.
@@ -451,6 +482,9 @@ static const SessObjEncFunc OBJ_LIST[] = {
     {SESS_OBJ_VERIFY_RESULT, EncSessObjVerifyResult},
     {SESS_OBJ_AGE_ADD, EncSessObjTicketAgeAdd},
     {SESS_OBJ_TICKET, EncSessObjTicket},
+#ifdef HITLS_TLS_MTC
+    {SESS_OBJ_MTC_MODE, EncSessObjMtcMode},
+#endif
 };
 
 uint32_t SESS_GetTotalEncodeSize(const HITLS_Session *sess)

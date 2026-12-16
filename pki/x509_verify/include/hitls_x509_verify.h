@@ -22,6 +22,9 @@
 #include "bsl_asn1_internal.h"
 #include "bsl_list.h"
 #include "hitls_pki_x509.h"
+#ifdef HITLS_PKI_MTC
+#include "hitls_pki_mtc.h"
+#endif
 #include "sal_atomic.h"
 
 #ifdef __cplusplus
@@ -73,6 +76,9 @@ struct _HITLS_X509_StoreCtx {
     void *usrData;                    // user data
     HITLS_X509_List *peerCertChain;   // Cert chain from peer
 #endif
+#ifdef HITLS_PKI_MTC
+    HITLS_MTC_TrustStore *mtcTrustStore; // Immutable snapshot for MTC certificate verification
+#endif
 };
 
 
@@ -89,6 +95,8 @@ int32_t HITLS_X509_VerifyCrl(HITLS_X509_StoreCtx *storeCtx, HITLS_X509_List *cha
 int32_t HITLS_X509_CertCmp(HITLS_X509_Cert *certOri, HITLS_X509_Cert *cert);
 
 int32_t HITLS_X509_CrlCmp(HITLS_X509_Crl *crlOri, HITLS_X509_Crl *crl);
+
+int32_t HITLS_X509_StoreCtxDetachStore(HITLS_X509_StoreCtx *storeCtx);
 
 #ifdef __cplusplus
 }

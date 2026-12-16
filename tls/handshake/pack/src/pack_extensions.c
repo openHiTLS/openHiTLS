@@ -43,6 +43,9 @@
 #include "security.h"
 #include "pack_extensions.h"
 #include "dtls_cid.h"
+#ifdef HITLS_TLS_MTC
+#include "cert_mtc_props.h"
+#endif
 #ifdef HITLS_TLS_FEATURE_STATUS_REQUEST
 #include "status_request.h"
 #endif
@@ -979,6 +982,39 @@ static bool IsNeedPackPha(const TLS_Ctx *ctx)
 #endif /* HITLS_TLS_FEATURE_PHA */
 #endif /* HITLS_TLS_PROTO_TLS13_FAMILY */
 
+#if defined(HITLS_TLS_MTC) && defined(HITLS_TLS_PROTO_TLS13)
+static int32_t PackClientTrustAnchors(const TLS_Ctx *ctx, PackPacket *pkt)
+{
+    const TLS_Config *tlsConfig = &ctx->config.tlsConfig;
+    if (!tlsConfig->hasRequestedTrustAnchors) {
+        return HITLS_SUCCESS;
+    }
+    if (tlsConfig->requestedTrustAnchorIdsLen > TLS_MTC_TA_LIST_MAX_LEN ||
+        (tlsConfig->requestedTrustAnchorIdsLen > 0 && tlsConfig->requestedTrustAnchorIds == NULL)) {
+        BSL_ERR_PUSH_ERROR(HITLS_INVALID_INPUT);
+        return HITLS_INVALID_INPUT;
+    }
+    uint16_t listLen = (uint16_t)tlsConfig->requestedTrustAnchorIdsLen;
+    uint16_t extLen = (uint16_t)(sizeof(uint16_t) + listLen);
+    int32_t ret = PackReserveBytes(pkt, (uint32_t)HS_EX_HEADER_LEN + extLen, NULL);
+    if (ret != HITLS_SUCCESS) {
+        return ret;
+    }
+    ret = PackExtensionHeader(HS_EX_TYPE_TRUST_ANCHORS, extLen, pkt);
+    if (ret != HITLS_SUCCESS) {
+        return ret;
+    }
+    ret = PackAppendUint16ToBuf(pkt, listLen);
+    if (ret != HITLS_SUCCESS) {
+        return ret;
+    }
+    if (listLen == 0) {
+        return HITLS_SUCCESS;
+    }
+    return PackAppendDataToBuf(pkt, tlsConfig->requestedTrustAnchorIds, listLen);
+}
+#endif
+
 // Pack the non-null extension of client hello.
 static int32_t PackClientExtensions(const TLS_Ctx *ctx, PackPacket *pkt)
 {
@@ -1003,6 +1039,12 @@ static int32_t PackClientExtensions(const TLS_Ctx *ctx, PackPacket *pkt)
 #ifdef HITLS_TLS_FEATURE_PHA
     bool isNeedPha = IsNeedPackPha(ctx);
 #endif /* HITLS_TLS_FEATURE_PHA */
+#if defined(HITLS_TLS_MTC) && defined(HITLS_TLS_PROTO_TLS13)
+    /* MTC is TLS 1.3-only (non-datagram); share this exact condition with extFlag.haveTrustAnchors. */
+    bool isTrustAnchorsNeed = (GET_VERSION_FROM_CTX(ctx) == HITLS_VERSION_TLS13 &&
+        !IS_SUPPORT_DATAGRAM(tlsConfig->originVersionMask) &&
+        tlsConfig->isMtcSupport && tlsConfig->hasRequestedTrustAnchors);
+#endif /* HITLS_TLS_MTC && HITLS_TLS_PROTO_TLS13 */
     PackExtInfo extMsgList[] = {
 #ifdef HITLS_TLS_FEATURE_RECORD_SIZE_LIMIT
         { EXTENSION_MSG(HS_EX_TYPE_RECORD_SIZE_LIMIT, (tlsConfig->recordSizeLimit != 0), PackRecordSizeLimit) },
@@ -1059,6 +1101,10 @@ static int32_t PackClientExtensions(const TLS_Ctx *ctx, PackPacket *pkt)
 #ifdef HITLS_TLS_FEATURE_ETM
         { EXTENSION_MSG(HS_EX_TYPE_ENCRYPT_THEN_MAC, tlsConfig->isEncryptThenMac, NULL) },
 #endif /* HITLS_TLS_FEATURE_ETM */
+#if defined(HITLS_TLS_MTC) && defined(HITLS_TLS_PROTO_TLS13)
+        /* trust_anchors: client sends requested trust anchor ID list (may be empty query) */
+        { EXTENSION_MSG(HS_EX_TYPE_TRUST_ANCHORS, isTrustAnchorsNeed, PackClientTrustAnchors) },
+#endif /* HITLS_TLS_MTC && HITLS_TLS_PROTO_TLS13 */
 #if defined(HITLS_TLS_PROTO_TLS13_FAMILY)
         /* RFC 8446 Section 4.2.11: pre_shared_key must be the last
          * ClientHello extension, so quic_transport_parameters is packed
@@ -1093,6 +1139,9 @@ static int32_t PackClientExtensions(const TLS_Ctx *ctx, PackPacket *pkt)
 #ifdef HITLS_TLS_FEATURE_ETM
     ctx->hsCtx->extFlag.haveEncryptThenMac = ctx->config.tlsConfig.isEncryptThenMac;
 #endif /* HITLS_TLS_FEATURE_ETM */
+#if defined(HITLS_TLS_MTC) && defined(HITLS_TLS_PROTO_TLS13)
+    ctx->hsCtx->extFlag.haveTrustAnchors = isTrustAnchorsNeed;
+#endif /* HITLS_TLS_MTC && HITLS_TLS_PROTO_TLS13 */
     return HITLS_SUCCESS;
 }
 

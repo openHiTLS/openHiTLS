@@ -20,6 +20,9 @@
 #include "tls.h"
 #include "hs_msg.h"
 #include "parse_common.h"
+#ifdef HITLS_TLS_MTC
+#include "cert_mtc_props.h"
+#endif
 
 #ifdef __cplusplus
 extern "C" {
@@ -153,6 +156,10 @@ int32_t ParseClientStatusRequest(ParsePacket *pkt, ClientHelloMsg *msg);
 #ifdef HITLS_TLS_FEATURE_CUSTOM_EXTENSION
 int32_t CheckForDuplicateCustomExtension(TLS_Ctx *ctx, uint16_t extMsgType, uint32_t context,
     uint32_t *customExtSeenMask, bool *isCustomExt);
+#endif
+#ifdef HITLS_TLS_MTC
+HITLS_MTC_LOCAL int32_t ParseTrustAnchorIdList(const uint8_t *buf, uint32_t bufLen, bool allowEmpty,
+    uint8_t **idsOut, uint32_t *idsLenOut);
 #endif
 #ifdef __cplusplus
 }

@@ -39,6 +39,7 @@ struct _HITLS_X509_Store {
 };
 
 HITLS_X509_Store *HITLS_X509_StoreNew(void);
+int32_t HITLS_X509_StoreClone(HITLS_X509_Store *src, HITLS_X509_Store **dstOut);
 void HITLS_X509_StoreFree(HITLS_X509_Store *store);
 int32_t HITLS_X509_StoreUpRef(HITLS_X509_Store *store);
 int32_t HITLS_X509_StoreFindIssuerInTrust(HITLS_X509_Store *store, HITLS_X509_StoreCtx *storeCtx,

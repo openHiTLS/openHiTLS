@@ -14,12 +14,17 @@
  */
 
 #include <stdint.h>
+#include <string.h>
 #include "tls_binlog_id.h"
 #include "bsl_log_internal.h"
 #include "bsl_log.h"
 #include "bsl_err_internal.h"
 #include "bsl_sal.h"
 #include "hitls_error.h"
+#ifdef HITLS_TLS_FEATURE_SECURITY
+#include "hitls_security.h"
+#include "security.h"
+#endif
 #include "cert_method.h"
 #include "cert.h"
 #include "cert_mgr_ctx.h"
@@ -76,9 +81,88 @@ static int32_t GetOrInsertCertPair(CERT_MgrCtx *mgrCtx, HITLS_CERT_KeyType keyTy
     return HITLS_SUCCESS;
 }
 
+typedef struct {
+    uint64_t entryId;
+    bool valid;
+} CertMgrErrSnapshot;
+
+static void CertMgrErrSave(CertMgrErrSnapshot *snap)
+{
+    snap->entryId = 0;
+    snap->valid = false;
+#ifdef HITLS_BSL_ERR
+    int32_t err = BSL_ERR_PeekLastErrorWithId(&snap->entryId);
+    snap->valid = (err == BSL_SUCCESS || snap->entryId != 0u);
+#endif
+}
+
+static void CertMgrErrRestore(const CertMgrErrSnapshot *snap)
+{
+    if (!snap->valid) {
+        return;
+    }
+#ifdef HITLS_BSL_ERR
+    uint64_t prevId = UINT64_MAX;
+    for (;;) {
+        uint64_t curId = 0;
+        int32_t curErr = BSL_ERR_PeekLastErrorWithId(&curId);
+        if (curErr == BSL_SUCCESS || curId == 0u || curId <= snap->entryId || curId >= prevId) {
+            break;
+        }
+        prevId = curId;
+        (void)BSL_ERR_GetLastError();
+    }
+#endif
+}
+
+/* Store a device certificate into the CERT_Pair identified by keyType. The keyType is
+ * provided by the caller so that MTC certs can be stored under synthetic hash keys
+ * (see HITLS_CERT_KeyType) instead of their key-derived type. */
+static int32_t StoreCertUnderKeyType(HITLS_Config *config, HITLS_CERT_X509 *cert, bool isTlcpEncCert,
+    uint32_t keyType)
+{
+    CERT_MgrCtx *mgrCtx = config->certMgrCtx;
+    CERT_Pair *certPair = NULL;
+    int32_t ret = GetOrInsertCertPair(mgrCtx, keyType, &certPair);
+    if (ret != HITLS_SUCCESS || certPair == NULL) {
+        return HITLS_MEMALLOC_FAIL;
+    }
+
+    HITLS_CERT_Key **privateKey = &certPair->privateKey;
+    HITLS_CERT_X509 **certPairCert = &certPair->cert;
+#ifdef HITLS_TLS_PROTO_TLCP11
+    if (isTlcpEncCert) {
+        privateKey = &certPair->encPrivateKey;
+        certPairCert = &certPair->encCert;
+    }
+#else
+    (void)isTlcpEncCert;
+#endif
+    if (*privateKey != NULL) {
+        CertMgrErrSnapshot errSnap;
+        CertMgrErrSave(&errSnap);
+#ifdef HITLS_BSL_ERR
+        bool suppressed = BSL_ERR_PushSuppressBegin();
+#endif
+        ret = SAL_CERT_CheckPrivateKey(config, cert, *privateKey);
+#ifdef HITLS_BSL_ERR
+        BSL_ERR_PushSuppressEnd(suppressed);
+#endif
+        if (ret != HITLS_SUCCESS) {
+            CertMgrErrRestore(&errSnap);
+            /* If the certificate does not match the private key, release the private key. */
+            SAL_CERT_KeyFree(mgrCtx, *privateKey);
+            *privateKey = NULL;
+        }
+    }
+    SAL_CERT_X509Free(*certPairCert);
+    *certPairCert = cert;
+    mgrCtx->currentCertKeyType = keyType;
+    return HITLS_SUCCESS;
+}
+
 int32_t SAL_CERT_SetCurrentCert(HITLS_Config *config, HITLS_CERT_X509 *cert, bool isTlcpEncCert)
 {
-    (void)isTlcpEncCert;
     if (cert == NULL || config == NULL) {
         BSL_ERR_PUSH_ERROR(HITLS_NULL_INPUT);
         return HITLS_NULL_INPUT;
@@ -102,34 +186,304 @@ int32_t SAL_CERT_SetCurrentCert(HITLS_Config *config, HITLS_CERT_X509 *cert, boo
     if (keyType == TLS_CERT_KEY_TYPE_UNKNOWN) {
         return HITLS_CERT_ERR_INVALID_KEY_TYPE;
     }
+    return StoreCertUnderKeyType(config, cert, isTlcpEncCert, keyType);
+}
 
-    CERT_Pair *certPair = NULL;
-    ret = GetOrInsertCertPair(mgrCtx, keyType, &certPair);
-    if (ret != HITLS_SUCCESS || certPair == NULL) {
-        return HITLS_MEMALLOC_FAIL;
-    }
+#ifdef HITLS_TLS_MTC
+static void MtcClearPairProperties(CERT_Pair *pair)
+{
+    BSL_SAL_FREE(pair->mtcAnchorId);
+    TLS_MtcFreePatterns(pair->mtcPatterns, pair->mtcPatternCount);
+    pair->mtcAnchorId = NULL;
+    pair->mtcAnchorIdLen = 0;
+    pair->mtcPatterns = NULL;
+    pair->mtcPatternCount = 0;
+}
 
-    HITLS_CERT_Key **privateKey = &certPair->privateKey;
-    HITLS_CERT_X509 **certPairCert = &certPair->cert;
-#ifdef HITLS_TLS_PROTO_TLCP11
-    if (isTlcpEncCert) {
-        privateKey = &certPair->encPrivateKey;
-        certPairCert = &certPair->encCert;
+#ifdef HITLS_TLS_FEATURE_SECURITY
+static int32_t CheckMtcCertKeySecbits(HITLS_Config *config, HITLS_CERT_X509 *cert)
+{
+    HITLS_CERT_Key *pubkey = NULL;
+    int32_t ret = SAL_CERT_X509Ctrl(config, cert, CERT_CTRL_GET_PUB_KEY, NULL, (void *)&pubkey);
+    if (ret != HITLS_SUCCESS) {
+        return RETURN_ERROR_NUMBER_PROCESS(ret, BINLOG_ID16318, "GET_PUB_KEY fail");
     }
-#endif
-    if (*privateKey != NULL) {
-        ret = SAL_CERT_CheckPrivateKey(config, cert, *privateKey);
-        if (ret != HITLS_SUCCESS) {
-            /* If the certificate does not match the private key, release the private key. */
-            SAL_CERT_KeyFree(mgrCtx, *privateKey);
-            *privateKey = NULL;
-        }
+    int32_t secBits = 0;
+    (void)SAL_CERT_KeyCtrl(config, pubkey, CERT_KEY_CTRL_GET_SECBITS, NULL, (void *)&secBits);
+    SAL_CERT_KeyFree(config->certMgrCtx, pubkey);
+
+    if (SECURITY_CfgCheck(config, HITLS_SECURITY_SECOP_EE_KEY, secBits, 0, cert) != SECURITY_SUCCESS) {
+        BSL_ERR_PUSH_ERROR(HITLS_CERT_ERR_EE_KEY_WITH_INSECURE_SECBITS);
+        return HITLS_CERT_ERR_EE_KEY_WITH_INSECURE_SECBITS;
     }
-    SAL_CERT_X509Free(*certPairCert);
-    *certPairCert = cert;
-    mgrCtx->currentCertKeyType = keyType;
     return HITLS_SUCCESS;
 }
+#endif
+
+HITLS_MTC_LOCAL int32_t SAL_CERT_SetMtcCertAndKey(HITLS_Config *config, HITLS_MtcCertMode mode,
+    HITLS_CERT_X509 *cert, HITLS_CERT_Key *privateKey,
+    const uint8_t *properties, uint32_t propertiesLen, bool isClone)
+{
+    if (config == NULL || cert == NULL || privateKey == NULL) {
+        BSL_ERR_PUSH_ERROR(HITLS_NULL_INPUT);
+        return HITLS_NULL_INPUT;
+    }
+    CERT_MgrCtx *mgrCtx = config->certMgrCtx;
+    if (mgrCtx == NULL) {
+        BSL_ERR_PUSH_ERROR(HITLS_UNREGISTERED_CALLBACK);
+        return RETURN_ERROR_NUMBER_PROCESS(HITLS_UNREGISTERED_CALLBACK, BINLOG_ID16286, "unregistered callback");
+    }
+    if (mode != HITLS_MTC_CERT_MODE_STANDALONE && mode != HITLS_MTC_CERT_MODE_LANDMARK) {
+        BSL_ERR_PUSH_ERROR(HITLS_INVALID_INPUT);
+        return HITLS_INVALID_INPUT;
+    }
+    if ((properties == NULL) != (propertiesLen == 0)) {
+        BSL_ERR_PUSH_ERROR(HITLS_INVALID_INPUT);
+        return HITLS_INVALID_INPUT;
+    }
+    if (!SAL_CERT_IsMtcCertificate(config, cert)) {
+        BSL_ERR_PUSH_ERROR(HITLS_MTC_ERR_NOT_MTC_CERT);
+        return HITLS_MTC_ERR_NOT_MTC_CERT;
+    }
+
+    int32_t ret = HITLS_SUCCESS;
+    uint8_t *caId = NULL;
+    uint32_t caIdLen = 0;
+    uint16_t certLogNumber = 0;
+    TLS_MtcCertProperties parsedProps = {0};
+    HITLS_CERT_X509 *newCert = NULL;
+    HITLS_CERT_Key *newKey = NULL;
+    HITLS_CERT_KeyType keyType = (mode == HITLS_MTC_CERT_MODE_LANDMARK) ?
+        TLS_CERT_KEY_TYPE_MTC_LANDMARK : TLS_CERT_KEY_TYPE_MTC_STANDALONE;
+    CERT_Pair *certPair = NULL;
+
+#ifdef HITLS_TLS_FEATURE_SECURITY
+    ret = CheckMtcCertKeySecbits(config, cert);
+    if (ret != HITLS_SUCCESS) {
+        return ret;
+    }
+#endif
+
+    ret = SAL_CERT_CheckPrivateKey(config, cert, privateKey);
+    if (ret != HITLS_SUCCESS) {
+        return ret;
+    }
+
+    ret = TLS_MtcExtractCertIdentity(config, cert, &caId, &caIdLen, &certLogNumber);
+    if (ret != HITLS_SUCCESS) {
+        return ret;
+    }
+
+    if (properties != NULL && propertiesLen > 0) {
+        ret = TLS_MtcParseCertProperties(properties, propertiesLen, &parsedProps);
+        if (ret != HITLS_PKI_SUCCESS) {
+            goto ERR;
+        }
+        ret = TLS_MtcValidateCertPropertiesForCert(mode, caId, caIdLen, certLogNumber, &parsedProps);
+        if (ret != HITLS_SUCCESS) {
+            goto ERR;
+        }
+    } else if (mode == HITLS_MTC_CERT_MODE_STANDALONE) {
+        /* Standalone MTC without explicit CERTIFICATE PROPERTIES derives its anchor ID from issuer CA ID. */
+        parsedProps.anchorId = caId;
+        parsedProps.anchorIdLen = caIdLen;
+        caId = NULL;
+        caIdLen = 0;
+    } else {
+        /* Landmark-relative MTC requires explicit CERTIFICATE PROPERTIES carrying trust_anchor_id. */
+        ret = HITLS_MTC_ERR_PROPS_ABSENT;
+        BSL_ERR_PUSH_ERROR(ret);
+        goto ERR;
+    }
+
+    if (isClone) {
+        newCert = SAL_CERT_X509Dup(mgrCtx, cert);
+        if (newCert == NULL) {
+            ret = HITLS_CERT_ERR_X509_DUP;
+            BSL_ERR_PUSH_ERROR(ret);
+            goto ERR;
+        }
+        newKey = SAL_CERT_KeyDup(mgrCtx, privateKey);
+        if (newKey == NULL) {
+            ret = HITLS_CERT_ERR_KEY_DUP;
+            BSL_ERR_PUSH_ERROR(ret);
+            goto ERR;
+        }
+    } else {
+        newCert = cert;
+        newKey = privateKey;
+    }
+
+    ret = GetOrInsertCertPair(mgrCtx, keyType, &certPair);
+    if (ret != HITLS_SUCCESS || certPair == NULL) {
+        ret = (ret != HITLS_SUCCESS) ? ret : HITLS_MEMALLOC_FAIL;
+        goto ERR;
+    }
+
+    /* Atomic commit: no fallible operations after this point. */
+    SAL_CERT_X509Free(certPair->cert);
+    SAL_CERT_KeyFree(mgrCtx, certPair->privateKey);
+    SAL_CERT_ChainFree(certPair->chain);
+    MtcClearPairProperties(certPair);
+
+    certPair->cert = newCert;
+    certPair->privateKey = newKey;
+    certPair->chain = NULL;
+    certPair->mtcAnchorId = parsedProps.anchorId;
+    certPair->mtcAnchorIdLen = parsedProps.anchorIdLen;
+    certPair->mtcPatterns = parsedProps.patterns;
+    certPair->mtcPatternCount = parsedProps.patternCount;
+    BSL_SAL_FREE(caId);
+    return HITLS_SUCCESS;
+
+ERR:
+    BSL_SAL_FREE(caId);
+    TLS_MtcCertPropertiesClear(&parsedProps);
+    if (isClone) {
+        SAL_CERT_X509Free(newCert);
+        SAL_CERT_KeyFree(mgrCtx, newKey);
+    }
+    return ret;
+}
+
+static bool MtcClientIdsMatchCandidate(const uint8_t *ids, uint32_t idsLen,
+    const uint8_t *anchor, uint32_t anchorLen,
+    const TLS_MtcTrustAnchorPattern *patterns, uint32_t patternCount,
+    const uint8_t *excludedId, uint32_t excludedIdLen)
+{
+    uint32_t off = 0;
+    while (off < idsLen) {
+        uint8_t len = ids[off++];
+        if (len == 0 || len > idsLen - off) {
+            break;
+        }
+        const uint8_t *id = ids + off;
+        off += len;
+        if (len > TLS_MTC_TA_ID_MAX_LEN || !TLS_MtcIsCanonicalOid(id, len)) {
+            continue;
+        }
+        if (anchorLen > 0 && len == anchorLen && memcmp(id, anchor, anchorLen) == 0) {
+            return true;
+        }
+        bool excluded = excludedId != NULL && len == excludedIdLen &&
+            memcmp(id, excludedId, excludedIdLen) == 0;
+        if (!excluded) {
+            for (uint32_t i = 0; i < patternCount; i++) {
+                if (TLS_MtcTrustAnchorPatternContains(&patterns[i], id, len)) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+static bool MtcSlotReady(CERT_MgrCtx *mgrCtx, uint32_t keyType, CERT_Pair **out)
+{
+    CERT_Pair *pair = NULL;
+    if (BSL_HASH_At(mgrCtx->certPairs, (uintptr_t)keyType, (uintptr_t *)&pair) != HITLS_SUCCESS || pair == NULL) {
+        *out = NULL;
+        return false;
+    }
+    *out = pair;
+    return pair->cert != NULL && pair->privateKey != NULL;
+}
+
+HITLS_MTC_LOCAL uint32_t SAL_CERT_MtcSelectSlot(CERT_MgrCtx *mgrCtx, uint32_t usableSlotMask,
+    const uint8_t *clientIds, uint32_t clientIdsLen)
+{
+    if (mgrCtx == NULL || usableSlotMask == 0 || clientIds == NULL || clientIdsLen == 0) {
+        return 0;
+    }
+    CERT_Pair *lmPair = NULL;
+    CERT_Pair *saPair = NULL;
+    bool lmReady = ((usableSlotMask & TLS_MTC_SLOT_BIT_LANDMARK) != 0) &&
+        MtcSlotReady(mgrCtx, (uint32_t)TLS_CERT_KEY_TYPE_MTC_LANDMARK, &lmPair);
+    bool saReady = ((usableSlotMask & TLS_MTC_SLOT_BIT_STANDALONE) != 0) &&
+        MtcSlotReady(mgrCtx, (uint32_t)TLS_CERT_KEY_TYPE_MTC_STANDALONE, &saPair);
+
+    const uint8_t *lmAnchor = (lmPair != NULL) ? lmPair->mtcAnchorId : NULL;
+    uint32_t lmAnchorLen = (lmPair != NULL) ? lmPair->mtcAnchorIdLen : 0;
+    const TLS_MtcTrustAnchorPattern *lmPatterns = (lmPair != NULL) ? lmPair->mtcPatterns : NULL;
+    uint32_t lmPatternCount = (lmPair != NULL) ? lmPair->mtcPatternCount : 0;
+
+    const uint8_t *saAnchor = (saPair != NULL) ? saPair->mtcAnchorId : NULL;
+    uint32_t saAnchorLen = (saPair != NULL) ? saPair->mtcAnchorIdLen : 0;
+    const TLS_MtcTrustAnchorPattern *saPatterns = (saPair != NULL) ? saPair->mtcPatterns : NULL;
+    uint32_t saPatternCount = (saPair != NULL) ? saPair->mtcPatternCount : 0;
+
+    const uint8_t *caId = NULL;
+    uint32_t caIdLen = 0;
+    if (!TLS_MtcGetLandmarkCaId(lmAnchor, lmAnchorLen, &caId, &caIdLen) && saAnchorLen > 0) {
+        caId = saAnchor;
+        caIdLen = saAnchorLen;
+    }
+
+    if (lmReady && (lmAnchorLen > 0 || lmPatternCount > 0) &&
+        MtcClientIdsMatchCandidate(clientIds, clientIdsLen, lmAnchor, lmAnchorLen,
+            lmPatterns, lmPatternCount, caId, caIdLen)) {
+        return (uint32_t)TLS_CERT_KEY_TYPE_MTC_LANDMARK;
+    }
+    if (saReady && (saAnchorLen > 0 || saPatternCount > 0) &&
+        MtcClientIdsMatchCandidate(clientIds, clientIdsLen, saAnchor, saAnchorLen,
+            saPatterns, saPatternCount, NULL, 0)) {
+        return (uint32_t)TLS_CERT_KEY_TYPE_MTC_STANDALONE;
+    }
+    return 0;
+}
+
+HITLS_MTC_LOCAL int32_t SAL_CERT_BuildMtcAnchorList(CERT_MgrCtx *mgrCtx, uint32_t usableSlotMask,
+    uint8_t *out, uint32_t *outLen)
+{
+    if (mgrCtx == NULL || out == NULL || outLen == NULL) {
+        BSL_ERR_PUSH_ERROR(HITLS_NULL_INPUT);
+        return HITLS_NULL_INPUT;
+    }
+    static const struct {
+        uint32_t keyType;
+        uint32_t slotBit;
+    } kPrefOrder[] = {
+        {(uint32_t)TLS_CERT_KEY_TYPE_MTC_LANDMARK, TLS_MTC_SLOT_BIT_LANDMARK},
+        {(uint32_t)TLS_CERT_KEY_TYPE_MTC_STANDALONE, TLS_MTC_SLOT_BIT_STANDALONE},
+    };
+    uint32_t cap = *outLen;
+    *outLen = 0;
+    if (usableSlotMask == 0) {
+        return HITLS_SUCCESS;
+    }
+
+    uint32_t off = 0;
+    const uint8_t *prevId = NULL;
+    uint32_t prevIdLen = 0;
+    for (uint32_t s = 0; s < sizeof(kPrefOrder) / sizeof(kPrefOrder[0]); s++) {
+        if ((usableSlotMask & kPrefOrder[s].slotBit) == 0) {
+            continue;
+        }
+        CERT_Pair *pair = NULL;
+        if (!MtcSlotReady(mgrCtx, kPrefOrder[s].keyType, &pair) ||
+            pair->mtcAnchorId == NULL || pair->mtcAnchorIdLen == 0) {
+            continue;
+        }
+        if (prevId != NULL && prevIdLen == pair->mtcAnchorIdLen &&
+            memcmp(prevId, pair->mtcAnchorId, prevIdLen) == 0) {
+            continue;
+        }
+        if (pair->mtcAnchorIdLen > TLS_MTC_TA_ID_MAX_LEN ||
+            (uint64_t)off + 1u + pair->mtcAnchorIdLen > TLS_MTC_TA_LIST_MAX_LEN ||
+            (uint64_t)off + 1u + pair->mtcAnchorIdLen > cap) {
+            BSL_ERR_PUSH_ERROR(HITLS_MTC_ERR_INVALID_PARAM);
+            return HITLS_MTC_ERR_INVALID_PARAM;
+        }
+        out[off++] = (uint8_t)pair->mtcAnchorIdLen;
+        (void)memcpy(out + off, pair->mtcAnchorId, pair->mtcAnchorIdLen);
+        off += pair->mtcAnchorIdLen;
+        prevId = pair->mtcAnchorId;
+        prevIdLen = pair->mtcAnchorIdLen;
+    }
+    *outLen = off;
+    return HITLS_SUCCESS;
+}
+#endif /* HITLS_TLS_MTC */
 
 HITLS_CERT_X509 *SAL_CERT_GetCurrentCert(CERT_MgrCtx *mgrCtx)
 {
@@ -163,26 +517,12 @@ HITLS_CERT_X509 *SAL_CERT_GetCert(CERT_MgrCtx *mgrCtx, HITLS_CERT_KeyType keyTyp
     return certPair->cert;
 }
 
-int32_t SAL_CERT_SetCurrentPrivateKey(HITLS_Config *config, HITLS_CERT_Key *key, bool isTlcpEncCertPriKey)
+/* Store a private key into the CERT_Pair identified by keyType (caller-provided so MTC
+ * keys land in the same synthetic slot as their MTC cert). */
+static int32_t StoreKeyUnderKeyType(HITLS_Config *config, HITLS_CERT_Key *key, bool isTlcpEncCertPriKey,
+    uint32_t keyType)
 {
-    (void)isTlcpEncCertPriKey;
-    if (key == NULL || config == NULL) {
-        BSL_ERR_PUSH_ERROR(HITLS_NULL_INPUT);
-        return HITLS_NULL_INPUT;
-    }
     CERT_MgrCtx *mgrCtx = config->certMgrCtx;
-    if (mgrCtx == NULL) {
-        BSL_ERR_PUSH_ERROR(HITLS_UNREGISTERED_CALLBACK);
-        return HITLS_UNREGISTERED_CALLBACK;
-    }
-
-    uint32_t keyType = TLS_CERT_KEY_TYPE_UNKNOWN;
-    (void)SAL_CERT_KeyCtrl(config, key, CERT_KEY_CTRL_GET_TYPE, NULL, (void *)&keyType);
-
-    if (keyType == TLS_CERT_KEY_TYPE_UNKNOWN) {
-        return HITLS_CERT_ERR_INVALID_KEY_TYPE;
-    }
-
     CERT_Pair *certPair = NULL;
     int32_t ret = GetOrInsertCertPair(mgrCtx, keyType, &certPair);
     if (ret != HITLS_SUCCESS || certPair == NULL) {
@@ -198,6 +538,7 @@ int32_t SAL_CERT_SetCurrentPrivateKey(HITLS_Config *config, HITLS_CERT_Key *key,
     } else
 #endif
     {
+        (void)isTlcpEncCertPriKey;
         certPairPrivateKey = &certPair->privateKey;
         cert = &certPair->cert;
     }
@@ -214,6 +555,27 @@ int32_t SAL_CERT_SetCurrentPrivateKey(HITLS_Config *config, HITLS_CERT_Key *key,
     *certPairPrivateKey = key;
     mgrCtx->currentCertKeyType = keyType;
     return HITLS_SUCCESS;
+}
+
+int32_t SAL_CERT_SetCurrentPrivateKey(HITLS_Config *config, HITLS_CERT_Key *key, bool isTlcpEncCertPriKey)
+{
+    if (key == NULL || config == NULL) {
+        BSL_ERR_PUSH_ERROR(HITLS_NULL_INPUT);
+        return HITLS_NULL_INPUT;
+    }
+    CERT_MgrCtx *mgrCtx = config->certMgrCtx;
+    if (mgrCtx == NULL) {
+        BSL_ERR_PUSH_ERROR(HITLS_UNREGISTERED_CALLBACK);
+        return HITLS_UNREGISTERED_CALLBACK;
+    }
+
+    uint32_t keyType = TLS_CERT_KEY_TYPE_UNKNOWN;
+    (void)SAL_CERT_KeyCtrl(config, key, CERT_KEY_CTRL_GET_TYPE, NULL, (void *)&keyType);
+
+    if (keyType == TLS_CERT_KEY_TYPE_UNKNOWN) {
+        return HITLS_CERT_ERR_INVALID_KEY_TYPE;
+    }
+    return StoreKeyUnderKeyType(config, key, isTlcpEncCertPriKey, keyType);
 }
 
 HITLS_CERT_Key *SAL_CERT_GetCurrentPrivateKey(CERT_MgrCtx *mgrCtx, bool isTlcpEncCert)

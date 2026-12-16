@@ -137,6 +137,7 @@ run_test() {
     echo ".................................................."
     start_time=$(date +%s)
 
+    local run_status=0
     # Run the specified test suite.
     if [ ${#testsuite_array[*]} -ne 0 ] && [ ${#testcase_array[*]} -eq 0 ];then
         for i in ${testsuite_array[@]}
@@ -144,10 +145,10 @@ run_test() {
             if [ "${i}" = "test_suite_sdv_eal_provider_load" ]; then
                 # Set custom LD_LIBRARY_PATH for provider load test suite
                 echo "Running ${i} with LD_LIBRARY_PATH set to ../testdata/provider/path1"
-                env LD_LIBRARY_PATH="../testdata/provider/path1:${LD_LIBRARY_PATH}" DYLD_INSERT_LIBRARIES="${DYLD_INSERT_LIBRARIES}" $(valgrind_prefix) ./${i} NO_DETAIL
+                env LD_LIBRARY_PATH="../testdata/provider/path1:${LD_LIBRARY_PATH}" DYLD_INSERT_LIBRARIES="${DYLD_INSERT_LIBRARIES}" $(valgrind_prefix) ./${i} NO_DETAIL || run_status=1
             else
                 # Run other test suites normally
-                env DYLD_INSERT_LIBRARIES="${DYLD_INSERT_LIBRARIES}" $(valgrind_prefix) ./${i} NO_DETAIL
+                env DYLD_INSERT_LIBRARIES="${DYLD_INSERT_LIBRARIES}" $(valgrind_prefix) ./${i} NO_DETAIL || run_status=1
             fi
         done
     fi
@@ -157,7 +158,7 @@ run_test() {
         num=0
         for i in ${testcase_array[@]}
         do
-            env DYLD_INSERT_LIBRARIES="${DYLD_INSERT_LIBRARIES}" $(valgrind_prefix) ./${testsuite_array[num]} ${i}
+            env DYLD_INSERT_LIBRARIES="${DYLD_INSERT_LIBRARIES}" $(valgrind_prefix) ./${testsuite_array[num]} ${i} || run_status=1
             let num+=1
         done
     fi
@@ -166,6 +167,10 @@ run_test() {
     elapsed=$((end_time - start_time))
 
     generate_asan_log
+    if [ ${run_status} -ne 0 ]; then
+        gen_test_report
+        exit 1
+    fi
 }
 
 gen_test_report()

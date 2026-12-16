@@ -235,7 +235,10 @@ set(TEST_INTF_INCLUDE_DIRS
     ${openHiTLS_SRC}/pki/x509_verify/src
     ${openHiTLS_SRC}/pki/ocsp/include
     ${openHiTLS_SRC}/pki/print/include
+    ${openHiTLS_SRC}/pki/merkle_cert/include
+    ${openHiTLS_SRC}/crypto/merkle/include
     ${openHiTLS_SRC}/config/macro_config
+    ${openHiTLS_SRC}/build/config
     ${openHiTLS_SRC}/tls/handshake/include
     ${openHiTLS_SRC}/tls/handshake/common/include
     ${openHiTLS_SRC}/tls/handshake/cookie/include
@@ -438,6 +441,36 @@ foreach(test_suite ${TEST_FILES})
 
     # Use shared libraries for STUB framework (dlsym RTLD_NEXT) compatibility
     target_link_libraries(${sdv_exe} PRIVATE TEST_INTF_SHARED TESTCASE_PRE)
+
+    if(${sdv_exe} STREQUAL "test_suite_sdv_crypto_merkle" AND
+       CUSTOM_CFLAGS MATCHES "(^|[ \t])-DHITLS_CRYPTO_MERKLE(=|[ \t]|$)")
+        if(EXISTS "${HITLS_CRYPTO_LIB_BASE}${CMAKE_STATIC_LIBRARY_SUFFIX}")
+            target_link_libraries(${sdv_exe} PRIVATE "${HITLS_CRYPTO_LIB_BASE}${CMAKE_STATIC_LIBRARY_SUFFIX}")
+        else()
+            file(GLOB _sdv_crypto_merkle_srcs "${openHiTLS_SRC}/crypto/merkle/src/*.c")
+            target_sources(${sdv_exe} PRIVATE ${_sdv_crypto_merkle_srcs})
+            target_include_directories(${sdv_exe} PRIVATE "${openHiTLS_SRC}/crypto/merkle/src")
+        endif()
+    endif()
+
+    if(${sdv_exe} STREQUAL "test_suite_sdv_pki_mtc" AND
+       CUSTOM_CFLAGS MATCHES "(^|[ \t])-DHITLS_PKI_MTC(=|[ \t]|$)")
+        if(EXISTS "${HITLS_PKI_LIB_BASE}${CMAKE_STATIC_LIBRARY_SUFFIX}")
+            target_link_libraries(${sdv_exe} PRIVATE "${HITLS_PKI_LIB_BASE}${CMAKE_STATIC_LIBRARY_SUFFIX}")
+        else()
+            file(GLOB _sdv_pki_mtc_srcs "${openHiTLS_SRC}/pki/merkle_cert/src/mtc_*.c")
+            list(REMOVE_ITEM _sdv_pki_mtc_srcs "${openHiTLS_SRC}/pki/merkle_cert/src/mtc_trust_store.c")
+            target_sources(${sdv_exe} PRIVATE ${_sdv_pki_mtc_srcs})
+        endif()
+        if(CUSTOM_CFLAGS MATCHES "(^|[ \t])-DHITLS_TLS_MTC(=|[ \t]|$)")
+            target_sources(${sdv_exe} PRIVATE "${openHiTLS_SRC}/tls/cert/cert_adapt/cert_mtc_props.c")
+        endif()
+    endif()
+
+    if(${sdv_exe} STREQUAL "test_suite_sdv_hs_msg_dump" AND
+       CUSTOM_CFLAGS MATCHES "(^|[ \t])-DHITLS_TLS_MSG_DUMP(=|[ \t]|$)")
+        target_sources(${sdv_exe} PRIVATE "${openHiTLS_SRC}/tls/handshake/common/src/hs_msg_dump.c")
+    endif()
 
     if(TLS_TEST_LIBS_ON AND ${sdv_exe} MATCHES "test_suite_sdv_async_sim")
         # frame_async uses FRAME_TrasferMsgBetweenLink, which lives in the tls_frame archive

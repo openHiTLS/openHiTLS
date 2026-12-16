@@ -997,6 +997,9 @@ uint32_t HS_GetExtensionTypeId(uint32_t hsExtensionsType)
 #endif
         case HS_EX_TYPE_EARLY_DATA: return HS_EX_TYPE_ID_EARLY_DATA;
         case HS_EX_TYPE_RENEGOTIATION_INFO: return HS_EX_TYPE_ID_RENEGOTIATION_INFO;
+#ifdef HITLS_TLS_MTC
+        case HS_EX_TYPE_TRUST_ANCHORS: return HS_EX_TYPE_ID_TRUST_ANCHORS;
+#endif
         default: break;
     }
     return HS_EX_TYPE_ID_UNRECOGNIZED;

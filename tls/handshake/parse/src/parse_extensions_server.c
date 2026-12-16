@@ -812,6 +812,27 @@ static int32_t ParseClientEncryptThenMac(ParsePacket *pkt, ClientHelloMsg *msg)
 }
 #endif /* HITLS_TLS_FEATURE_ETM */
 
+#ifdef HITLS_TLS_MTC
+static int32_t ParseClientTrustAnchors(ParsePacket *pkt, ClientHelloMsg *msg)
+{
+    if (msg->extension.flag.haveTrustAnchors) {
+        return ParseDupExtProcess(pkt->ctx, BINLOG_ID15975, BINGLOG_STR("trustAnchors"));
+    }
+    int32_t ret = ParseTrustAnchorIdList(pkt->buf, pkt->bufLen, true,
+        &msg->extension.content.trustAnchorIds, &msg->extension.content.trustAnchorIdsLen);
+    if (ret == HITLS_MEMALLOC_FAIL) {
+        return ParseErrorProcess(pkt->ctx, HITLS_MEMALLOC_FAIL, BINLOG_ID16982,
+            BINGLOG_STR("trust_anchors malloc fail"), ALERT_INTERNAL_ERROR);
+    }
+    if (ret != HITLS_SUCCESS) {
+        return ParseErrorProcess(pkt->ctx, HITLS_PARSE_INVALID_MSG_LEN, BINLOG_ID16982,
+            BINGLOG_STR("trust_anchors invalid"), ALERT_DECODE_ERROR);
+    }
+    msg->extension.flag.haveTrustAnchors = true;
+    return HITLS_SUCCESS;
+}
+#endif /* HITLS_TLS_MTC */
+
 #ifdef HITLS_TLS_FEATURE_SESSION_TICKET
 static int32_t ParseClientTicket(ParsePacket *pkt, ClientHelloMsg *msg)
 {
@@ -1016,6 +1037,9 @@ static int32_t ParseClientExBody(TLS_Ctx *ctx, uint16_t extMsgType, const uint8_
 #ifdef HITLS_TLS_FEATURE_QUIC_TLS
         { .exMsgType = HS_EX_TYPE_QUIC_TRANSPORT_PARAMETERS, .parseFunc = ParseClientQuicTransportParams},
 #endif
+#ifdef HITLS_TLS_MTC
+        { .exMsgType = HS_EX_TYPE_TRUST_ANCHORS, .parseFunc = ParseClientTrustAnchors},
+#endif /* HITLS_TLS_MTC */
     };
     for (uint32_t index = 0; index < sizeof(extMsgList) / sizeof(extMsgList[0]); index++) {
         if (extMsgList[index].exMsgType == extMsgType) {
@@ -1167,5 +1191,8 @@ void CleanClientHelloExtension(ClientHelloMsg *msg)
 #endif /* HITLS_TLS_FEATURE_CERTIFICATE_AUTHORITIES */
     msg->extension.content.caList = NULL;
 #endif /* HITLS_TLS_PROTO_TLS13_FAMILY */
+#ifdef HITLS_TLS_MTC
+    BSL_SAL_FREE(msg->extension.content.trustAnchorIds);
+#endif
 }
 #endif /* HITLS_TLS_HOST_SERVER */

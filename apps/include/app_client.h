@@ -27,6 +27,8 @@ extern "C" {
 typedef struct {
     /* Connection parameters */
     char *host;
+    char *connectHost;      /* TCP/UDP target; overrides host for the connection */
+    char *verifyHost;       /* Certificate verification hostname */
     int port;
     int connectTimeout;
     
@@ -55,6 +57,7 @@ typedef struct {
     /* Output parameters */
     bool quiet;
     bool state;
+    bool showMsg;
     bool prexit;
     
     /* Format parameters */
@@ -63,6 +66,15 @@ typedef struct {
     AppProvider *provider;
 #ifdef HITLS_APP_SM_MODE
     HITLS_APP_SM_Param *smParam;
+#endif
+#ifdef HITLS_TLS_MTC
+    bool mtcMode;
+    char *mtcCaPubKeyFile;   /* CA public key for MTC verification */
+    char *mtcCertFile;       /* Client MTC certificate file */
+    char *mtcKeyFile;        /* Client MTC private key file */
+    char *mtcTrustedSubtreeFile;  /* Trusted subtree JSON for landmark verification */
+    char *mtcAnchorId;       /* Trust anchor ID (hex) for trust_anchors extension */
+    char *mtcCaId;           /* CA ID (hex relative-OID) for MTC verification */
 #endif
 } HITLS_ClientParams;
 

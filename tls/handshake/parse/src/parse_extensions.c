@@ -272,6 +272,9 @@ bool GetExtensionFlagValue(TLS_Ctx *ctx, uint32_t hsExTypeId)
         /* 1. Report whether extension 33 was sent, so an unsolicited server response can be rejected. */
         case HS_EX_TYPE_ID_CERT_WITH_EXTERNAL_PSK:   return ctx->hsCtx->extFlag.haveCertWithExternalPsk;
 #endif
+#ifdef HITLS_TLS_MTC
+        case HS_EX_TYPE_ID_TRUST_ANCHORS:            return ctx->hsCtx->extFlag.haveTrustAnchors;
+#endif
         case HS_EX_TYPE_ID_COOKIE:
         case HS_EX_TYPE_ID_RENEGOTIATION_INFO:
         default:
@@ -326,3 +329,38 @@ int32_t CheckForDuplicateCustomExtension(TLS_Ctx *ctx, uint16_t extMsgType, uint
     return HITLS_SUCCESS;
 }
 #endif
+
+#ifdef HITLS_TLS_MTC
+HITLS_MTC_LOCAL int32_t ParseTrustAnchorIdList(const uint8_t *buf, uint32_t bufLen, bool allowEmpty,
+    uint8_t **idsOut, uint32_t *idsLenOut)
+{
+    if (idsOut == NULL || idsLenOut == NULL) {
+        return HITLS_NULL_INPUT;
+    }
+    *idsOut = NULL;
+    *idsLenOut = 0;
+    if (buf == NULL || bufLen < sizeof(uint16_t)) {
+        return HITLS_PARSE_INVALID_MSG_LEN;
+    }
+    uint32_t listLen = BSL_ByteToUint16(buf);
+    if (listLen != bufLen - sizeof(uint16_t)) {
+        return HITLS_PARSE_INVALID_MSG_LEN;
+    }
+    if (!allowEmpty && listLen == 0) {
+        return HITLS_PARSE_INVALID_MSG_LEN;
+    }
+    const uint8_t *innerList = buf + sizeof(uint16_t);
+    if (TLS_MtcValidateTrustAnchorIdList(innerList, listLen, false) != HITLS_SUCCESS) {
+        return HITLS_PARSE_INVALID_MSG_LEN;
+    }
+    if (listLen > 0) {
+        uint8_t *copy = (uint8_t *)BSL_SAL_Dump(innerList, listLen);
+        if (copy == NULL) {
+            return HITLS_MEMALLOC_FAIL;
+        }
+        *idsOut = copy;
+    }
+    *idsLenOut = listLen;
+    return HITLS_SUCCESS;
+}
+#endif /* HITLS_TLS_MTC */

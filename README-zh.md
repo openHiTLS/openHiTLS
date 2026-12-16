@@ -15,7 +15,7 @@ openHiTLS架构高度模块化，可通过模块和特性配置。RAM/ROM尺寸�
 ### 功能特性
 
 - 协议：
-   - TLS: 支持TLS1.3，DTLS1.3，TLS1.3-Hybrid-Key-Exchange，TLS-Provider，TLS-Multi-KeyShare，TLS-Custom-Extension，TLCP，DTLCP，TLS1.2，DTLS1.2；
+   - TLS: 支持TLS1.3，DTLS1.3，TLS1.3-Hybrid-Key-Exchange，TLS-Provider，TLS-Multi-KeyShare，TLS-Custom-Extension，TLCP，DTLCP，TLS1.2，DTLS1.2；实验性支持 TLS 1.3 Merkle Tree Certificates（MTC draft-09 / TAI draft-08，默认关闭，暂不支持商用）；
    - 认证：支持 Privacy Pass token，HOTP，TOTP，SPAKE2+ 等认证协议；
 - 算法：
    - 后量子算法：ML-DSA，ML-KEM，SLH-DSA，XMSS，Classic McEliece，FrodoKEM；
@@ -88,7 +88,7 @@ cd openhitls && mkdir -p ./build && cd ./build
 ```
 2. 配置（按需选择）:
 
-* 默认构建（启用所有特性，同时生成静态库和共享库）：
+* 默认构建（启用所有标准特性，同时生成静态库和共享库；MTC 等实验特性默认关闭，需显式开启）：
 ```bash
 cmake ..
 ```
@@ -122,6 +122,12 @@ cmake .. -DHITLS_BUILD_EXE=ON
 ```bash
 cmake .. -DHITLS_BUNDLE_LIB=ON
 ```
+
+* 启用实验性 Merkle Tree Certificates 特性（MTC draft-09 / TAI draft-08，默认关闭；在 `openhitls` 源码根目录执行，或在 `./build` 目录下执行 `cmake .. -DHITLS_BUILD_PROFILE=full -DHITLS_TLS_MTC=ON`）：
+```bash
+cmake -S . -B build -DHITLS_BUILD_PROFILE=full -DHITLS_TLS_MTC=ON
+```
+  > **实验特性说明**：Merkle Tree Certificates（MTC，基于 `draft-ietf-plants-merkle-tree-certs-09` 与 `draft-ietf-tls-trust-anchor-ids-08`）当前为实验特性，默认关闭（`HITLS_TLS_MTC`、`HITLS_PKI_MTC` 与 `HITLS_CRYPTO_MERKLE` 均为 `OFF`），**暂不支持商用**。其公开 API/ABI 以及证书、握手和会话票据格式不保证跨版本兼容（同一版本下，普通 X.509 TLS 会话在默认关闭与开启 MTC 两档之间保持兼容）。传入 `-DHITLS_TLS_MTC=ON` 将自动联动开启所需依赖（`HITLS_PKI_MTC`、`HITLS_CRYPTO_MERKLE` 与 `HITLS_PKI_X509_CRT_AUTH`）。
 
 更多选项介绍可参考[构建安装指导](docs/zh/4_使用指南/1_构建及安装指导.md)
 

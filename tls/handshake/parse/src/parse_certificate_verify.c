@@ -121,6 +121,8 @@ static int32_t KeyMatchSignAlg(TLS_Ctx *ctx, HITLS_SignHashAlgo signScheme, HITL
 
 static int VerifySignData(TLS_Ctx *ctx, uint16_t signHashAlg, const uint8_t *sign, uint16_t signSize)
 {
+    /* MTC certificates (draft-ietf-plants) are standard X.509; the subject public key
+     * is extracted from the X.509 cert via the normal peerCert path. */
     CERT_MgrCtx *mgrCtx = ctx->config.tlsConfig.certMgrCtx;
     if (ctx->hsCtx == NULL || ctx->hsCtx->peerCert == NULL) {
         return ParseErrorProcess(ctx, HITLS_PARSE_VERIFY_SIGN_FAIL, BINLOG_ID15866,

@@ -183,8 +183,7 @@ int32_t HITLS_X509_ParseTime(BSL_ASN1_Buffer *before, BSL_ASN1_Buffer *after, HI
 #endif
 
 #if defined(HITLS_PKI_X509_CSR_GEN) || defined(HITLS_PKI_X509_CRT_GEN) || defined(HITLS_PKI_X509_CRL_GEN) || \
-    defined(HITLS_PKI_X509_VFY_LOCATION) || defined(HITLS_TLS_FEATURE_CERTIFICATE_AUTHORITIES) || \
-    defined(HITLS_PKI_INFO)
+    defined(HITLS_PKI_X509_VFY_LOCATION) || defined(HITLS_PKI_X509_CRT_AUTH) || defined(HITLS_PKI_INFO)
 int32_t HITLS_X509_EncodeNameList(BSL_ASN1_List *list, BSL_ASN1_Buffer *name);
 
 int32_t X509_EncodeRdName(BSL_ASN1_List *list, const BslListNode *rdnNode, BSL_ASN1_Buffer *asnBuf,
@@ -378,6 +377,8 @@ int32_t HITLS_X509_GetDistinguishNameStrFromList(BSL_ASN1_List *nameList, BSL_Bu
 int32_t HITLS_X509_MatchPattern(uint32_t flags, const char *pattern, const char *hostname);
 
 int32_t X509_GetHashId(const HITLS_X509_Asn1AlgId *alg, int32_t *hashId);
+
+uint32_t HITLS_X509_GetHashAlgSecBits(int32_t mdId);
 
 int32_t HITLS_X509_CtrlAlgInfo(CRYPT_EAL_PkeyCtx *pubKey, int32_t hashId, const HITLS_X509_Asn1AlgId *alg);
 

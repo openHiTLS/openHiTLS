@@ -27,6 +27,9 @@
 #include "cert_mgr.h"
 #include "cert.h"
 #include "bsl_types.h"
+#if defined(HITLS_TLS_MTC) && defined(HITLS_BSL_SAL_FILE)
+#include "sal_file.h"
+#endif
 #ifdef HITLS_TLS_FEATURE_SECURITY
 #include "security.h"
 #endif
@@ -74,6 +77,12 @@ static int32_t CheckCertSecuritylevel(HITLS_Config *config, HITLS_CERT_X509 *cer
             break;
         }
 
+#ifdef HITLS_TLS_MTC
+        if (signAlg == CERT_SIG_SCHEME_MTC) {
+            ret = config->isMtcSupport ? HITLS_SUCCESS : HITLS_CERT_ERR_INSECURE_SIG_ALG;
+            break;
+        }
+#endif
         ret = SECURITY_CfgCheck(config, HITLS_SECURITY_SECOP_SIGALG_CHECK, 0, signAlg, NULL);
         if (ret != SECURITY_SUCCESS) {
             (void)RETURN_ERROR_NUMBER_PROCESS(ret, BINLOG_ID16555, "CfgCheck fail");
@@ -369,6 +378,156 @@ int32_t HITLS_CFG_SetPrivateKey(HITLS_Config *config, HITLS_CERT_Key *privateKey
     return CFG_SetPrivateKey(config, privateKey, isClone, false);
 }
 
+#ifdef HITLS_TLS_MTC
+static int32_t LoadMtcCertAndKeyFromCertBuf(HITLS_Config *config, HITLS_MtcCertMode mode,
+    const uint8_t *certBuf, uint32_t certBufLen, HITLS_ParseFormat certFormat,
+    HITLS_CERT_Key *key, int32_t parseErr)
+{
+    uint8_t *propsBlob = NULL;
+    uint32_t propsBlobLen = 0;
+    HITLS_CERT_X509 *cert = NULL;
+
+    if (certFormat == TLS_PARSE_FORMAT_PEM) {
+        uint8_t *pemBuf = (uint8_t *)BSL_SAL_Malloc(certBufLen + 1u);
+        if (pemBuf == NULL) {
+            BSL_ERR_PUSH_ERROR(HITLS_MEMALLOC_FAIL);
+            return HITLS_MEMALLOC_FAIL;
+        }
+        (void)memcpy(pemBuf, certBuf, certBufLen);
+        pemBuf[certBufLen] = '\0';
+#ifdef HITLS_BSL_PEM
+        int32_t propsRet = TLS_MtcExtractCertPropertiesPem(pemBuf, certBufLen, &propsBlob, &propsBlobLen);
+        if (propsRet != HITLS_PKI_SUCCESS && propsRet != HITLS_MTC_ERR_PROPS_ABSENT) {
+            BSL_SAL_FREE(pemBuf);
+            return propsRet;
+        }
+#endif
+        cert = SAL_CERT_X509Parse(LIBCTX_FROM_CONFIG(config), ATTRIBUTE_FROM_CONFIG(config),
+            config, pemBuf, certBufLen, TLS_PARSE_TYPE_BUFF, certFormat);
+        BSL_SAL_FREE(pemBuf);
+    } else {
+        cert = SAL_CERT_X509Parse(LIBCTX_FROM_CONFIG(config), ATTRIBUTE_FROM_CONFIG(config),
+            config, certBuf, certBufLen, TLS_PARSE_TYPE_BUFF, certFormat);
+    }
+
+    if (cert == NULL) {
+        BSL_SAL_FREE(propsBlob);
+        return parseErr;
+    }
+
+    int32_t ret = SAL_CERT_SetMtcCertAndKey(config, mode, cert, key, propsBlob, propsBlobLen, false);
+    BSL_SAL_FREE(propsBlob);
+    if (ret != HITLS_SUCCESS) {
+        SAL_CERT_X509Free(cert);
+    }
+    return ret;
+}
+
+int32_t HITLS_CFG_SetMtcCertAndKey(HITLS_Config *config, HITLS_MtcCertMode mode,
+    HITLS_CERT_X509 *cert, HITLS_CERT_Key *privateKey,
+    const uint8_t *properties, uint32_t propertiesLen, bool isClone)
+{
+    return SAL_CERT_SetMtcCertAndKey(config, mode, cert, privateKey, properties, propertiesLen, isClone);
+}
+
+int32_t HITLS_CFG_LoadMtcCertAndKeyBuffer(HITLS_Config *config, HITLS_MtcCertMode mode,
+    const uint8_t *certBuf, uint32_t certBufLen, HITLS_ParseFormat certFormat,
+    const uint8_t *keyBuf, uint32_t keyBufLen, HITLS_ParseFormat keyFormat)
+{
+    if (config == NULL || certBuf == NULL || certBufLen == 0 || keyBuf == NULL || keyBufLen == 0) {
+        BSL_ERR_PUSH_ERROR(HITLS_NULL_INPUT);
+        return HITLS_NULL_INPUT;
+    }
+    if (config->certMgrCtx == NULL) {
+        BSL_ERR_PUSH_ERROR(HITLS_UNREGISTERED_CALLBACK);
+        return HITLS_UNREGISTERED_CALLBACK;
+    }
+
+    HITLS_CERT_Key *key = NULL;
+    if (keyFormat == TLS_PARSE_FORMAT_PEM) {
+        uint8_t *keyPemBuf = (uint8_t *)BSL_SAL_Malloc(keyBufLen + 1u);
+        if (keyPemBuf == NULL) {
+            BSL_ERR_PUSH_ERROR(HITLS_MEMALLOC_FAIL);
+            return HITLS_MEMALLOC_FAIL;
+        }
+        (void)memcpy(keyPemBuf, keyBuf, keyBufLen);
+        keyPemBuf[keyBufLen] = '\0';
+        key = SAL_CERT_KeyParse(config, keyPemBuf, keyBufLen, TLS_PARSE_TYPE_BUFF,
+            SAL_CERT_GetParseFormatStr(keyFormat), NULL);
+        BSL_SAL_ClearFree(keyPemBuf, keyBufLen + 1u);
+    } else {
+        key = SAL_CERT_KeyParse(config, keyBuf, keyBufLen, TLS_PARSE_TYPE_BUFF,
+            SAL_CERT_GetParseFormatStr(keyFormat), NULL);
+    }
+    if (key == NULL) {
+        return HITLS_CFG_ERR_LOAD_KEY_BUFFER;
+    }
+
+    int32_t ret = LoadMtcCertAndKeyFromCertBuf(config, mode, certBuf, certBufLen, certFormat,
+        key, HITLS_CFG_ERR_LOAD_CERT_BUFFER);
+    if (ret != HITLS_SUCCESS) {
+        SAL_CERT_KeyFree(config->certMgrCtx, key);
+    }
+    return ret;
+}
+
+int32_t HITLS_CFG_LoadMtcCertAndKeyFile(HITLS_Config *config, HITLS_MtcCertMode mode,
+    const char *certFile, HITLS_ParseFormat certFormat,
+    const char *keyFile, HITLS_ParseFormat keyFormat)
+{
+    if (config == NULL || certFile == NULL || strlen(certFile) == 0 ||
+        keyFile == NULL || strlen(keyFile) == 0) {
+        BSL_ERR_PUSH_ERROR(HITLS_NULL_INPUT);
+        return HITLS_NULL_INPUT;
+    }
+    if (config->certMgrCtx == NULL) {
+        BSL_ERR_PUSH_ERROR(HITLS_UNREGISTERED_CALLBACK);
+        return HITLS_UNREGISTERED_CALLBACK;
+    }
+#if defined(HITLS_TLS_CONFIG_CERT_LOAD_FILE) && defined(HITLS_BSL_SAL_FILE)
+    uint8_t *certData = NULL;
+    uint32_t certDataLen = 0;
+    int32_t ret = BSL_SAL_ReadFile(certFile, &certData, &certDataLen);
+    if (ret != BSL_SUCCESS || certData == NULL || certDataLen == 0) {
+        BSL_SAL_FREE(certData);
+        BSL_ERR_PUSH_ERROR(HITLS_CFG_ERR_LOAD_CERT_FILE);
+        return HITLS_CFG_ERR_LOAD_CERT_FILE;
+    }
+
+    HITLS_CERT_Key *key = SAL_CERT_KeyParse(config, (const uint8_t *)keyFile, (uint32_t)strlen(keyFile),
+        TLS_PARSE_TYPE_FILE, SAL_CERT_GetParseFormatStr(keyFormat), NULL);
+    if (key == NULL) {
+        BSL_SAL_FREE(certData);
+        return HITLS_CFG_ERR_LOAD_KEY_FILE;
+    }
+
+    ret = LoadMtcCertAndKeyFromCertBuf(config, mode, certData, certDataLen, certFormat,
+        key, HITLS_CFG_ERR_LOAD_CERT_FILE);
+    BSL_SAL_FREE(certData);
+    if (ret != HITLS_SUCCESS) {
+        SAL_CERT_KeyFree(config->certMgrCtx, key);
+    }
+    return ret;
+#else
+    (void)mode;
+    (void)certFormat;
+    (void)keyFormat;
+    BSL_ERR_PUSH_ERROR(HITLS_CFG_ERR_LOAD_CERT_FILE);
+    return HITLS_CFG_ERR_LOAD_CERT_FILE;
+#endif
+}
+
+int32_t HITLS_CFG_SetMtcTrustStore(HITLS_Config *config, const HITLS_MTC_TrustStore *store)
+{
+    if (config == NULL) {
+        BSL_ERR_PUSH_ERROR(HITLS_NULL_INPUT);
+        return HITLS_NULL_INPUT;
+    }
+    return SAL_CERT_CtrlVerifyParams(config, NULL, CERT_STORE_CTRL_SET_MTC_TRUST_STORE,
+        (void *)(uintptr_t)store, NULL);
+}
+#endif /* HITLS_TLS_MTC */
+
 #ifdef HITLS_TLS_CONFIG_CERT_LOAD_FILE
 int32_t HITLS_CFG_ProviderLoadKeyFile(HITLS_Config *config, const char *file, const char *format, const char *type)
 {
@@ -549,7 +708,6 @@ int32_t HITLS_CFG_AddCertToStore(HITLS_Config *config, HITLS_CERT_X509 *cert, HI
 
     int32_t ret = SAL_CERT_StoreCtrl(config, store, CERT_STORE_CTRL_ADD_CERT_LIST, newCert, NULL);
     if (ret != HITLS_SUCCESS) {
-        BSL_ERR_PUSH_ERROR(ret);
         if (isClone) {
             SAL_CERT_X509Free(newCert);
         }

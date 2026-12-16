@@ -306,3 +306,54 @@ int32_t HITLS_ClearVerifyCrls(HITLS_Ctx *ctx)
     return HITLS_CFG_ClearVerifyCrls(&(ctx->config.tlsConfig));
 }
 #endif /* HITLS_TLS_CONFIG_CERT_CRL */
+
+#ifdef HITLS_TLS_MTC
+int32_t HITLS_LoadMtcCertAndKeyFile(HITLS_Ctx *ctx, HITLS_MtcCertMode mode,
+    const char *certFile, HITLS_ParseFormat certFormat,
+    const char *keyFile, HITLS_ParseFormat keyFormat)
+{
+    if (ctx == NULL) {
+        BSL_ERR_PUSH_ERROR(HITLS_NULL_INPUT);
+        return HITLS_NULL_INPUT;
+    }
+
+    return HITLS_CFG_LoadMtcCertAndKeyFile(&(ctx->config.tlsConfig), mode,
+        certFile, certFormat, keyFile, keyFormat);
+}
+
+int32_t HITLS_LoadMtcCertAndKeyBuffer(HITLS_Ctx *ctx, HITLS_MtcCertMode mode,
+    const uint8_t *certBuf, uint32_t certBufLen, HITLS_ParseFormat certFormat,
+    const uint8_t *keyBuf, uint32_t keyBufLen, HITLS_ParseFormat keyFormat)
+{
+    if (ctx == NULL) {
+        BSL_ERR_PUSH_ERROR(HITLS_NULL_INPUT);
+        return HITLS_NULL_INPUT;
+    }
+
+    return HITLS_CFG_LoadMtcCertAndKeyBuffer(&(ctx->config.tlsConfig), mode,
+        certBuf, certBufLen, certFormat, keyBuf, keyBufLen, keyFormat);
+}
+
+int32_t HITLS_SetMtcCertAndKey(HITLS_Ctx *ctx, HITLS_MtcCertMode mode,
+    HITLS_CERT_X509 *cert, HITLS_CERT_Key *privateKey,
+    const uint8_t *properties, uint32_t propertiesLen, bool isClone)
+{
+    if (ctx == NULL) {
+        BSL_ERR_PUSH_ERROR(HITLS_NULL_INPUT);
+        return HITLS_NULL_INPUT;
+    }
+
+    return HITLS_CFG_SetMtcCertAndKey(&(ctx->config.tlsConfig), mode,
+        cert, privateKey, properties, propertiesLen, isClone);
+}
+
+int32_t HITLS_SetMtcTrustStore(HITLS_Ctx *ctx, const HITLS_MTC_TrustStore *store)
+{
+    if (ctx == NULL) {
+        BSL_ERR_PUSH_ERROR(HITLS_NULL_INPUT);
+        return HITLS_NULL_INPUT;
+    }
+
+    return HITLS_CFG_SetMtcTrustStore(&(ctx->config.tlsConfig), store);
+}
+#endif /* HITLS_TLS_MTC */

@@ -207,6 +207,25 @@ static int32_t SetSalt(CRYPT_RSA_Ctx *ctx, void *val, uint32_t len)
     return CRYPT_SUCCESS;
 }
 
+static int32_t GetSalt(CRYPT_RSA_Ctx *ctx, int32_t *val, uint32_t len)
+{
+    if (len != sizeof(int32_t)) {
+        BSL_ERR_PUSH_ERROR(CRYPT_RSA_GET_SALT_LEN_ERROR);
+        return CRYPT_RSA_GET_SALT_LEN_ERROR;
+    }
+    if (ctx->pad.type != EMSA_PSS) {
+        BSL_ERR_PUSH_ERROR(CRYPT_RSA_GET_SALT_NOT_PSS_ERROR);
+        return CRYPT_RSA_GET_SALT_NOT_PSS_ERROR;
+    }
+    RSA_PadingPara *pad = &(ctx->pad.para.pss);
+    if (pad->mdMeth.id == 0) {
+        BSL_ERR_PUSH_ERROR(CRYPT_RSA_ERR_PSS_PARAMS);
+        return CRYPT_RSA_ERR_PSS_PARAMS;
+    }
+    *val = pad->saltLen;
+    return CRYPT_SUCCESS;
+}
+
 static int32_t GetSaltLen(CRYPT_RSA_Ctx *ctx, int32_t *val, uint32_t len)
 {
     if (len != sizeof(int32_t)) {
@@ -549,6 +568,8 @@ int32_t CRYPT_RSA_Ctrl(CRYPT_RSA_Ctx *ctx, int32_t opt, void *val, uint32_t len)
             return RsaSetPss(ctx, val);
         case CRYPT_CTRL_SET_RSA_SALT:
             return SetSalt(ctx, val, len);
+        case CRYPT_CTRL_GET_RSA_SALT:
+            return GetSalt(ctx, val, len);
         case CRYPT_CTRL_GET_RSA_SALTLEN:
             return GetSaltLen(ctx, val, len);
         case CRYPT_CTRL_GET_RSA_MGF:

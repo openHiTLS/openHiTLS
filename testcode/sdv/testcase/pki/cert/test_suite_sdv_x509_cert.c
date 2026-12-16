@@ -47,6 +47,9 @@
 #include "hitls_pki_x509.h"
 #include "hitls_x509_verify.h"
 #include "bsl_bytes.h"
+#ifdef HITLS_BSL_PEM
+#include "bsl_pem_internal.h"
+#endif
 /* END_HEADER */
 
 /* ============================================================================
@@ -2500,6 +2503,159 @@ void SDV_PKI_OCSP_GET_TLS_FEATURE_TC001(Hex *der, int expectedRet, int count, in
 EXIT:
     HITLS_X509_ClearTlsFeature(&out);
     HITLS_X509_CertFree(cert);
+    BSL_ERR_ClearError();
+}
+/* END_CASE */
+
+/**
+ * @test SDV_X509_CERT_RELATIVE_OID_NAME_C18_TC001
+ * @precon X.509 name parsing is enabled. Run with and without HITLS_PKI_MTC.
+ * @brief Parse RELATIVE-OID values on CN, O and id-rdna-trustAnchorID and check OID and PEM registration.
+ * @expect CN and O always reject RELATIVE-OID. Only MTC builds accept it on id-rdna-trustAnchorID
+ *         and register the MTC OIDs and PEM labels.
+ */
+/* BEGIN_CASE */
+void SDV_X509_CERT_RELATIVE_OID_NAME_C18_TC001(void)
+{
+    TestMemInit();
+
+    /* RDN SEQUENCE contents (without outer Name SEQUENCE):
+     * 1) CN (2.5.4.3 = 55 04 03) with RELATIVE-OID (0x0D) value */
+    static uint8_t cnRelOidAttr[] = {
+        0x06, 0x03, 0x55, 0x04, 0x03,
+        0x0D, 0x03, 0x82, 0xDB, 0x4E
+    };
+    static uint8_t cnRelOidName[] = {
+        0x31, 0x0C, 0x30, 0x0A,
+        0x06, 0x03, 0x55, 0x04, 0x03,
+        0x0D, 0x03, 0x82, 0xDB, 0x4E
+    };
+    /* 2) O (2.5.4.10 = 55 04 0A) with RELATIVE-OID (0x0D) value */
+    static uint8_t orgRelOidAttr[] = {
+        0x06, 0x03, 0x55, 0x04, 0x0A,
+        0x0D, 0x03, 0x82, 0xDB, 0x4E
+    };
+    static uint8_t orgRelOidName[] = {
+        0x31, 0x0C, 0x30, 0x0A,
+        0x06, 0x03, 0x55, 0x04, 0x0A,
+        0x0D, 0x03, 0x82, 0xDB, 0x4E
+    };
+    /* 3) id-rdna-trustAnchorID (1.3.6.1.5.5.7.25.3 = 2B 06 01 05 05 07 19 03) with RELATIVE-OID (0x0D) value */
+    static uint8_t taiRelOidAttr[] = {
+        0x06, 0x08, 0x2B, 0x06, 0x01, 0x05, 0x05, 0x07, 0x19, 0x03,
+        0x0D, 0x04, 0x82, 0xDB, 0x4E, 0x01
+    };
+    static uint8_t taiRelOidName[] = {
+        0x31, 0x12, 0x30, 0x10,
+        0x06, 0x08, 0x2B, 0x06, 0x01, 0x05, 0x05, 0x07, 0x19, 0x03,
+        0x0D, 0x04, 0x82, 0xDB, 0x4E, 0x01
+    };
+
+    HITLS_X509_NameNode node = {0};
+    BslList *nameList = NULL;
+
+    /* CN with RELATIVE-OID must be rejected in BOTH MTC=OFF and MTC=ON */
+    BSL_ASN1_Buffer cnAttrBuf = { BSL_ASN1_TAG_CONSTRUCTED | BSL_ASN1_TAG_SEQUENCE,
+        (uint32_t)sizeof(cnRelOidAttr), cnRelOidAttr };
+    ASSERT_EQ(HITLS_X509_ParseNameNode(&cnAttrBuf, &node), HITLS_X509_ERR_PARSE_STR);
+    nameList = BSL_LIST_New(sizeof(HITLS_X509_NameNode));
+    ASSERT_TRUE(nameList != NULL);
+    BSL_ASN1_Buffer cnNameBuf = { BSL_ASN1_TAG_CONSTRUCTED | BSL_ASN1_TAG_SEQUENCE,
+        (uint32_t)sizeof(cnRelOidName), cnRelOidName };
+    ASSERT_EQ(HITLS_X509_ParseNameList(&cnNameBuf, nameList), HITLS_X509_ERR_PARSE_STR);
+    BSL_LIST_FREE(nameList, (BSL_LIST_PFUNC_FREE)HITLS_X509_FreeParsedNameNode);
+
+    /* O with RELATIVE-OID must be rejected in BOTH MTC=OFF and MTC=ON */
+    (void)memset(&node, 0, sizeof(node));
+    BSL_ASN1_Buffer orgAttrBuf = { BSL_ASN1_TAG_CONSTRUCTED | BSL_ASN1_TAG_SEQUENCE,
+        (uint32_t)sizeof(orgRelOidAttr), orgRelOidAttr };
+    ASSERT_EQ(HITLS_X509_ParseNameNode(&orgAttrBuf, &node), HITLS_X509_ERR_PARSE_STR);
+    nameList = BSL_LIST_New(sizeof(HITLS_X509_NameNode));
+    ASSERT_TRUE(nameList != NULL);
+    BSL_ASN1_Buffer orgNameBuf = { BSL_ASN1_TAG_CONSTRUCTED | BSL_ASN1_TAG_SEQUENCE,
+        (uint32_t)sizeof(orgRelOidName), orgRelOidName };
+    ASSERT_EQ(HITLS_X509_ParseNameList(&orgNameBuf, nameList), HITLS_X509_ERR_PARSE_STR);
+    BSL_LIST_FREE(nameList, (BSL_LIST_PFUNC_FREE)HITLS_X509_FreeParsedNameNode);
+
+    /* id-rdna-trustAnchorID with RELATIVE-OID: accepted ONLY under HITLS_PKI_MTC */
+    (void)memset(&node, 0, sizeof(node));
+    BSL_ASN1_Buffer taiAttrBuf = { BSL_ASN1_TAG_CONSTRUCTED | BSL_ASN1_TAG_SEQUENCE,
+        (uint32_t)sizeof(taiRelOidAttr), taiRelOidAttr };
+    nameList = BSL_LIST_New(sizeof(HITLS_X509_NameNode));
+    ASSERT_TRUE(nameList != NULL);
+    BSL_ASN1_Buffer taiNameBuf = { BSL_ASN1_TAG_CONSTRUCTED | BSL_ASN1_TAG_SEQUENCE,
+        (uint32_t)sizeof(taiRelOidName), taiRelOidName };
+
+    static uint8_t mtcProofOid[] = { 0x2B, 0x06, 0x01, 0x05, 0x05, 0x07, 0x06, 0x43 };
+    static uint8_t unsignedOid[] = { 0x2B, 0x06, 0x01, 0x05, 0x05, 0x07, 0x06, 0x24 };
+    BSL_ASN1_Buffer mtcAlgBuf = { BSL_ASN1_TAG_OBJECT_ID, (uint32_t)sizeof(mtcProofOid), mtcProofOid };
+    BSL_ASN1_Buffer unsAlgBuf = { BSL_ASN1_TAG_OBJECT_ID, (uint32_t)sizeof(unsignedOid), unsignedOid };
+    BSL_ASN1_Buffer emptyParam = {0};
+    BSL_ASN1_Buffer nullParam = { BSL_ASN1_TAG_NULL, 0, NULL };
+    HITLS_X509_Asn1AlgId parsedAlg = {0};
+
+#ifdef HITLS_PKI_MTC
+    ASSERT_EQ(HITLS_X509_ParseNameNode(&taiAttrBuf, &node), HITLS_PKI_SUCCESS);
+    ASSERT_EQ(node.nameValue.tag, BSL_ASN1_TAG_RALATIVE_ID);
+    ASSERT_EQ(node.nameValue.len, 4u);
+    ASSERT_EQ(HITLS_X509_ParseNameList(&taiNameBuf, nameList), HITLS_PKI_SUCCESS);
+    ASSERT_EQ(BSL_LIST_COUNT(nameList), 2);
+
+    /* C18: Empty RELATIVE-OID (0x0D 0x00) under id-rdna-trustAnchorID must fail with PARSE_STR, not MALLOC_FAIL */
+    static uint8_t taiEmptyRelOidAttr[] = {
+        0x06, 0x08, 0x2B, 0x06, 0x01, 0x05, 0x05, 0x07, 0x19, 0x03,
+        0x0D, 0x00
+    };
+    static uint8_t taiEmptyRelOidName[] = {
+        0x31, 0x0E,
+        0x30, 0x0C,
+        0x06, 0x08, 0x2B, 0x06, 0x01, 0x05, 0x05, 0x07, 0x19, 0x03,
+        0x0D, 0x00
+    };
+    BSL_ASN1_Buffer taiEmptyAttrBuf = { BSL_ASN1_TAG_CONSTRUCTED | BSL_ASN1_TAG_SEQUENCE,
+        (uint32_t)sizeof(taiEmptyRelOidAttr), taiEmptyRelOidAttr };
+    BSL_ASN1_Buffer taiEmptyNameBuf = { BSL_ASN1_TAG_CONSTRUCTED | BSL_ASN1_TAG_SEQUENCE,
+        (uint32_t)sizeof(taiEmptyRelOidName), taiEmptyRelOidName };
+    (void)memset(&node, 0, sizeof(node));
+    ASSERT_EQ(HITLS_X509_ParseNameNode(&taiEmptyAttrBuf, &node), HITLS_X509_ERR_PARSE_STR);
+    BSL_LIST_FREE(nameList, (BSL_LIST_PFUNC_FREE)HITLS_X509_FreeParsedNameNode);
+    nameList = BSL_LIST_New(sizeof(HITLS_X509_NameNode));
+    ASSERT_TRUE(nameList != NULL);
+    ASSERT_EQ(HITLS_X509_ParseNameList(&taiEmptyNameBuf, nameList), HITLS_X509_ERR_PARSE_STR);
+
+    ASSERT_EQ(HITLS_X509_ParseSignAlgInfo(&mtcAlgBuf, &emptyParam, &parsedAlg), HITLS_PKI_SUCCESS);
+    ASSERT_EQ(parsedAlg.algId, BSL_CID_MTC_PROOF);
+    ASSERT_EQ(HITLS_X509_ParseSignAlgInfo(&mtcAlgBuf, &nullParam, &parsedAlg), HITLS_X509_ERR_SIGN_PARAM);
+    ASSERT_EQ(HITLS_X509_ParseSignAlgInfo(&unsAlgBuf, &emptyParam, &parsedAlg), HITLS_PKI_SUCCESS);
+    ASSERT_EQ(parsedAlg.algId, BSL_CID_ALG_UNSIGNED);
+    ASSERT_EQ(HITLS_X509_ParseSignAlgInfo(&unsAlgBuf, &nullParam, &parsedAlg), HITLS_X509_ERR_SIGN_PARAM);
+#else
+    ASSERT_EQ(HITLS_X509_ParseNameNode(&taiAttrBuf, &node), HITLS_X509_ERR_PARSE_STR);
+    ASSERT_EQ(HITLS_X509_ParseNameList(&taiNameBuf, nameList), HITLS_X509_ERR_PARSE_STR);
+
+    ASSERT_EQ(HITLS_X509_ParseSignAlgInfo(&mtcAlgBuf, &emptyParam, &parsedAlg), HITLS_X509_ERR_ALG_OID);
+    ASSERT_EQ(HITLS_X509_ParseSignAlgInfo(&unsAlgBuf, &emptyParam, &parsedAlg), HITLS_X509_ERR_ALG_OID);
+    (void)nullParam;
+#endif
+
+#ifdef HITLS_BSL_PEM
+    char logEntryPem[] =
+        "-----BEGIN TBS CERTIFICATE LOG ENTRY-----\n"
+        "AAAA\n"
+        "-----END TBS CERTIFICATE LOG ENTRY-----\n";
+    BSL_PEM_Symbol sym = {0};
+    const char *pemType = NULL;
+    int32_t pemRet = BSL_PEM_GetSymbolAndType(logEntryPem, (uint32_t)strlen(logEntryPem), &sym, &pemType);
+#ifdef HITLS_PKI_MTC
+    ASSERT_EQ(pemRet, BSL_SUCCESS);
+    ASSERT_TRUE(pemType != NULL && strcmp(pemType, "TBS_CERT_LOG_ENTRY") == 0);
+#else
+    ASSERT_NE(pemRet, BSL_SUCCESS);
+#endif
+#endif
+
+EXIT:
+    BSL_LIST_FREE(nameList, (BSL_LIST_PFUNC_FREE)HITLS_X509_FreeParsedNameNode);
     BSL_ERR_ClearError();
 }
 /* END_CASE */
