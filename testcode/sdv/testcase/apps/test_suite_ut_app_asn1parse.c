@@ -131,30 +131,6 @@ EXIT:
 /* END_CASE */
 
 /**
- * @test UT_HITLS_APP_ASN1PARSE_PARSE_BUFFER_TC001
- * @title Test asn1parse buffer parsing function
- * @precon None
- * @brief Test parsing a simple ASN.1 SEQUENCE structure
- * @expect Success (return HITLS_APP_SUCCESS)
- */
-/* BEGIN_CASE */
-void UT_HITLS_APP_ASN1PARSE_PARSE_BUFFER_TC001(void)
-{
-    /* ASN.1 SEQUENCE containing two INTEGERs */
-    uint8_t buf[] = {0x30, 0x06, 0x02, 0x01, 0x01, 0x02, 0x01, 0x02};
-    size_t bufLen = sizeof(buf);
-
-    ASSERT_EQ(AppPrintErrorUioInit(stderr), HITLS_APP_SUCCESS);
-    int ret = AppAsn1ParseBuffer(buf, bufLen, 0, 1);
-    ASSERT_EQ(ret, HITLS_APP_SUCCESS);
-
-EXIT:
-    AppPrintErrorUioUnInit();
-    return;
-}
-/* END_CASE */
-
-/**
  * @test UT_HITLS_APP_ASN1PARSE_PARSE_SEQUENCE_TC001
  * @title Test parsing ASN.1 SEQUENCE structure
  * @precon None

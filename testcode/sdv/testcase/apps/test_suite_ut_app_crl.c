@@ -50,7 +50,6 @@ STUB_DEFINE_RET4(int32_t, HITLS_X509_CertCtrl, HITLS_X509_Cert *, int32_t, void 
 #define CRL_ASN1_PATH "../testdata/cert/asn1/sm2_crl/crl_v2.v1.der"
 #define CERT_PATH "../testdata/certificate/crlAndCert/CA.crt"
 #define ERR_CRL_PATH "../testdata/certificate/crlAndCert/emptyCRL.crt"
-#define ERR_CERT_PATH "../testdata/certificate/crlAndCert/errCA.crt"
 #define CRL_PEM_PATH "./crl.pem"
 #define CRL_DER_PATH "./crl.der"
 #define CRL_TEXT_PATH "./crl_text.txt"

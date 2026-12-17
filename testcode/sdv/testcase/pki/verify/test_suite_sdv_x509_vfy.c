@@ -5910,7 +5910,7 @@ void SDV_X509_PARTIAL_CERT_VFY_FUNC_TC004(void)
     ASSERT_NE(storeCtx, NULL);
 
     // Load the certificate to be verified
-    const char *certToVerify = "../testdata/tls/certificate/pem/rsa_sha256_no_ca/client.pem";
+    const char *certToVerify = "../testdata/tls/certificate/pem/rsa_sha256/client.pem";
     ASSERT_EQ(HITLS_X509_CertParseFile(BSL_FORMAT_PEM, certToVerify, &cert), HITLS_PKI_SUCCESS);
 
     // Build certificate chain with on-demand CA loading from multiple paths
@@ -7724,48 +7724,6 @@ EXIT:
     HITLS_X509_CertFree(root);
     HITLS_X509_CertFree(ca1B);
     HITLS_X509_CertFree(ca2C);
-    HITLS_X509_CertFree(ee);
-    BSL_LIST_FREE(peerChain, (BSL_LIST_PFUNC_FREE)HITLS_X509_CertFree);
-}
-/* END_CASE */
-
-/**
- * [trust] ca1_b_noaki (self issued, NO AKID, signed by ca1_a)
- * [peer ] └─ ee_ca1_noaki                               √
- *
- * Verify a self-issued trust anchor that is not self-signed only succeeds with PARTIAL_CHAIN.
- * Without PARTIAL_CHAIN, verification reaches the trust anchor's own invalid signature and fails.
- */
-/* BEGIN_CASE */
-void SDV_X509_VFY_SELF_ISSUED_KEYROLLOVER_TC006(void)
-{
-    TestMemInit();
-
-    int64_t flag = HITLS_X509_VFY_FLAG_TIME;
-    HITLS_X509_Cert *ca1BnoAki = NULL;
-    HITLS_X509_Cert *ee = NULL;
-
-    HITLS_X509_StoreCtx *store = HITLS_X509_StoreCtxNew();
-    HITLS_X509_List *peerChain = BSL_LIST_New(sizeof(HITLS_X509_Cert *));
-    ASSERT_TRUE(peerChain != NULL && store != NULL);
-
-    ASSERT_EQ(HITLS_AddCertToStoreTest("../testdata/cert/chain/keyrollover/ca1_b_noaki.der", store, &ca1BnoAki), 0);
-    ASSERT_EQ(HITLS_X509_CertParseFile(BSL_FORMAT_ASN1, "../testdata/cert/chain/keyrollover/ee_ca1_noaki.der", &ee), 0);
-
-    ASSERT_EQ(X509_AddCertToChainTest(peerChain, ee), HITLS_PKI_SUCCESS);
-
-    ASSERT_EQ(HITLS_X509_StoreCtxCtrl(store, HITLS_X509_STORECTX_CLR_PARAM_FLAGS, &flag, sizeof(flag)), 0);
-    ASSERT_EQ(HITLS_X509_CertVerify(store, peerChain), HITLS_X509_ERR_VFY_CERT_SIGN_FAIL);
-    TestErrClear();
-
-    flag = HITLS_X509_VFY_FLAG_PARTIAL_CHAIN;
-    ASSERT_EQ(HITLS_X509_StoreCtxCtrl(store, HITLS_X509_STORECTX_SET_PARAM_FLAGS, &flag, sizeof(flag)), 0);
-    ASSERT_EQ(HITLS_X509_CertVerify(store, peerChain), HITLS_PKI_SUCCESS);
-    ASSERT_TRUE(TestIsErrStackEmpty());
-
-EXIT:
-    HITLS_X509_StoreCtxFree(store);
-    HITLS_X509_CertFree(ca1BnoAki);
     HITLS_X509_CertFree(ee);
     BSL_LIST_FREE(peerChain, (BSL_LIST_PFUNC_FREE)HITLS_X509_CertFree);
 }

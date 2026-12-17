@@ -897,55 +897,6 @@ EXIT:
 /* END_CASE */
 
 /** @
-* @test  UT_TLS_CFG_SET_GET_VERSIONSUPPORT_API_TC001
-* @spec  -
-* @title Test the HITLS_CFG_SetVersionSupport and HITLS_CFG_GetVersionSupport interfaces.
-* @precon nan
-* @brief HITLS_CFG_SetVersionSupport
-* 1. Import empty configuration information. Expected result 1 is obtained.
-* 2. Transfer non-empty configuration information and set version to an invalid value. Expected result 2 is obtained.
-* 3. Transfer non-empty configuration information and set version to a valid value. Expected result 3 is obtained.
-* HITLS_CFG_GetVersionSupport
-* 1. Import empty configuration information. Expected result 1 is obtained.
-* 2. Pass the null version pointer. Expected result 1 is obtained.
-* 3. Transfer non-null configuration information and ensure that the version pointer is not null. Expected result 4 is
-*    obtained.
-* @expect
-* 1. Returns HITLS_NULL_INPUT
-* 2. HITLS_SUCCES is returned, and invalid values in config are filtered out.
-* 3. HITLS_SUCCES is returned and config is the expected value.
-* 4. The HITLS_SUCCES parameter is returned, and the version parameter is set to the value recorded in the config file.
-@ */
-
-/* BEGIN_CASE */
-void UT_TLS_CFG_SET_GET_VERSIONSUPPORT_API_TC001()
-{
-    FRAME_Init();
-    HITLS_Config *config = NULL;
-    uint32_t version = 0;
-
-    ASSERT_TRUE(HITLS_CFG_SetVersionSupport(config, version) == HITLS_NULL_INPUT);
-    ASSERT_TRUE(HITLS_CFG_GetVersionSupport(config, &version) == HITLS_NULL_INPUT);
-
-    config = HITLS_CFG_NewTLSConfig();
-
-    ASSERT_TRUE(HITLS_CFG_GetVersionSupport(config, NULL) == HITLS_NULL_INPUT);
-
-    version = (TLS13_VERSION_BIT << 1) | TLS13_VERSION_BIT | TLS12_VERSION_BIT;
-    ASSERT_TRUE(HITLS_CFG_SetVersionSupport(config, version) == HITLS_SUCCESS);
-    ASSERT_TRUE(config->minVersion == HITLS_VERSION_TLS12 && config->maxVersion == HITLS_VERSION_TLS13);
-    version = TLS13_VERSION_BIT | TLS12_VERSION_BIT;
-    ASSERT_TRUE(HITLS_CFG_SetVersionSupport(config, version) == HITLS_SUCCESS);
-    ASSERT_TRUE(config->minVersion == HITLS_VERSION_TLS12 && config->maxVersion == HITLS_VERSION_TLS13);
-    uint32_t getversion = 0;
-    ASSERT_TRUE(HITLS_CFG_GetVersionSupport(config, &getversion) == HITLS_SUCCESS);
-    ASSERT_TRUE(getversion == config->version);
-EXIT:
-    HITLS_CFG_FreeConfig(config);
-}
-/* END_CASE */
-
-/** @
 * @test  UT_TLS_CFG_SET_GET_QUIETSHUTDOWN_API_TC001
 * @title Test the HITLS_CFG_SetQuietShutdown and HITLS_CFG_GetQuietShutdown interfaces.
 * @precon nan

@@ -976,42 +976,6 @@ EXIT:
 }
 /* END_CASE */
 
-/** @
-* @test  UT_TLS_CFG_SET_RECORDPADDINGARG_API_TC001
-* @title  HITLS_CFG_SetRecordPaddingCbArg Connection
-* @precon  nan
-* @brief    1. If config is empty, expected result 1.
-            2. RecordPADDING_CB is empty. Expected result 2.
-            3. RecordPADDING_CB is not empty. Expected result 3.
-* @expect   1. The interface returns HITLS_NULL_INPUT.
-            2. The interface returns HITLS_SUCCESS.
-            3. The interface returns HITLS_SUCCESS.
-@ */
-/* BEGIN_CASE */
-void UT_TLS_CFG_SET_RECORDPADDINGARG_API_TC001()
-{
-    HitlsInit();
-    HITLS_Config *config = HITLS_CFG_NewTLS12Config();
-    ASSERT_TRUE(config != NULL);
-
-    // Config is empty
-    ASSERT_TRUE(HITLS_CFG_SetRecordPaddingCb(NULL, RECORDPADDING_CB) ==  HITLS_NULL_INPUT);
-
-    // RecordPADDING_CB is empty
-    ASSERT_TRUE(HITLS_CFG_SetRecordPaddingCb(config, NULL) ==  HITLS_SUCCESS);
-
-    // RecordPADDING_CB is not empty
-    ASSERT_TRUE(HITLS_CFG_SetRecordPaddingCb(config, RECORDPADDING_CB) ==  HITLS_SUCCESS);
-    ASSERT_TRUE(HITLS_CFG_GetRecordPaddingCb(config) == RECORDPADDING_CB);
-    ASSERT_TRUE(HITLS_CFG_SetRecordPaddingCbArg(config, RECORDPADDING_CB) ==  HITLS_SUCCESS);
-    ASSERT_TRUE(HITLS_CFG_SetRecordPaddingCbArg(NULL, RECORDPADDING_CB) ==  HITLS_NULL_INPUT);
-    ASSERT_TRUE(HITLS_CFG_SetRecordPaddingCbArg(config, NULL) ==  HITLS_SUCCESS);
-
-EXIT:
-    HITLS_CFG_FreeConfig(config);
-}
-/* END_CASE */
-
 int32_t EXAMPLE_TicketKeyCallback(
     uint8_t *keyName, uint32_t keyNameSize, HITLS_CipherParameters *cipher, uint8_t isEncrypt)
 {

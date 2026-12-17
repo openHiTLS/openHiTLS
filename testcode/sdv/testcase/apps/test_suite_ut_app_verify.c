@@ -48,16 +48,8 @@ STUB_DEFINE_RET2(int, CreateTCPSocket, APP_NetworkAddr *, int);
 
 #define MAX_CRLFILE_SIZE (256 * 1024)
 #define CAFILE_PATH "../testdata/certificate/VerifyCAfile/root_trust.ca"
-#define EMPTY_CAFILE_PATH "../testdata/certificate/VerifyCAfile/emptyRoot.ca"
-#define ROOT256K_CAFILE_PATH "../testdata/certificate/VerifyCAfile/root256K.ca"
-#define ROOT255K_CAFILE_PATH "../testdata/certificate/VerifyCAfile/root255k.ca"
-#define MISTAKE_CA_FILEPATH "../testdata/certificate/VerifyCAfile/mistakeCA.ca"
 #define MID_CA_FILEPATH "../testdata/certificate/VerifyCAfile/middle_ca.pem"
 #define CERT_PATH "../testdata/certificate/VerifyCAfile/future.pem"
-#define EMPTY_CERT_PATH "../testdata/certificate/VerifyCAfile/emptyCert.ca"
-#define CERT_256K_FILEPATH "../testdata/certificate/VerifyCAfile/256kfuture.pem"
-#define CERT_257K_FILEPATH "../testdata/certificate/VerifyCAfile/257kfuture.pem"
-#define MISTAKE_CERT_PATH "../testdata/certificate/VerifyCAfile/mistakeCert.pem"
 #define SM2_WITH_USERID_CA "../testdata/cert/sm2_with_userid/ca.crt"
 #define SM2_WITH_USERID_INTER "../testdata/cert/sm2_with_userid/inter.crt"
 #define TLS_RSA_CLIENT_CERT "../testdata/tls/certificate/pem/rsa_sha256/client.pem"

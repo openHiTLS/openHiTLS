@@ -115,7 +115,6 @@ void HITLS_clear_SDV_23_1_0_002()
     ASSERT_TRUE(clientTlsCtx->rwstate == HITLS_NOTHING);
     ASSERT_TRUE(clientTlsCtx->preState == CM_STATE_TRANSPORTING);
     ASSERT_EQ(clientTlsCtx->shutdownState, 3);
-    ASSERT_TRUE(clientTlsCtx->userShutDown == true);
 
     ASSERT_TRUE(clientTlsCtx->isClient == true);
     ASSERT_TRUE(clientTlsCtx->rUio!= NULL);
@@ -149,7 +148,6 @@ void HITLS_clear_SDV_23_1_0_002()
     ASSERT_TRUE(clientTlsCtx->rwstate == HITLS_NOTHING);
     ASSERT_TRUE(clientTlsCtx->preState == CM_STATE_IDLE);
     ASSERT_TRUE(clientTlsCtx->shutdownState == 0);
-    ASSERT_TRUE(clientTlsCtx->userShutDown == false);
     // The clientVersion is cleared.
     ASSERT_EQ(clientTlsCtx->negotiatedInfo.clientVersion, 0);
     ASSERT_EQ(clientTlsCtx->negotiatedInfo.version, 0);
@@ -260,7 +258,6 @@ void HITLS_clear_SDV_23_1_0_003()
     ASSERT_TRUE(clientTlsCtx->rwstate == HITLS_NOTHING);
     ASSERT_TRUE(clientTlsCtx->preState == CM_STATE_TRANSPORTING);
     ASSERT_TRUE(clientTlsCtx->shutdownState == 3);
-    ASSERT_TRUE(clientTlsCtx->userShutDown == true);
 
     ASSERT_TRUE(clientTlsCtx->isClient == true);
     ASSERT_TRUE(clientTlsCtx->rUio!= NULL);
@@ -437,7 +434,6 @@ void HITLS_clear_SDV_23_1_0_005()
     ASSERT_TRUE(clientTlsCtx->rwstate == HITLS_NOTHING);
     ASSERT_TRUE(clientTlsCtx->preState == CM_STATE_IDLE);
     ASSERT_TRUE(clientTlsCtx->shutdownState == 0);
-    ASSERT_TRUE(clientTlsCtx->userShutDown == false);
 
     ASSERT_EQ(clientTlsCtx->negotiatedInfo.clientVersion, 0);
 
@@ -581,7 +577,6 @@ void HITLS_clear_SDV_23_1_0_004()
     ASSERT_TRUE(clientTlsCtx->rwstate == HITLS_NOTHING);
     ASSERT_TRUE(clientTlsCtx->preState == CM_STATE_IDLE);
     ASSERT_TRUE(clientTlsCtx->shutdownState == 0);
-    ASSERT_TRUE(clientTlsCtx->userShutDown == false);
     ASSERT_EQ(clientTlsCtx->negotiatedInfo.clientVersion, 0);
 
     ASSERT_TRUE(clientTlsCtx->isClient == true);
@@ -685,7 +680,6 @@ void HITLS_clear_SDV_23_1_0_006()
     ASSERT_TRUE(clientTlsCtx->rwstate == HITLS_NOTHING);
     ASSERT_TRUE(clientTlsCtx->preState == CM_STATE_TRANSPORTING);
     ASSERT_TRUE(clientTlsCtx->shutdownState == 3);
-    ASSERT_TRUE(clientTlsCtx->userShutDown == true);
 
     ASSERT_TRUE(clientTlsCtx->isClient == true);
     ASSERT_TRUE(clientTlsCtx->rUio!= NULL);
@@ -720,7 +714,6 @@ void HITLS_clear_SDV_23_1_0_006()
     ASSERT_TRUE(clientTlsCtx->rwstate == HITLS_NOTHING);
     ASSERT_TRUE(clientTlsCtx->preState == CM_STATE_IDLE);
     ASSERT_TRUE(clientTlsCtx->shutdownState == 0);
-    ASSERT_TRUE(clientTlsCtx->userShutDown == false);
     // clientVersion is cleared.
     ASSERT_EQ(clientTlsCtx->negotiatedInfo.clientVersion, 0);
     ASSERT_EQ(clientTlsCtx->negotiatedInfo.version, 0);

@@ -963,7 +963,6 @@ void SDV_X509_CERT_VERSIONCHECK_TC001(int version, int extflag, int result, char
         ASSERT_EQ(HITLS_X509_CertParseFile(BSL_FORMAT_ASN1, expectpath, &certcheck), HITLS_PKI_SUCCESS);
         data.data = (uint8_t *)certcheck;
         data.dataLen = sizeof(HITLS_X509_Cert *);
-        GetPrintBuff(&data, expectbuf);
         Hex expect = {(uint8_t *)expectbuf, 0};
         ASSERT_EQ(PrintBuffTest(HITLS_PKI_PRINT_CERT, &data, "Print cert buffer", &expect, true), 0);
         ASSERT_TRUE(TestIsErrStackEmpty());
@@ -1019,7 +1018,6 @@ void SDV_X509_CERT_VERSIONCHECK_TC003(char *path, int result, char *expectbuf)
     if (result == HITLS_PKI_SUCCESS) {
         data.data = (uint8_t *)cert;
         data.dataLen = sizeof(HITLS_X509_Cert *);
-        GetPrintBuff(&data, expectbuf);
         Hex expect = {(uint8_t *)expectbuf, 0};
         ASSERT_EQ(PrintBuffTest(HITLS_PKI_PRINT_CERT, &data, "Print cert buffer", &expect, true), 0);
         ASSERT_TRUE(TestIsErrStackEmpty());
@@ -1087,7 +1085,6 @@ void SDV_X509_CERT_SERIALNUMCHECK_TC001(int extflag, int result, Hex *serialNum,
         ASSERT_EQ(HITLS_X509_CertParseFile(BSL_FORMAT_ASN1, expectpath, &certcheck), HITLS_PKI_SUCCESS);
         data.data = (uint8_t *)certcheck;
         data.dataLen = sizeof(HITLS_X509_Cert *);
-        GetPrintBuff(&data, expectbuf);
         Hex expect = {(uint8_t *)expectbuf, 0};
         ASSERT_EQ(PrintBuffTest(HITLS_PKI_PRINT_CERT, &data, "Print cert buffer", &expect, true), 0);
         ASSERT_TRUE(TestIsErrStackEmpty());
@@ -1348,7 +1345,6 @@ void SDV_X509_CERT_SUBJECTCHECK_TC003(int extflag, char *expectpath, char *expec
     ASSERT_EQ(HITLS_X509_CertParseFile(BSL_FORMAT_ASN1, expectpath, &certcheck), HITLS_PKI_SUCCESS);
     data.data = (uint8_t *)certcheck;
     data.dataLen = sizeof(HITLS_X509_Cert *);
-    GetPrintBuff(&data, expectbuf);
     Hex expect = {(uint8_t *)expectbuf, 0};
     ASSERT_EQ(PrintBuffTest(HITLS_PKI_PRINT_CERT, &data, "Print cert buffer", &expect, true), 0);
     ASSERT_TRUE(TestIsErrStackEmpty());
@@ -1380,7 +1376,6 @@ void SDV_X509_CERT_OIDCHECK_TC001(char *path, int result, char *expectbuf)
         ASSERT_EQ(cert->signAlgId.algId, cert->tbs.signAlgId.algId);
         data.data = (uint8_t *)cert;
         data.dataLen = sizeof(HITLS_X509_Cert *);
-        GetPrintBuff(&data, expectbuf);
         Hex expect = {(uint8_t *)expectbuf, 0};
         ASSERT_EQ(PrintBuffTest(HITLS_PKI_PRINT_CERT, &data, "Print cert buffer", &expect, true), 0);
         ASSERT_TRUE(TestIsErrStackEmpty());
@@ -1433,7 +1428,6 @@ void SDV_X509_CERT_TELETEXSTRING_PARSEGEN_TC001(char *path, char *expectbuf)
     ASSERT_EQ(HITLS_X509_CertGenFile(BSL_FORMAT_ASN1, cert, path1), HITLS_PKI_SUCCESS);
     data.data = (uint8_t *)cacert;
     data.dataLen = sizeof(HITLS_X509_Cert *);
-    GetPrintBuff(&data, expectbuf);
     Hex expect = {(uint8_t *)expectbuf, 0};
     ASSERT_EQ(PrintBuffTest(HITLS_PKI_PRINT_CERT, &data, "Print cert buffer", &expect, true), 0);
     ASSERT_TRUE(TestIsErrStackEmpty());

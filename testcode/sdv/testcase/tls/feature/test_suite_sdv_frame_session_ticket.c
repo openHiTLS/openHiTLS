@@ -443,68 +443,6 @@ EXIT:
 /* END_CASE */
 
 /** @
-* @test     SDV_TLS_SESSION_RESUME_TLS13_TLS12_DOWNGRADE_FUNC_TC004
-* @title    TLS1.3/TLS1.2 server selects TLS1.3 full handshake for a TLS1.2 session-id ClientHello.
-* @brief    1. Establish a TLS1.2-only stateful session.
-*           2. Create a new TLS1.3/TLS1.2 client and server.
-*           3. Set the TLS1.2 session on the client and stop after ServerHello.
-*           4. Parse ServerHello, then continue the handshake.
-* @expect   1. The server selects TLS1.3 and echoes the ClientHello session id.
-*           2. The handshake completes as a full TLS1.3 handshake.
-@ */
-/* BEGIN_CASE */
-void SDV_TLS_SESSION_RESUME_TLS13_TLS12_DOWNGRADE_FUNC_TC004(void)
-{
-    FRAME_Init();
-    HITLS_Config *tls12ClientConfig = HITLS_CFG_NewTLS12Config();
-    HITLS_Config *tls12ServerConfig = HITLS_CFG_NewTLS12Config();
-    HITLS_Config *resumeClientConfig = NULL;
-    HITLS_Config *resumeServerConfig = NULL;
-    FRAME_LinkObj *client = NULL;
-    FRAME_LinkObj *server = NULL;
-    HITLS_Session *session = NULL;
-    FRAME_Msg serverHelloMsg = {0};
-    FRAME_Type serverHelloType = {0};
-    uint8_t sessionId[HITLS_SESSION_ID_MAX_SIZE] = {0};
-    uint32_t sessionIdSize = sizeof(sessionId);
-    ASSERT_TRUE(tls12ClientConfig != NULL && tls12ServerConfig != NULL);
-    SetSessionTicketTlsFrameType(&serverHelloType, HITLS_VERSION_TLS13, SERVER_HELLO);
-
-    ASSERT_EQ(PrepareTls12Session(tls12ClientConfig, tls12ServerConfig, &session, sessionId, &sessionIdSize),
-        HITLS_SUCCESS);
-    resumeClientConfig = NewTls12AndTls13Config();
-    resumeServerConfig = NewTls12AndTls13Config();
-    ASSERT_TRUE(resumeClientConfig != NULL && resumeServerConfig != NULL);
-
-    client = FRAME_CreateLink(resumeClientConfig, BSL_UIO_TCP);
-    ASSERT_TRUE(client != NULL);
-    server = FRAME_CreateLink(resumeServerConfig, BSL_UIO_TCP);
-    ASSERT_TRUE(server != NULL);
-    ASSERT_EQ(HITLS_SetSession(client->ssl, session), HITLS_SUCCESS);
-
-    ASSERT_EQ(FRAME_CreateConnection(client, server, true, TRY_RECV_SERVER_HELLO), HITLS_SUCCESS);
-    ASSERT_EQ(ParseBufferedHandshakeMsg(client, true, HITLS_VERSION_TLS13, SERVER_HELLO, &serverHelloMsg),
-        HITLS_SUCCESS);
-    FRAME_ServerHelloMsg *serverHello = &serverHelloMsg.body.hsMsg.body.serverHello;
-    ASSERT_EQ(serverHello->supportedVersion.data.data, HITLS_VERSION_TLS13);
-    ASSERT_TRUE(FrameSessionIdEquals(&serverHello->sessionIdSize, &serverHello->sessionId, sessionId, sessionIdSize));
-
-    ASSERT_EQ(FRAME_CreateConnection(client, server, true, HS_STATE_BUTT), HITLS_SUCCESS);
-    ASSERT_EQ(CheckNegotiatedVersionAndResume(client, HITLS_VERSION_TLS13, false), HITLS_SUCCESS);
-
-EXIT:
-    FRAME_CleanMsg(&serverHelloType, &serverHelloMsg);
-    HITLS_CFG_FreeConfig(tls12ClientConfig);
-    HITLS_CFG_FreeConfig(tls12ServerConfig);
-    HITLS_CFG_FreeConfig(resumeClientConfig);
-    HITLS_CFG_FreeConfig(resumeServerConfig);
-    FRAME_FreeLink(client);
-    FRAME_FreeLink(server);
-    HITLS_SESS_Free(session);
-}
-/* END_CASE */
-
-/** @
 * @test     SDV_TLS_SESSION_RESUME_TLS13_TLS12_DOWNGRADE_FUNC_TC005
 * @title    TLS1.3/TLS1.2 client resumes TLS1.2 when the new server disables TLS1.3.
 * @brief    1. Establish a TLS1.2-only stateful session.

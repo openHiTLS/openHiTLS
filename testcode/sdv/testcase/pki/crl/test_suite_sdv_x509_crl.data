@@ -497,7 +497,7 @@ SDV_X509_CRL_Sign_Func_TC001 v3 cert rsa_p8.crt.der
 SDV_X509_CRL_Sign_Func_TC001:"../testdata/cert/asn1/rsa_cert/rsa_p8.crt.der":"../testdata/cert/asn1/rsa_cert/rsa_p8.key.der":CRYPT_PRIKEY_PKCS8_UNENCRYPT:0:CRYPT_MD_SHA256:1:"tmp-rsav2.crl":0
 
 SDV_X509_CRL_Sign_Func_TC001 v3 cert sm2.crt.der
-SDV_X509_CRL_Sign_Func_TC001:"../testdata/cert/asn1/sm2_cert/sm2.crt.der":"../testdata/cert/asn1/sm2_cert/sm2.key.der":CRYPT_PRIKEY_ECC:0:CRYPT_MD_SM3:1:"tmp-sm2.crl":0
+SDV_X509_CRL_Sign_Func_TC001:"../testdata/tls/certificate/der/sm2/enc.der":"../testdata/tls/certificate/der/sm2/enc.key.der":CRYPT_PRIKEY_ECC:0:CRYPT_MD_SM3:1:"tmp-sm2.crl":0
 
 SDV_X509_CRL_Sign_Func_TC001 v3 cert ecdsa_sha384.crt.der
 SDV_X509_CRL_Sign_Func_TC001:"../testdata/cert/asn1/ecdsa_cert/ecdsa_sha384.crt.der":"../testdata/cert/asn1/ecdsa_cert/ecdsa_sha384.key.der":CRYPT_PRIKEY_PKCS8_UNENCRYPT:0:CRYPT_MD_SHA384:1:"tmp-ec.crl":0
@@ -530,7 +530,7 @@ SDV_X509_CRL_GENCONSISTANT_FUNC_TC001 rsa-sha256-ssl with aki
 SDV_X509_CRL_GENCONSISTANT_FUNC_TC001:"../testdata/cert/asn1/rsa_cert/rsa_ssl.crt.der":"../testdata/cert/asn1/rsa_cert/rsa_ssl.key.der":CRYPT_PRIKEY_RSA:0:CRYPT_MD_SHA256:1:0:0:"gencon-rsassl.crl":HITLS_PKI_PRINT_DN_RFC2253:"gencon-rsassl.txt":"gencon-rsassl.txt"
 
 SDV_X509_CRL_GENCONSISTANT_FUNC_TC001 sm2-sm3
-SDV_X509_CRL_GENCONSISTANT_FUNC_TC001:"../testdata/cert/asn1/sm2_cert/sm2.crt.der":"../testdata/cert/asn1/sm2_cert/sm2.key.der":CRYPT_PRIKEY_ECC:0:CRYPT_MD_SM3:1:0:0:"gencon-sm2.crl":HITLS_PKI_PRINT_DN_RFC2253:"gencon-sm2.txt":"gencon-parsesm2.txt"
+SDV_X509_CRL_GENCONSISTANT_FUNC_TC001:"../testdata/tls/certificate/der/sm2/enc.der":"../testdata/tls/certificate/der/sm2/enc.key.der":CRYPT_PRIKEY_ECC:0:CRYPT_MD_SM3:1:0:0:"gencon-sm2.crl":HITLS_PKI_PRINT_DN_RFC2253:"gencon-sm2.txt":"gencon-parsesm2.txt"
 
 SDV_X509_CRL_GENCONSISTANT_FUNC_TC001 sm2-sm3-ssl with aki
 SDV_X509_CRL_GENCONSISTANT_FUNC_TC001:"../testdata/cert/asn1/sm2_cert/sm2_ssl.crt.der":"../testdata/cert/asn1/sm2_cert/sm2_ssl.key.der":CRYPT_PRIKEY_ECC:0:CRYPT_MD_SM3:1:0:0:"gencon-sm2ssl.crl":HITLS_PKI_PRINT_DN_RFC2253:"gencon-sm2ssl.txt":"gencon-parsesm2ssl.txt"
@@ -545,7 +545,7 @@ SDV_X509_CRL_GENCONSISTANT_FUNC_TC001 rsapss-sha256
 SDV_X509_CRL_GENCONSISTANT_FUNC_TC001:"../testdata/cert/asn1/rsa_pss_cert/rsa_pss.crt.der":"../testdata/cert/asn1/rsa_pss_cert/rsa_pss.key.der":CRYPT_PRIKEY_PKCS8_UNENCRYPT:CRYPT_EMSA_PSS:CRYPT_MD_SHA256:0:0:0:"gencon-rsapss.crl":HITLS_PKI_PRINT_DN_RFC2253:"gencon-rsapss.txt":"gencon-parsersapss.txt"
 
 SDV_X509_CRL_GENCONSISTANT_FUNC_TC001 rsapss-sha256-ssl with aki
-SDV_X509_CRL_GENCONSISTANT_FUNC_TC001:"../testdata/cert/asn1/rsa_pss_cert/rsa_pss_ssl.crt.der":"../testdata/cert/asn1/rsa_pss_cert/rsa_pss_ssl.key.der":CRYPT_PRIKEY_RSA:CRYPT_EMSA_PSS:CRYPT_MD_SHA256:1:0:0:"gencon-rsapssssl.crl":HITLS_PKI_PRINT_DN_RFC2253:"gencon-rsapssssl.txt":"gencon-parsersapssssl.txt"
+SDV_X509_CRL_GENCONSISTANT_FUNC_TC001:"../testdata/cert/asn1/rsa_pss_cert/rsa_pss_ssl.crt.der":"../testdata/cert/asn1/rsa_cert/rsa_ssl.key.der":CRYPT_PRIKEY_RSA:CRYPT_EMSA_PSS:CRYPT_MD_SHA256:1:0:0:"gencon-rsapssssl.crl":HITLS_PKI_PRINT_DN_RFC2253:"gencon-rsapssssl.txt":"gencon-parsersapssssl.txt"
 
 SDV_X509_CRL_GENCONSISTANT_FUNC_TC001 rsapss_aki-sha256
 SDV_X509_CRL_GENCONSISTANT_FUNC_TC001:"../testdata/cert/asn1/rsa_cert/inter2.mul.crt":"../testdata/cert/asn1/rsa_cert/inter2.mul.key":CRYPT_PRIKEY_PKCS8_UNENCRYPT:CRYPT_EMSA_PSS:CRYPT_MD_SHA256:1:0:0:"gencon-rsapsswithaki.crl":HITLS_PKI_PRINT_DN_RFC2253:"gencon-rsapsswithaki.txt":"gencon-parsersapsswithaki.txt"
@@ -644,7 +644,7 @@ SDV_X509_CRL_ENCODE_STUB_TC001 v3 cert rsa_p8.crt.der
 SDV_X509_CRL_ENCODE_STUB_TC001:"../testdata/cert/asn1/rsa_cert/rsa_p8.crt.der":"../testdata/cert/asn1/rsa_cert/rsa_p8.key.der":CRYPT_PRIKEY_PKCS8_UNENCRYPT:0:CRYPT_MD_SHA256:1:"tmp-rsav2.crl":0:3
 
 SDV_X509_CRL_ENCODE_STUB_TC001 v3 cert sm2.crt.der
-SDV_X509_CRL_ENCODE_STUB_TC001:"../testdata/cert/asn1/sm2_cert/sm2.crt.der":"../testdata/cert/asn1/sm2_cert/sm2.key.der":CRYPT_PRIKEY_ECC:0:CRYPT_MD_SM3:1:"tmp-sm2.crl":0:3
+SDV_X509_CRL_ENCODE_STUB_TC001:"../testdata/tls/certificate/der/sm2/enc.der":"../testdata/tls/certificate/der/sm2/enc.key.der":CRYPT_PRIKEY_ECC:0:CRYPT_MD_SM3:1:"tmp-sm2.crl":0:3
 
 SDV_X509_CRL_ENCODE_STUB_TC001 v3 cert ecdsa_sha384.crt.der
 SDV_X509_CRL_ENCODE_STUB_TC001:"../testdata/cert/asn1/ecdsa_cert/ecdsa_sha384.crt.der":"../testdata/cert/asn1/ecdsa_cert/ecdsa_sha384.key.der":CRYPT_PRIKEY_PKCS8_UNENCRYPT:0:CRYPT_MD_SHA384:1:"tmp-ec.crl":0:3

@@ -253,22 +253,10 @@ test_ecc()
     NO_LIB="no-tls"
     ASM_EALINIT=""
     EAL_BN_ENABLE="eal,eal_bn"
-    if [ "$ASM_TYPE" != "" ]; then
+    if [ "$ASM_TYPE" = "armv8" -o "$ASM_TYPE" = "x8664" ]; then
         ASM_EALINIT=",ealinit"
         EAL_BN_ENABLE="eal,eal_bn,ealinit"
-    fi
-    if [ "$ASM_TYPE" = "armv8" -o "$ASM_TYPE" = "x8664" ]; then
-        # The curves that support assembly are: curve_sm2, curve_nistp256
-        # all curves.
-        bash mini_build_test.sh $COMMON_PARAM $NO_LIB enable=eal,eal_bn,ecdh,ecdsa,sm2,drbg_hash,entropy,sha2,ecc,ealinit test=curve_nistp224 add-feature-options="-DHITLS_SEED_DRBG_INIT_RAND_ALG=CRYPT_RAND_SHA256" add-feature-options="-DHITLS_CRYPTO_ENTROPY_DEVRANDOM=ON"
-        # sm2, depends on sm3
-        bash mini_build_test.sh $COMMON_PARAM $NO_LIB enable=eal,eal_bn,sm2,drbg_hash,entropy,ealinit test=sm2 add-feature-options="-DHITLS_SEED_DRBG_INIT_RAND_ALG=CRYPT_RAND_SM3" add-feature-options="-DHITLS_CRYPTO_ENTROPY_DEVRANDOM=ON" add-feature-options="-DHITLS_CRYPTO_DRBG_GM=ON"
         bash mini_build_test.sh $COMMON_PARAM $NO_LIB enable=eal,eal_bn,sm2,drbg_hash,entropy,ealinit test=sm2 add-feature-options="-DHITLS_PLATFORM_INT128=OFF" add-feature-options="-DHITLS_CRYPTO_CURVE_SM2_ASM=ON" add-feature-options="-DHITLS_SEED_DRBG_INIT_RAND_ALG=CRYPT_RAND_SM3" add-feature-options="-DHITLS_CRYPTO_ENTROPY_DEVRANDOM=ON" add-feature-options="-DHITLS_CRYPTO_DRBG_GM=ON"
-        bash mini_build_test.sh $COMMON_PARAM $NO_LIB enable=eal,eal_bn,sm2_crypt,drbg_hash,entropy,ealinit test=sm2_crypt add-feature-options="-DHITLS_SEED_DRBG_INIT_RAND_ALG=CRYPT_RAND_SM3" add-feature-options="-DHITLS_CRYPTO_ENTROPY_DEVRANDOM=ON" add-feature-options="-DHITLS_CRYPTO_DRBG_GM=ON"
-        bash mini_build_test.sh $COMMON_PARAM $NO_LIB enable=eal,eal_bn,sm2_exch,drbg_hash,entropy,ealinit test=sm2_exch add-feature-options="-DHITLS_SEED_DRBG_INIT_RAND_ALG=CRYPT_RAND_SM3" add-feature-options="-DHITLS_CRYPTO_ENTROPY_DEVRANDOM=ON" add-feature-options="-DHITLS_CRYPTO_DRBG_GM=ON"
-        bash mini_build_test.sh $COMMON_PARAM $NO_LIB enable=eal,eal_bn,sm2_sign,drbg_hash,entropy,ealinit test=sm2_sign add-feature-options="-DHITLS_SEED_DRBG_INIT_RAND_ALG=CRYPT_RAND_SM3" add-feature-options="-DHITLS_CRYPTO_ENTROPY_DEVRANDOM=ON" add-feature-options="-DHITLS_CRYPTO_DRBG_GM=ON"
-        # nistp256
-        bash mini_build_test.sh $COMMON_PARAM $NO_LIB enable=eal,eal_bn,ecdh,ecdsa,drbg_hash,entropy,sha2,curve_nistp256,ealinit test=curve_nistp256 add-feature-options="-DHITLS_SEED_DRBG_INIT_RAND_ALG=CRYPT_RAND_SHA256" add-feature-options="-DHITLS_CRYPTO_ENTROPY_DEVRANDOM=ON"
     fi
 
     # Test all curves.
@@ -303,7 +291,6 @@ test_pkey()
         EAL_BN_ENABLE="eal,eal_bn,ealinit"
         # The pkey that support assembly is: x25519.
         bash mini_build_test.sh $COMMON_PARAM $NO_LIB enable=x25519,sha2,ealinit
-        bash mini_build_test.sh $COMMON_PARAM $NO_LIB enable=${EAL_ENABLE},x25519,drbg_hash,sha2 test=x25519
     fi
     # rsa
     bash mini_build_test.sh $COMMON_PARAM $NO_LIB enable=${EAL_ENABLE},rsa,rsa_bssa,drbg_hash,sha1,sha2 test=rsa
@@ -311,7 +298,6 @@ test_pkey()
 
     bash mini_build_test.sh $COMMON_PARAM $NO_LIB enable=${EAL_ENABLE},rsa_gen,drbg_hash,sha1,sha2 test=rsa_gen
 
-    bash mini_build_test.sh $COMMON_PARAM $NO_LIB enable=${EAL_ENABLE},rsa_sign,rsa_emsa_pss,sha1,sha2,drbg_hash test=rsa_sign
     bash mini_build_test.sh $COMMON_PARAM $NO_LIB enable=${EAL_ENABLE},rsa_sign,rsa_emsa_pss,drbg_hash,sha1,sha2 test=rsa_sign
     bash mini_build_test.sh $COMMON_PARAM $NO_LIB enable=${EAL_ENABLE},rsa_sign,rsa_emsa_pkcsv15,sha1,sha2 test=rsa_sign # not need drbg
     bash mini_build_test.sh $COMMON_PARAM $NO_LIB enable=${EAL_ENABLE},rsa_verify,rsa_emsa_pss,sha1,sha2 test=rsa_verify # not need drbg

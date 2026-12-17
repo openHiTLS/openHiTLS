@@ -1067,6 +1067,8 @@ void SDV_PKCS12_ENCODE_P12_TC001(Hex *buff, Hex *cert)
     BSL_Buffer output = {0};
     BSL_Buffer encodeCert1 = {0};
     BSL_Buffer encodeCert2 = {0};
+    BSL_Buffer encodeCert3 = {0};
+    BSL_Buffer encodeCert4 = {0};
     HITLS_PKCS12 *p12 = NULL;
     HITLS_PKCS12 *p12_1 = NULL;
 
@@ -1113,28 +1115,27 @@ void SDV_PKCS12_ENCODE_P12_TC001(Hex *buff, Hex *cert)
 
     ret = HITLS_X509_CertGenBuff(BSL_FORMAT_ASN1, p12_1->entityCert->value.cert, &encodeCert2);
     ASSERT_EQ(ret, HITLS_PKI_SUCCESS);
-    ASSERT_EQ(memcmp(encodeCert1.data, encodeCert2.data, encodeCert1.dataLen), 0);
-    ASSERT_EQ(memcmp(encodeCert1.data, cert->x, cert->len), 0);
+    ASSERT_COMPARE("entity certificate", encodeCert1.data, encodeCert1.dataLen, encodeCert2.data, encodeCert2.dataLen);
+    ASSERT_COMPARE("expected certificate", encodeCert1.data, encodeCert1.dataLen, cert->x, cert->len);
 
+    ASSERT_EQ(BSL_LIST_COUNT(p12->certList), BSL_LIST_COUNT(p12_1->certList));
     if (BSL_LIST_COUNT(p12->certList) > 0) {
         HITLS_PKCS12_Bag *node1 = BSL_LIST_GET_FIRST(p12->certList);
-        BSL_Buffer encodeCert3 = {0};
         ret = HITLS_X509_CertGenBuff(BSL_FORMAT_ASN1, node1->value.cert, &encodeCert3);
         ASSERT_EQ(ret, HITLS_PKI_SUCCESS);
 
         HITLS_PKCS12_Bag *node2 = BSL_LIST_GET_FIRST(p12_1->certList);
-        BSL_Buffer encodeCert4 = {0};
         ret = HITLS_X509_CertGenBuff(BSL_FORMAT_ASN1, node2->value.cert, &encodeCert4);
         ASSERT_EQ(ret, HITLS_PKI_SUCCESS);
-        ASSERT_EQ(memcmp(encodeCert1.data, encodeCert2.data, encodeCert1.dataLen), 0);
-        BSL_SAL_Free(encodeCert3.data);
-        BSL_SAL_Free(encodeCert4.data);
+        ASSERT_COMPARE("chain certificate", encodeCert3.data, encodeCert3.dataLen, encodeCert4.data, encodeCert4.dataLen);
     }
     ASSERT_TRUE(TestIsErrStackEmpty());
 EXIT:
     BSL_SAL_Free(output.data);
     BSL_SAL_Free(encodeCert1.data);
     BSL_SAL_Free(encodeCert2.data);
+    BSL_SAL_Free(encodeCert3.data);
+    BSL_SAL_Free(encodeCert4.data);
     HITLS_PKCS12_Free(p12);
     HITLS_PKCS12_Free(p12_1);
 #endif

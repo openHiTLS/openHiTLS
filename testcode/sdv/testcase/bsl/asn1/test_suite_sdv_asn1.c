@@ -2381,28 +2381,6 @@ EXIT:
 /* END_CASE */
 
 /**
- * @test   SDV_BSL_ASN1_ENCODE_BITSTRING_OVERFLOW_FUNC_TC001
- * @title  Test encoding BITSTRING with overflow values
- * @brief
- *    1.Encode BITSTRING with len=0xFFFFFFFF. Expected result 1 is obtained.
- *    2.Encode BITSTRING with len=0xFFFFFFFE. Expected result 2 is obtained.
- * @expect
- *    1.Return BSL_ASN1_ERR_LEN_OVERFLOW.
- *    2.Return BSL_ASN1_ERR_LEN_OVERFLOW.
- */
-/* BEGIN_CASE */
-void SDV_BSL_ASN1_ENCODE_BITSTRING_OVERFLOW_FUNC_TC001(void)
-{
-    /* BMPString/BITSTRING overflow paths are unreachable:
-     * CheckBMPString/CheckAsn runs before GetContentLen, blocking large len values.
-     * These are defensive dead code - mark as unreachable. */
-    ASSERT_TRUE(1); /* placeholder to keep the test case */
-EXIT:
-    return;
-}
-/* END_CASE */
-
-/**
  * @test   SDV_BSL_ASN1_ENCODE_CONSTRUCT_OVERFLOW_FUNC_TC001
  * @title  Test construct overflow paths in DecodeTemplate
  * @brief

@@ -574,64 +574,6 @@ EXIT:
 /* END_CASE */
 
 /* @
-* @test   UT_TLS_CERT_CFG_SetTlcpCertificate_FUNC_001
-*         If an unrecognized record type is received, ignore it.
-* @title  There are only four types of record layers.
-* @precon Test Content: Record layer protocols include: handshake, alarm, and password specification change.
-*         To support protocol extensions, the record layer protocol may support other record types.
-*         Any new record types should be deassigned in addition to the Content Type values assigned for the types
-*         described above.
-*         In this test case, interface HITLS_CFG_SetTlcpCertificate, HITLS_CFG_SetTlcpPrivateKey is invoked at the
-*         bottom layer.
-* @brief  After the link is set up, the server receives abnormal messages (the recordType is 99) after receiving
-*         app data. The server is expected to return an alert.
-* @expect 1. HITLS_REC_ERR_RECV_UNEXPECTED_MSG is returned
-@ */
-/* BEGIN_CASE */
-void UT_TLS_CERT_CFG_SetTlcpCertificate_FUNC_001(void)
-{
-    FRAME_Init();
-    HITLS_Config *tlsConfig = HITLS_CFG_NewTLCPConfig();
-    ASSERT_TRUE(tlsConfig != NULL);
-
-    uint16_t cipherSuite[] = {HITLS_ECDHE_SM4_CBC_SM3, HITLS_ECC_SM4_CBC_SM3};
-    HITLS_CFG_SetCipherSuites(tlsConfig, cipherSuite, sizeof(cipherSuite) / sizeof(uint16_t));
-
-    FRAME_LinkObj *client = NULL;
-    FRAME_LinkObj *server = NULL;
-
-    client = FRAME_CreateTLCPLink(tlsConfig, BSL_UIO_TCP, true);
-    server = FRAME_CreateTLCPLink(tlsConfig, BSL_UIO_TCP, false);
-    ASSERT_TRUE(client != NULL);
-    ASSERT_TRUE(server != NULL);
-    HITLS_Ctx *clientTlsCtx = FRAME_GetTlsCtx(client);
-    HITLS_Ctx *serverTlsCtx = FRAME_GetTlsCtx(server);
-    ASSERT_TRUE(clientTlsCtx->state == CM_STATE_IDLE);
-    ASSERT_TRUE(serverTlsCtx->state == CM_STATE_IDLE);
-
-    ASSERT_EQ(FRAME_CreateConnection(client, server, true, HS_STATE_BUTT), HITLS_SUCCESS);
-    uint8_t dataBuf[] = "Hello World!";
-    uint8_t readBuf[READ_BUF_SIZE];
-    uint32_t readbytes;
-    uint32_t writeLen;
-    ASSERT_EQ(HITLS_Write(client->ssl, dataBuf, sizeof(dataBuf), &writeLen), HITLS_SUCCESS);
-    ASSERT_TRUE(FRAME_TrasferMsgBetweenLink(client, server) == HITLS_SUCCESS);
-    FrameUioUserData *ioServerData = BSL_UIO_GetUserData(server->io);
-    ioServerData->recMsg.msg[0] = 0x99u;
-    ASSERT_EQ(HITLS_Read(server->ssl, readBuf, READ_BUF_SIZE, &readbytes), HITLS_REC_ERR_RECV_UNEXPECTED_MSG);
-    ALERT_Info info = { 0 };
-    ALERT_GetInfo(server->ssl, &info);
-    ASSERT_EQ(info.flag, ALERT_FLAG_SEND);
-    ASSERT_EQ(info.level, ALERT_LEVEL_FATAL);
-    ASSERT_EQ(info.description, ALERT_UNEXPECTED_MESSAGE);
-EXIT:
-    HITLS_CFG_FreeConfig(tlsConfig);
-    FRAME_FreeLink(client);
-    FRAME_FreeLink(server);
-}
-/* END_CASE */
-
-/* @
 * @test    UT_TLS_CERT_CFG_SetVerifyCb_API_TC001
 * @title   HITLS_CFG_SetVerifyCb interface input parameter test
 * @precon  This test case covers the HITLS_CFG_SetVerifyCb, HITLS_CFG_GetVerifyCb

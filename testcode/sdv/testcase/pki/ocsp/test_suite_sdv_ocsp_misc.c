@@ -30,7 +30,6 @@
 
 #define MISC_ROOT "../testdata/cert/asn1/cms/signeddata/chain/root_ca.crt"
 #define MISC_ISSUER "../testdata/cert/ocsp/c14-h1-interca-by-h0.cert.pem"
-#define MISC_KEY "../testdata/cert/asn1/cms/signeddata/chain/mid_ca.key"
 /* Fixed OCSP observation instant: 2026-10-26 12:00:00 UTC. */
 static const BSL_TIME g_miscTime = {.year = 2026, .month = 10, .day = 26, .hour = 12};
 static const int64_t g_miscUtc = 1793016000;
@@ -1116,9 +1115,9 @@ void SDV_PKI_OCSP_GET_OCSP_URL_TC004(Hex *certDer, Hex *errors)
     CRYPT_EAL_SetRandCallBackEx(MiscRandomEx);
     g_faultNumber = 0;
 
-    ASSERT_EQ(AllocSweep(ALLOC_AIA, NULL, NULL, certDer, MISC_ISSUER, MISC_KEY, errors, &offset), 0);
-    ASSERT_EQ(AllocSweep(ALLOC_TLSFEATURE, NULL, NULL, certDer, MISC_ISSUER, MISC_KEY, errors, &offset), 0);
-    ASSERT_EQ(AllocSweep(ALLOC_EKU, NULL, NULL, certDer, MISC_ISSUER, MISC_KEY, errors, &offset), 0);
+    ASSERT_EQ(AllocSweep(ALLOC_AIA, NULL, NULL, certDer, NULL, NULL, errors, &offset), 0);
+    ASSERT_EQ(AllocSweep(ALLOC_TLSFEATURE, NULL, NULL, certDer, NULL, NULL, errors, &offset), 0);
+    ASSERT_EQ(AllocSweep(ALLOC_EKU, NULL, NULL, certDer, NULL, NULL, errors, &offset), 0);
     ASSERT_EQ(offset, errors->len);
     printf("FAULT_TOTAL %u\n", g_faultNumber);
 
@@ -1165,10 +1164,10 @@ void SDV_PKI_OCSP_CODEC_ALLOC_TC001(Hex *reqDer, Hex *respDer, Hex *chainErrors,
     CRYPT_EAL_SetRandCallBackEx(MiscRandomEx);
     g_faultNumber = 0;
 
-    ASSERT_EQ(AllocSweep(ALLOC_PARSE_REQ, reqDer, respDer, NULL, MISC_ISSUER, MISC_KEY, errors, &offset), 0);
-    ASSERT_EQ(AllocSweep(ALLOC_PARSE_RESP, reqDer, respDer, NULL, MISC_ISSUER, MISC_KEY, errors, &offset), 0);
-    ASSERT_EQ(AllocSweep(ALLOC_ENCODE_REQ, reqDer, respDer, NULL, MISC_ISSUER, MISC_KEY, errors, &offset), 0);
-    ASSERT_EQ(AllocSweep(ALLOC_ENCODE_RESP, reqDer, respDer, NULL, MISC_ISSUER, MISC_KEY, errors, &offset), 0);
+    ASSERT_EQ(AllocSweep(ALLOC_PARSE_REQ, reqDer, respDer, NULL, NULL, NULL, errors, &offset), 0);
+    ASSERT_EQ(AllocSweep(ALLOC_PARSE_RESP, reqDer, respDer, NULL, NULL, NULL, errors, &offset), 0);
+    ASSERT_EQ(AllocSweep(ALLOC_ENCODE_REQ, reqDer, respDer, NULL, NULL, NULL, errors, &offset), 0);
+    ASSERT_EQ(AllocSweep(ALLOC_ENCODE_RESP, reqDer, respDer, NULL, NULL, NULL, errors, &offset), 0);
     ASSERT_EQ(offset, errors->len);
     printf("FAULT_TOTAL %u\n", g_faultNumber);
 

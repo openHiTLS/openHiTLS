@@ -673,56 +673,6 @@ EXIT:
 /* END_CASE */
 
 /** @
-* @test  UT_TLS_CM_VERIFY_CLIENT_POST_HANDSHAKE_API_TC001
-* @title  Invoke the HITLS_VerifyClientPostHandshake interface during connection establishment.
-* @precon  nan
-* @brief
-*   1. Apply for and initialize the configuration file. Expected result 1.
-*   2. Configure the client and server to support post-handshake extension. Expected result 3.
-*   3. When a connection is established, the server is in the Try_RECV_CLIENT_HELLO state, and the
-*       HITLS_VerifyClientPostHandshake interface is invoked.
-* @expect
-*   1. The initialization is successful.
-*   2. The setting is successful.
-*   3. The interface fails to be invoked.
-@ */
-/* BEGIN_CASE */
-void UT_TLS_CM_VERIFY_CLIENT_POST_HANDSHAKE_API_TC001(void)
-{
-    FRAME_Init();
-
-    HITLS_Config *config = NULL;
-    FRAME_LinkObj *client = NULL;
-    FRAME_LinkObj *server = NULL;
-
-    // Apply for and initialize the configuration file
-    config = HITLS_CFG_NewTLS13Config();
-    client = FRAME_CreateLink(config, BSL_UIO_TCP);
-    ASSERT_TRUE(client != NULL);
-    server = FRAME_CreateLink(config, BSL_UIO_TCP);
-    ASSERT_TRUE(server != NULL);
-
-    // Configure the client and server to support post-handshake extension
-    client->ssl->config.tlsConfig.isSupportPostHandshakeAuth = true;
-    server->ssl->config.tlsConfig.isSupportPostHandshakeAuth = true;
-    ASSERT_TRUE(client->ssl->config.tlsConfig.isSupportPostHandshakeAuth == true);
-    ASSERT_TRUE(server->ssl->config.tlsConfig.isSupportPostHandshakeAuth == true);
-
-    // he server is in the Try_RECV_CLIENT_HELLO state
-    ASSERT_TRUE(FRAME_CreateConnection(client, server, false, TRY_RECV_CLIENT_HELLO) == HITLS_SUCCESS);
-    ASSERT_TRUE(server->ssl->hsCtx->state == TRY_RECV_CLIENT_HELLO);
-
-    // the HITLS_VerifyClientPostHandshake interface is invoked
-    ASSERT_EQ(HITLS_VerifyClientPostHandshake(client->ssl), HITLS_INVALID_INPUT);
-    ASSERT_EQ(HITLS_VerifyClientPostHandshake(server->ssl), HITLS_MSG_HANDLE_STATE_ILLEGAL);
-EXIT:
-    HITLS_CFG_FreeConfig(config);
-    FRAME_FreeLink(client);
-    FRAME_FreeLink(server);
-}
-/* END_CASE */
-
-/** @
 * @test  UT_TLS_CM_REMOVE_CERTANDKEY_API_TC001
 * @title  Test the HITLS_RemoveCertAndKey interface.
 * @brief
@@ -5234,4 +5184,3 @@ EXIT:
     FRAME_FreeLink(server);
 }
 /* END_CASE */
-

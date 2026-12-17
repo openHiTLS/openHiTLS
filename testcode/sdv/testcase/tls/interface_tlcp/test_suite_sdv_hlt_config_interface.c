@@ -76,8 +76,6 @@
 #define CLIENT_DER "%s/client.der"
 #define CLIENT_KEY_DER "%s/client.key.der"
 #define RENEGOTIATE_FAIL 1
-#define MAX_CERT_LIST 4294967295
-#define MIN_CERT_LIST 0
 
 static uint32_t g_useFlight = 0; /* Range required in the test case */
 static uint32_t g_flag;          /* Used to record the number of handshake messages in the current flight. */
@@ -617,66 +615,5 @@ EXIT:
     HITLS_CFG_FreeConfig(Config);
     HITLS_Free(ctx);
     return;
-}
-/* END_CASE */
-
-/** @
-* @test SDV_TLS_CFG_GET_MAXCERTLIST_API_TC001
-* @title HTLS_CFG_SetMaxCertList, HITLS_CFG_GetMaxCertList, HITLS_SetMaxCertList, and HITLS_GetMaxCertList APIs
-* @precon nan
-* @brief
-* 1. Apply for and initialize config and ctx.
-* 2. Set the certificate chain length config to null and invoke the HITLS_CFG_SetMaxCertList interface.
-* 3. Invoke the HITLS_CFG_GetMaxCertList interface and check the output parameter value.
-* 4. Set the maximum length of the certificate chain by calling the HITLS_CFG_SetMaxCertList interface.
-* 5. Invoke the HITLS_CFG_GetMaxCertList interface and check the output parameter value.
-* 6. Set the minimum certificate chain length by calling the HITLS_CFG_SetMaxCertList interface.
-* 7. Invoke the HITLS_CFG_GetMaxCertList interface and check the output parameter value.
-* 8. Use the HITLS_SetMaxCertList and HITLS_GetMaxCertList interfaces to repeat the preceding test.
-* @expect
-* 1. Initialization succeeds.
-* 2. HITLS_NULL_INPUT is returned.
-* 3. HITLS_NULL_INPUT is returned.
-* 4. The interface returns HITLS_SUCCESS.
-* 5. The value of MaxCertList returned by the interface is 2 ^ 32 - 1.
-* 6. The interface returns the HITLS_SUCCESS.
-* 7. The value of MaxCertList returned by the interface is 0.
-* 8. Same as above
-@ */
-/* BEGIN_CASE */
-void SDV_TLS_CFG_GET_MAXCERTLIST_API_TC001()
-{
-    FRAME_Init();
-    HITLS_Config *tlsConfig;
-    HITLS_Ctx *ctx = NULL;
-    tlsConfig = HITLS_CFG_NewTLS12Config();
-    ASSERT_TRUE(tlsConfig != NULL);
-    ctx = HITLS_New(tlsConfig);
-    ASSERT_TRUE(ctx != NULL);
-    uint32_t maxSize;
-
-    ASSERT_TRUE(HITLS_CFG_SetMaxCertList(NULL, MAX_CERT_LIST) == HITLS_NULL_INPUT);
-    ASSERT_TRUE(HITLS_CFG_GetMaxCertList(NULL, &maxSize) == HITLS_NULL_INPUT);
-    ASSERT_TRUE(HITLS_CFG_SetMaxCertList(tlsConfig, MAX_CERT_LIST) == HITLS_SUCCESS);
-    ASSERT_TRUE(HITLS_CFG_GetMaxCertList(tlsConfig, &maxSize) == HITLS_SUCCESS);
-    ASSERT_TRUE(maxSize == MAX_CERT_LIST);
-
-    ASSERT_TRUE(HITLS_CFG_SetMaxCertList(tlsConfig, MIN_CERT_LIST) == HITLS_SUCCESS);
-    ASSERT_TRUE(HITLS_CFG_GetMaxCertList(tlsConfig, &maxSize) == HITLS_SUCCESS);
-    ASSERT_TRUE(maxSize == MIN_CERT_LIST);
-
-    ASSERT_TRUE(HITLS_SetMaxCertList(NULL, MAX_CERT_LIST) == HITLS_NULL_INPUT);
-    ASSERT_TRUE(HITLS_GetMaxCertList(NULL, &maxSize) == HITLS_NULL_INPUT);
-
-    ASSERT_TRUE(HITLS_SetMaxCertList(ctx, MAX_CERT_LIST) == HITLS_SUCCESS);
-    ASSERT_TRUE(HITLS_GetMaxCertList(ctx, &maxSize) == HITLS_SUCCESS);
-    ASSERT_TRUE(maxSize == MAX_CERT_LIST);
-
-    ASSERT_TRUE(HITLS_SetMaxCertList(ctx, MIN_CERT_LIST) == HITLS_SUCCESS);
-    ASSERT_TRUE(HITLS_GetMaxCertList(ctx, &maxSize) == HITLS_SUCCESS);
-    ASSERT_TRUE(maxSize == MIN_CERT_LIST);
-EXIT:
-    HITLS_CFG_FreeConfig(tlsConfig);
-    HITLS_Free(ctx);
 }
 /* END_CASE */

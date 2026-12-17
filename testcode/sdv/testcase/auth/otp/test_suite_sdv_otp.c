@@ -256,10 +256,8 @@ EXIT:
  * @title Test NULL context input handling in OTP context control API
  */
 /* BEGIN_CASE */
-void SDV_AUTH_OTP_CTX_CTRL_API_TC003(int protocolType)
+void SDV_AUTH_OTP_CTX_CTRL_API_TC003(void)
 {
-    (void)protocolType;
-
     uint32_t digitsSet = 8;
     BSL_Param paramSet[] = {
         {AUTH_PARAM_OTP_CTX_DIGITS, BSL_PARAM_TYPE_UINT32, &digitsSet, sizeof(digitsSet), sizeof(digitsSet)},

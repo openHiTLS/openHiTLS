@@ -25,7 +25,6 @@ Output files:
   a_v3_root.der          - v3 root CA (trust anchor for TC1-TC4)
   a_v1_ext_leaf.der      - TC1: v1 leaf with extensions, valid signature from root
   a_v2_ext_leaf.der      - TC2: v2 leaf with extensions, valid signature from root
-  a_v3_inter.der         - v3 intermediate CA, signed by root
   a_v3_leaf.der          - v3 leaf, signed by intermediate (for TC3/TC4 chain)
   a_v1_ext_inter.der     - TC3: v1 intermediate with extensions, valid signature from root
   a_v2_ext_inter.der     - TC4: v2 intermediate with extensions, valid signature from root
@@ -287,10 +286,6 @@ def main():
     # v3 root CA (trust anchor, normal)
     a_root = build_ca_tbs(root_name, root_name, root_key.public_key(), 2).sign(root_key, hashes.SHA256())
     save(to_der(a_root), "a_v3_root.der", out_dir)
-
-    # v3 intermediate CA (normal, signed by root)
-    a_inter = build_ca_tbs(inter_name, root_name, inter_key.public_key(), 0).sign(root_key, hashes.SHA256())
-    save(to_der(a_inter), "a_v3_inter.der", out_dir)
 
     # v3 leaf signed by intermediate
     a_leaf = build_leaf_tbs(leaf_name, inter_name, leaf_key.public_key()).sign(inter_key, hashes.SHA256())

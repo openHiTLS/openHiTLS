@@ -68,7 +68,7 @@ SDV_X509_CRL_PARSE_FILE_FUNC_TC014
 SDV_X509_CRL_PARSE_FILE_FUNC_TC014:"../testdata/cert/test_for_crl/crl_parse/crl/demoCA_rsa2048_v2_test_delta_crl_indicator.crl":0:"0c":HITLS_PKI_SUCCESS
 
 SDV_X509_CRL_PARSE_FILE_FUNC_TC014
-SDV_X509_CRL_PARSE_FILE_FUNC_TC014:"../testdata/cert/test_for_crl/crl_parse/crl/demoCA_rsa2048_v2_no_delta_crl_indicator.crl":0:"":HITLS_X509_ERR_EXT_NOT_FOUND
+SDV_X509_CRL_PARSE_FILE_FUNC_TC014:"../testdata/cert/test_for_crl/crl_parse/crl/demoCA_rsa2048_v2_no_crl_number.crl":0:"":HITLS_X509_ERR_EXT_NOT_FOUND
 
 SDV_X509_CRL_PARSE_FILE_FUNC_TC014
 SDV_X509_CRL_PARSE_FILE_FUNC_TC014:"../testdata/cert/test_for_crl/crl_parse/crl/demoCA_rsa2048_v2_long_delta_crl_indicator.crl":0:"":HITLS_X509_ERR_EXT_CRLNUMBER

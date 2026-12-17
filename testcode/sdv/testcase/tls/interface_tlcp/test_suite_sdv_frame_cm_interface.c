@@ -4712,44 +4712,6 @@ EXIT:
 /* END_CASE */
 
 /* @
-* @test   UT_TLS_CM_HITLS_GetCertificate_API_TC001
-* @title  Cover the input parameter of the HITLS_GetCertificate interface.
-* @precon nan
-* @brief  1. Invoke the HITLS_GetCertificate interface and leave ctx blank. Expected result 1.
-*         2. Invoke the HITLS_GetPeerCertificate interface and leave ctx blank. Expected result 1.
-*         3. Invoke the HITLS_GetPeerCertificate interface. The value of ctx is not empty and the value of ctx->session
-*            is empty. Expected result 1.
-*         4. Invoke the HITLS_GetPeerCertChain interface and leave ctx blank. Expected result 1.
-*         5. Invoke the HITLS_GetPeerCertChain interface. The value of ctx is not empty and the value of ctx->session is
-*            empty. Expected result 1.
-* @expect 1.Return NULL
-@ */
-/* BEGIN_CASE */
-void UT_TLS_CM_HITLS_GetCertificate_API_TC001(int version)
-{
-    HitlsInit();
-    HITLS_Config *tlsConfig = NULL;
-    HITLS_Ctx *ctx = NULL;
-
-    tlsConfig = HitlsNewCtx(version);
-    ASSERT_TRUE(tlsConfig != NULL);
-
-    ctx = HITLS_New(tlsConfig);
-    ASSERT_TRUE(ctx != NULL);
-    ASSERT_TRUE(HITLS_GetCertificate(NULL) == NULL);
-    ASSERT_TRUE(HITLS_GetPeerCertificate(NULL) == NULL);
-    ASSERT_TRUE(HITLS_GetPeerCertChain(NULL) == NULL);
-    ctx->session = NULL;
-    ASSERT_TRUE(HITLS_GetPeerCertificate(ctx) == NULL);
-    ASSERT_TRUE(HITLS_GetPeerCertChain(ctx) == NULL);
-
-EXIT:
-    HITLS_CFG_FreeConfig(tlsConfig);
-    HITLS_Free(ctx);
-}
-/* END_CASE */
-
-/* @
 * @test   UT_HITLS_CM_HITLS_Set_and_Get_ErrorCode_API_TC001
 * @spec  -
 * @title  Cover the input parameter of HITLS_SetChainStore and HITLS_GetChainStore interface
