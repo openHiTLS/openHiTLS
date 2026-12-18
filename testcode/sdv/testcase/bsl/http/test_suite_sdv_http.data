@@ -166,6 +166,9 @@ SDV_BSL_HTTP_SET_TIMEOUT_TC002:0
 Deadline equality after partial write and BUSY
 SDV_BSL_HTTP_SET_TIMEOUT_TC002:1
 
+SET_TIMEOUT propagates clock errors
+SDV_BSL_HTTP_SET_TIMEOUT_TC003:
+
 HTTP exchanges reject invalid arguments
 SDV_BSL_HTTP_EXCHANGE_TC039:
 

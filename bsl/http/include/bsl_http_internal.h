@@ -28,7 +28,7 @@
 extern "C" {
 #endif
 
-/* Maximum length of a single response header line. */
+/* Maximum length of a single response status or header line. */
 #define HITLS_HTTP_MAX_LINE_LEN 4096
 #define HITLS_HTTP_MIN_LINE_LEN 256
 /* Chunk size used when filling the response header line buffer and reading the
@@ -47,8 +47,8 @@ extern "C" {
 #define HITLS_HTTP_MAX_HDR_VALUE_LEN    4096
 
 typedef enum {
-    /* Configuration phase: headers and transfer settings may be changed. Exchange
-     * leaves this state as soon as it is called. */
+    /* Configuration phase: headers and transfer settings may be changed before the
+     * transfer starts. */
     HITLS_HTTP_STATE_INIT = 0,
     HITLS_HTTP_STATE_WRITE_HDR = 1,
     HITLS_HTTP_STATE_WRITE_REQ = 2,
@@ -62,7 +62,7 @@ typedef enum {
 
 struct HITLS_HTTP_ReqCtx_St {
     /* Core I/O. */
-    BSL_UIO *uio; /* UIO handle (ownership stays with the caller). */
+    BSL_UIO *uio; /* UIO handle (ownership stays with the caller; all other pointer fields are context-owned). */
     int32_t method; /* Request method (HITLS_HTTP_METHOD_POST only for now). */
     char *path; /* Request path. */
 
@@ -99,9 +99,6 @@ struct HITLS_HTTP_ReqCtx_St {
     HITLS_HTTP_State state;
     int32_t errCode; /* Latched error code returned by later HITLS_HTTP_ReqCtxExchange calls. */
 };
-
-/* HITLS_HTTP_STATUS_OK: HTTP 200 status code. */
-#define HITLS_HTTP_STATUS_OK 200
 
 /**
  * @brief HTTP status line. Must start with "HTTP/1."; the code must be exactly
@@ -141,18 +138,6 @@ int32_t HttpParseHeaderLine(char *line, const char **name, const char **value);
  * @retval BSL_SUCCESS on success, error code on empty/garbled/out-of-range input.
  */
 int32_t HttpParseDecimal(const char *value, uint32_t *len);
-
-/**
- * @brief Return the accumulated response body bytes and their length. The
- *        pointer is a shallow reference into the response body memory UIO, so
- *        it is invalidated if the buffer grows; only use it once the transfer
- *        is done.
- * @param ctx [IN] Context.
- * @param len [OUT] Length of the returned bytes; untouched on failure.
- * @retval Pointer into the response body memory UIO, or NULL on error / empty
- *         body.
- */
-const uint8_t *HttpGetRespBody(const HITLS_HTTP_ReqCtx *ctx, uint32_t *len);
 
 #ifdef __cplusplus
 }

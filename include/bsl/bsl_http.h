@@ -123,8 +123,7 @@ int32_t HITLS_HTTP_ReqCtxSetReq(HITLS_HTTP_ReqCtx *ctx, const char *contentType,
 /**
  * @brief Add a custom request header, written directly into the request header
  *        memory UIO. Order-independent with HITLS_HTTP_ReqCtxSetReq (may be
- *        called before or after it), but only while the context is in the INIT
- *        (configuration) state, i.e. before the first HITLS_HTTP_ReqCtxExchange call.
+ *        called before or after it), but only before the transfer starts.
  *        The Host header is added here like any other header (no Host header is
  *        sent unless it is added). Reserved headers (Content-Type/Content-Length
  *        generated internally, plus Transfer-Encoding/Connection which would
@@ -162,11 +161,12 @@ int32_t HITLS_HTTP_ReqCtxAddHeader(HITLS_HTTP_ReqCtx *ctx, const char *name, con
  * @retval other BSL_UIO_* codes = a hard uio error, reported unchanged.
  * @retval BSL_HTTP_ERR_TIMEOUT = the transfer deadline was reached.
  * @retval BSL_HTTP_ERR_RESP_PARSE / _RESP_HDR_LINES / _RESP_LINE_TOO_LONG / _RESP_TOO_LARGE /
- *         _CONTENT_TYPE / _STATE / BSL_HTTP_ERR_PARAM / BSL_MALLOC_FAIL = error (pushed once; later calls
- *         return the same code unchanged).
- *         BSL_HTTP_ERR_PARAM is also returned when *respBody is non-NULL or *respLen is non-zero on input.
+ *         _CONTENT_TYPE / _STATE / BSL_MALLOC_FAIL = error (pushed once; later calls return
+ *         the same code unchanged).
+ *         BSL_HTTP_ERR_PARAM is also returned when *respBody is non-NULL or *respLen is non-zero on input;
+ *         BSL_HTTP_ERR_PARAM is not latched.
  * @retval BSL_HTTP_ERR_REQ_NOT_SET = the request body has not been set with
- *         HITLS_HTTP_ReqCtxSetReq yet (a POST always carries a body).
+ *         HITLS_HTTP_ReqCtxSetReq yet (a POST always carries a body); it is not latched.
  * @note Response status/header lines containing NUL or another CTL (HTAB is
  *       allowed in field values) are rejected with BSL_HTTP_ERR_RESP_PARSE, as
  *       are empty Content-Length/Content-Type values. A non-empty Content-Type
@@ -174,7 +174,8 @@ int32_t HITLS_HTTP_ReqCtxAddHeader(HITLS_HTTP_ReqCtx *ctx, const char *name, con
  *       media-type syntax is not validated otherwise.
  *       This follows RFC 9110 Section 5.5 and RFC 9112 Section 6.3.
  * @note When ret == BSL_SUCCESS, *respBody points to the ctx internal buffer (shallow reference).
- *       When ret != BSL_SUCCESS, *respBody = NULL, *respLen = 0.
+ *       On failures after input validation, *respBody is NULL and *respLen is 0; input validation
+ *       failures leave the outputs unchanged.
  * @note Only identity framing is supported: a response carrying Transfer-Encoding
  *       (e.g. chunked) is rejected with BSL_HTTP_ERR_RESP_PARSE; the body must be
  *       framed by Content-Length or by connection close.
@@ -184,9 +185,8 @@ int32_t HITLS_HTTP_ReqCtxExchange(HITLS_HTTP_ReqCtx *ctx, const uint8_t **respBo
 /**
  * @brief Ctrl command dispatch: set/get security limits and expected Content-Type.
  *        SET_* commands (HITLS_HTTP_CTRL_SET_MAX_RESP_LEN, _SET_MAX_RESP_HDR_LINES,
- *        _SET_MAX_LINE_LEN, _SET_EXP_CONTENT_TYPE, _SET_TIMEOUT) apply only while the
- *        context is in the INIT (configuration) state, before the first
- *        HITLS_HTTP_ReqCtxExchange call; the GET_* commands may be called at any time.
+ *        _SET_MAX_LINE_LEN, _SET_EXP_CONTENT_TYPE, _SET_TIMEOUT) apply only before the
+ *        transfer starts; the GET_* commands may be called at any time.
  * @param ctx    [IN] Context.
  * @param cmd    [IN] Ctrl command (see HITLS_HTTP_CtrlCmd).
  * @param val    [IN/OUT] Data pointer (type depends on cmd; only the GET_* commands

@@ -370,7 +370,7 @@ EXIT:
  *    2. Validate the out parameters.
  * @expect
  *    1. Exchange returns BSL_SUCCESS.
- *    2. The out body is a shallow reference to the response body memory UIO and the length matches.
+ *    2. The out body contains the response bytes and the length matches.
  */
 /* BEGIN_CASE */
 void SDV_BSL_HTTP_EXCHANGE_TC012(void)
@@ -387,10 +387,6 @@ void SDV_BSL_HTTP_EXCHANGE_TC012(void)
     uint32_t len = 0;
     ret = HttpTestDrive(ctx, &body, &len, NULL);
     ASSERT_EQ(ret, BSL_SUCCESS);
-    uint32_t expLen = 0;
-    const uint8_t *expBody = HttpGetRespBody(ctx, &expLen);
-    ASSERT_TRUE(body == expBody);
-    ASSERT_EQ(len, expLen);
     ASSERT_EQ(len, 5);
     ASSERT_TRUE(body != NULL && memcmp(body, "12345", 5) == 0);
     HITLS_HTTP_ReqCtxFree(ctx);
@@ -509,6 +505,7 @@ EXIT:
 
 STUB_DEFINE_RET1(void *, BSL_SAL_Malloc, uint32_t);
 STUB_DEFINE_RET1(int32_t, BSL_SAL_SysTimeGet, BSL_TIME *);
+STUB_DEFINE_RET2(int32_t, BSL_SAL_DateToUtcTimeConvert, const BSL_TIME *, int64_t *);
 
 // 200: OK status; 5: declared HELLO body length, in bytes.
 #define HTTP_DESIGN_RESPONSE "HTTP/1.0 200 OK\r\nContent-Length: 5\r\n\r\nHELLO"
@@ -588,6 +585,19 @@ static int64_t g_httpTestUtc;
 static int32_t HttpTestSysTime(BSL_TIME *time)
 {
     return BSL_SAL_UtcTimeToDateConvert(g_httpTestUtc, time);
+}
+
+static int32_t HttpFailSysTime(BSL_TIME *time)
+{
+    (void)time;
+    return BSL_SAL_TIME_SYS_ERROR;
+}
+
+static int32_t HttpFailDateToUtc(const BSL_TIME *time, int64_t *utc)
+{
+    (void)time;
+    (void)utc;
+    return BSL_INTERNAL_EXCEPTION;
 }
 
 /**
@@ -1680,6 +1690,46 @@ void SDV_BSL_HTTP_SET_TIMEOUT_TC002(int busyFirst)
 
 EXIT:
     STUB_RESTORE(BSL_SAL_SysTimeGet);
+    HITLS_HTTP_ReqCtxFree(ctx);
+    BSL_UIO_Free(uio);
+    BSL_ERR_ClearError();
+}
+/* END_CASE */
+
+/**
+ * @test SDV_BSL_HTTP_SET_TIMEOUT_TC003
+ * @brief SET_TIMEOUT propagates clock errors instead of reporting BSL_HTTP_ERR_PARAM.
+ * @expect The SAL error from BSL_SAL_SysTimeGet or BSL_SAL_DateToUtcTimeConvert is returned unchanged.
+ */
+/* BEGIN_CASE */
+void SDV_BSL_HTTP_SET_TIMEOUT_TC003(void)
+{
+    BSL_UIO *uio = NULL;
+    HITLS_HTTP_ReqCtx *ctx = NULL;
+    uint32_t seconds = 10; /* 10: positive timeout so the clock is queried. */
+
+    TestMemInit();
+    HttpTestReset();
+    uio = HttpTestNewUio();
+    ASSERT_TRUE(uio != NULL);
+    ctx = HITLS_HTTP_ReqCtxNew(uio, HITLS_HTTP_METHOD_POST, "/responder/ocsp");
+    ASSERT_TRUE(ctx != NULL);
+
+    STUB_REPLACE(BSL_SAL_SysTimeGet, HttpFailSysTime);
+    ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_SET_TIMEOUT, &seconds, sizeof(seconds)),
+              BSL_SAL_TIME_SYS_ERROR);
+    ASSERT_EQ(BSL_ERR_GetLastError(), BSL_SAL_TIME_SYS_ERROR);
+    STUB_RESTORE(BSL_SAL_SysTimeGet);
+
+    STUB_REPLACE(BSL_SAL_DateToUtcTimeConvert, HttpFailDateToUtc);
+    ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_SET_TIMEOUT, &seconds, sizeof(seconds)),
+              BSL_INTERNAL_EXCEPTION);
+    ASSERT_EQ(BSL_ERR_GetLastError(), BSL_INTERNAL_EXCEPTION);
+    STUB_RESTORE(BSL_SAL_DateToUtcTimeConvert);
+
+EXIT:
+    STUB_RESTORE(BSL_SAL_SysTimeGet);
+    STUB_RESTORE(BSL_SAL_DateToUtcTimeConvert);
     HITLS_HTTP_ReqCtxFree(ctx);
     BSL_UIO_Free(uio);
     BSL_ERR_ClearError();

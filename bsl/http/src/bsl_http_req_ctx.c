@@ -29,6 +29,8 @@
 #include "bsl_http.h"
 #include "bsl_http_internal.h"
 
+#define HITLS_HTTP_STATUS_OK 200
+
 /* Return BSL_SUCCESS when no deadline applies or it has not passed yet;
  * BSL_HTTP_ERR_TIMEOUT when it has passed, or the SAL error when the clock is
  * unavailable (fail-closed). */
@@ -189,7 +191,7 @@ static int32_t HttpHdrAppend(HITLS_HTTP_ReqCtx *ctx, const char *s)
     return BSL_SUCCESS;
 }
 
-const uint8_t *HttpGetRespBody(const HITLS_HTTP_ReqCtx *ctx, uint32_t *len)
+static const uint8_t *HttpGetRespBody(const HITLS_HTTP_ReqCtx *ctx, uint32_t *len)
 {
     if (ctx == NULL || ctx->respMem == NULL || len == NULL) {
         return NULL;
@@ -507,9 +509,15 @@ static int32_t HttpCtrlSetTimeout(HITLS_HTTP_ReqCtx *ctx, void *val, uint32_t va
     }
     BSL_TIME now = {0};
     int64_t nowUtc = 0;
-    if (BSL_SAL_SysTimeGet(&now) != BSL_SUCCESS || BSL_SAL_DateToUtcTimeConvert(&now, &nowUtc) != BSL_SUCCESS) {
-        BSL_ERR_PUSH_ERROR(BSL_HTTP_ERR_PARAM);
-        return BSL_HTTP_ERR_PARAM;
+    int32_t ret = BSL_SAL_SysTimeGet(&now);
+    if (ret != BSL_SUCCESS) {
+        BSL_ERR_PUSH_ERROR(ret);
+        return ret;
+    }
+    ret = BSL_SAL_DateToUtcTimeConvert(&now, &nowUtc);
+    if (ret != BSL_SUCCESS) {
+        BSL_ERR_PUSH_ERROR(ret);
+        return ret;
     }
     ctx->deadline = nowUtc + (int64_t)*seconds;
     return BSL_SUCCESS;

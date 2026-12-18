@@ -160,7 +160,9 @@ typedef enum {
 typedef uint32_t HITLS_OCSP_SignFlag;
 
 #define HITLS_OCSP_SIGN_NOCERTS (1U << 0) /**< Do not embed the signer certificate / cert chain into the message. */
-#define HITLS_OCSP_SIGN_RESPID_BYKEY (1U << 1) /**< Use ResponderID byKey (SHA-1 of the signer public key); default is byName. */
+#define HITLS_OCSP_SIGN_RESPID_BYKEY (1U << 1) /**< Use ResponderID byKey (SHA-1 of the signer public key);
+                                                    default is byName. Only for HITLS_OCSP_BasicRespSign;
+                                                    rejected by HITLS_OCSP_ReqSign. */
 
 /**
  * @ingroup hitls_pki_ocsp
@@ -514,7 +516,9 @@ void HITLS_OCSP_SingleRespFree(HITLS_OCSP_SingleResp *single);
  * @param valLen [IN] Value length.
  *
  * @retval #HITLS_PKI_SUCCESS, success.
- *         Error codes can be found in hitls_pki_errno.h
+ *         #HITLS_OCSP_ERR_FIELD_NOT_PRESENT, optional GET field is absent.
+ *         #HITLS_OCSP_ERR_ALREADY_SIGNED, SET on a signed or parsed SingleResponse.
+ *         Other error codes can be found in hitls_pki_errno.h
  */
 int32_t HITLS_OCSP_SingleRespCtrl(HITLS_OCSP_SingleResp *single, int32_t cmd, void *val, uint32_t valLen);
 
@@ -759,15 +763,17 @@ const char *HITLS_OCSP_RespStatusToStr(HITLS_OCSP_RespStatus status);
  * @brief Extract all OCSP responder URIs from the certificate's Authority Information Access extension.
  *
  * @param cert [IN]  Target certificate.
- * @param urls [OUT] Pointer to receive the URI list. Each element is a BSL_Buffer* holding a byte copy
- *                   of one URI. On success the list is non-NULL and contains at least one entry.
+ * @param urls [OUT] Pointer to receive the URI list; *urls must be NULL on entry. Each element
+ *                   is a BSL_Buffer* holding a byte copy of one URI. On success the list is
+ *                   non-NULL and contains at least one entry.
  *
  * @retval #HITLS_PKI_SUCCESS, success. Returns #HITLS_OCSP_ERR_NO_OCSP_URL when the certificate
  *         carries no usable OCSP access-location URI (no AIA, or none of the AIA descriptions
  *         holds an id-ad-ocsp accessMethod with a URI GeneralName).
- *         Error codes can be found in hitls_pki_errno.h
+ *         #HITLS_OCSP_ERR_NULL_POINTER, cert or urls is NULL, or *urls is not NULL on entry.
+ *         Other error codes can be found in hitls_pki_errno.h
  * @note Caller owns the result: free each element (BSL_Buffer) and its data, then the list.
- *       The list stores BSL_Buffer*, so BSL_LIST_GetData returns a BSL_Buffer**.
+ *       BSL_LIST_GetData on each node returns the stored BSL_Buffer* directly.
  */
 int32_t HITLS_OCSP_GetCertOcspUrls(const HITLS_X509_Cert *cert, BslList **urls);
 
@@ -818,11 +824,16 @@ int32_t HITLS_OCSP_CheckNonce(const HITLS_OCSP_Req *req, const HITLS_OCSP_BasicR
  * @param driftSec [IN]  Allowed clock drift in seconds (e.g. 300 for 5 minutes).
  *                       A negative value is clamped to 0.
  * @param maxageSec [IN] Maximum age in seconds (a negative value disables the
- *                       maxage check; 0 checks that thisUpdate is not earlier
- *                       than the current time).
+ *                       thisUpdate maxage check; 0 checks that thisUpdate is not earlier
+ *                       than the current time). nextUpdate validity is still checked when present.
  *
  * @retval #HITLS_PKI_SUCCESS, success (response is within validity window).
- *         Error codes can be found in hitls_pki_errno.h
+ *         #HITLS_OCSP_ERR_NOT_YET_VALID, thisUpdate is too far in the future.
+ *         #HITLS_OCSP_ERR_TOO_OLD, thisUpdate is older than maxageSec.
+ *         #HITLS_OCSP_ERR_VALIDITY, nextUpdate precedes thisUpdate.
+ *         #HITLS_OCSP_ERR_HAS_EXPIRED, nextUpdate has expired.
+ *         #HITLS_OCSP_ERR_NULL_POINTER, single is NULL.
+ *         Other error codes can be found in hitls_pki_errno.h
  */
 int32_t HITLS_OCSP_CheckValidity(const HITLS_OCSP_SingleResp *single, int64_t driftSec, int64_t maxageSec);
 

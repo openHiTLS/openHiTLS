@@ -39,14 +39,16 @@ extern "C" {
  * @ingroup pki_ocsp_http
  * @brief Create an OCSP-over-HTTP request context (a generic HTTP Client ctx).
  * @param uio  [IN] Connected UIO handle (TCP).
- * @param path [IN] Request path (e.g. "/responder/ocsp").
+ * @param path [IN] Request path (e.g. "/responder/ocsp"); non-empty, at most 1024 bytes,
+ *                  and free of SP and CTL (incl. DEL). Other bytes are sent as-is, so the
+ *                  caller must percent-encode.
  * @param req  [IN] OCSPRequest object (DER-encoded into the request body).
- * @retval HITLS_HTTP_ReqCtx * on success, NULL on failure (any NULL parameter
- *         or an internal error such as DER encoding failure / OOM).
+ * @retval HITLS_HTTP_ReqCtx * on success, NULL on failure (any NULL parameter,
+ *         an invalid path, or an internal error such as DER encoding failure / OOM).
  * @note The returned context is a bsl/http HITLS_HTTP_ReqCtx. Continue with the
- *       bsl_http.h API for further steps - e.g. HITLS_HTTP_ReqCtxAddHeader to
- *       add extra headers, HITLS_HTTP_ReqCtxCtrl to set parameters (Host header,
- *       max response length, header-line limit, timeout), then drive the transfer
+ *       bsl_http.h API for further steps - e.g. HITLS_HTTP_ReqCtxAddHeader to add
+ *       extra headers (including Host), HITLS_HTTP_ReqCtxCtrl to set parameters
+ *       (max response length, header-line limit, timeout), then drive the transfer
  *       with HITLS_OCSP_HttpReqCtxExchange. Free it with HITLS_OCSP_HttpReqCtxFree (the uio stays owned by the caller).
  */
 HITLS_HTTP_ReqCtx *HITLS_OCSP_HttpReqCtxNew(BSL_UIO *uio, const char *path, const HITLS_OCSP_Req *req);
@@ -56,11 +58,14 @@ HITLS_HTTP_ReqCtx *HITLS_OCSP_HttpReqCtxNew(BSL_UIO *uio, const char *path, cons
  * @brief Drive one non-blocking step of the HTTP exchange and, on completion,
  *        decode the OCSP response.
  * @param ctx  [IN] OCSP-over-HTTP context (from HITLS_OCSP_HttpReqCtxNew).
- * @param resp [OUT] Decoded OCSPResponse (caller releases); only filled when
- *               ret == HITLS_PKI_SUCCESS.
+ * @param resp [OUT] Decoded OCSPResponse (caller releases). *resp is cleared to NULL on each
+ *               call and filled only when ret == HITLS_PKI_SUCCESS.
  * @retval HITLS_PKI_SUCCESS = complete (*resp filled).
+ * @retval #HITLS_OCSP_ERR_NULL_POINTER = ctx or resp is NULL.
  * @retval BSL_UIO_IO_BUSY = would block (non-blocking I/O); call again, typically
  *         sleeping between attempts.
+ * @retval #HITLS_OCSP_ERR_LENGTH_MISMATCH = the HTTP response body is empty or its
+ *         ASN.1 DER length disagrees with the received body length.
  * @retval other error codes: the transport and HTTP layer errors are passed
  *         through unchanged (e.g. BSL_HTTP_ERR_RESP_STATUS when the responder
  *         returned a non-200 HTTP status, BSL_UIO_IO_EOF when the peer closes
