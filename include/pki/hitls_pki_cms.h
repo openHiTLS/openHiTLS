@@ -183,13 +183,33 @@ int32_t HITLS_CMS_DataFinal(HITLS_CMS *cms, const BSL_Param *param);
 
 /**
  * @ingroup cms
- * @brief Control and modify CMS auxiliary data (certificates, CRLs, etc.)
+ * @brief Control and modify CMS auxiliary data (certificates, CRLs, etc.), or read the fields of a CMS structure
  * @par Description:
  * Supported cmd values in hitls_pki_types.h: HITLS_CMS_Cmd.
  *
- * @param cms             [IN/OUT] CMS structure to modify
+ * The following commands read a SignedData, either parsed or generated:
+ * - HITLS_CMS_GET_VERSION: val is int32_t *, valLen is sizeof(int32_t). Outputs the SignedData version. It is 0
+ *   for a SignedData that is being generated and has not been signed yet.
+ * - HITLS_CMS_GET_DIGEST_ALGS: val is BSL_Buffer *, valLen is sizeof(BSL_Buffer), val->data must be NULL.
+ *   Outputs the digestAlgorithms set as an array of int32_t (BslCid) in val->data, and the size of the array
+ *   in bytes in val->dataLen. The array is allocated here and the caller frees it with BSL_SAL_Free.
+ *   If the set is empty, val->data is NULL and val->dataLen is 0.
+ * - HITLS_CMS_GET_CERTS: val is HITLS_X509_List **, valLen is sizeof(HITLS_X509_List *), *val must be NULL.
+ *   Outputs the list of the embedded certificates (HITLS_X509_Cert), which is NULL or empty if there is none.
+ *   The list belongs to cms: it is read-only, must not be freed, and is valid until cms is modified or freed.
+ * - HITLS_CMS_GET_CRLS: same as HITLS_CMS_GET_CERTS, for the list of the embedded CRLs (HITLS_X509_Crl).
+ * - HITLS_CMS_GET_SIGNER_CERTS: val is HITLS_X509_List **, valLen is sizeof(HITLS_X509_List *), *val must be NULL.
+ *   Outputs a new list in SignerInfo order. Each entry is the first embedded HITLS_X509_Cert matching the
+ *   issuer name and serial number (v1) or subject key identifier (v3). Entries may repeat.
+ *   These matches are not verified. Use HITLS_CMS_DataVerify for signature and certificate verification.
+ *   The certificates belong to cms and are valid until cms is modified or freed. The caller frees only the list,
+ *   with BSL_LIST_FreeWithoutData.
+ *   Fails with HITLS_CMS_ERR_SIGNEDDATA_NO_SIGNERINFO if there is no SignerInfo, and with
+ *   HITLS_CMS_ERR_SIGNEDDATA_NO_FIND_CERT if the certificate of any signer is not embedded.
+ *
+ * @param cms             [IN/OUT] CMS structure to modify or read
  * @param cmd             [IN] Control command (e.g., add cert, add crl)
- * @param val             [IN] Pointer to data or object for the command
+ * @param val             [IN/OUT] Pointer to data or object for the command
  * @param valLen          [IN] Length of data pointed by val (if applicable)
  * @retval #HITLS_PKI_SUCCESS on success.
  *         Error codes can be found in hitls_pki_errno.h

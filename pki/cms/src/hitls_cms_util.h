@@ -36,6 +36,8 @@ int32_t HITLS_CMS_CheckOrGetPqcMd(const CRYPT_EAL_PkeyCtx *key, bool hasSignedAt
 
 int32_t HITLS_CMS_PrepareSignKey(const CRYPT_EAL_PkeyCtx *prvKey, CRYPT_EAL_PkeyCtx **signKey, bool *freeSignKey);
 
+int32_t CMS_IsCertMatchingSignerInfo(HITLS_X509_Cert *cert, CMS_SignerInfo *signerInfo);
+
 #endif
 
 #ifdef __cplusplus

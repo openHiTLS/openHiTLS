@@ -403,9 +403,133 @@ static int32_t SignedDataSetMsgMd(CMS_SignedData *signedData, void *val)
     return HITLS_CMS_AddMd(signedData->digestAlg, mdId);
 }
 
+static int32_t SignedDataCheckGetArg(const void *val, uint32_t valLen, uint32_t expectLen)
+{
+    if (val == NULL) {
+        BSL_ERR_PUSH_ERROR(HITLS_CMS_ERR_NULL_POINTER);
+        return HITLS_CMS_ERR_NULL_POINTER;
+    }
+    if (valLen != expectLen) {
+        BSL_ERR_PUSH_ERROR(HITLS_CMS_ERR_INVALID_PARAM);
+        return HITLS_CMS_ERR_INVALID_PARAM;
+    }
+    return HITLS_PKI_SUCCESS;
+}
+
+static int32_t SignedDataGetVersion(const CMS_SignedData *signedData, int32_t *val, uint32_t valLen)
+{
+    int32_t ret = SignedDataCheckGetArg(val, valLen, sizeof(int32_t));
+    if (ret != HITLS_PKI_SUCCESS) {
+        return ret;
+    }
+    if ((signedData->flag & HITLS_CMS_FLAG_PARSE) == 0 && BSL_LIST_COUNT(signedData->signerInfos) == 0) {
+        *val = 0;
+        return HITLS_PKI_SUCCESS;
+    }
+    *val = signedData->version;
+    return HITLS_PKI_SUCCESS;
+}
+
+static int32_t SignedDataGetDigestAlgs(const CMS_SignedData *signedData, BSL_Buffer *val, uint32_t valLen)
+{
+    int32_t ret = SignedDataCheckGetArg(val, valLen, sizeof(BSL_Buffer));
+    if (ret != HITLS_PKI_SUCCESS) {
+        return ret;
+    }
+    if (val->data != NULL) {
+        BSL_ERR_PUSH_ERROR(HITLS_CMS_ERR_INVALID_PARAM);
+        return HITLS_CMS_ERR_INVALID_PARAM;
+    }
+    val->dataLen = 0;
+    int32_t count = BSL_LIST_COUNT(signedData->digestAlg);
+    if (count <= 0) {
+        return HITLS_PKI_SUCCESS;
+    }
+    int32_t *mdIds = (int32_t *)BSL_SAL_Malloc((uint32_t)count * (uint32_t)sizeof(int32_t));
+    if (mdIds == NULL) {
+        BSL_ERR_PUSH_ERROR(BSL_MALLOC_FAIL);
+        return BSL_MALLOC_FAIL;
+    }
+    uint32_t num = 0;
+    for (BslListNode *node = BSL_LIST_FirstNode(signedData->digestAlg); node != NULL && num < (uint32_t)count;
+        node = BSL_LIST_GetNextNode(signedData->digestAlg, node)) {
+        mdIds[num++] = ((const CMS_AlgId *)BSL_LIST_GetData(node))->id;
+    }
+    val->data = (uint8_t *)mdIds;
+    val->dataLen = num * (uint32_t)sizeof(int32_t);
+    return HITLS_PKI_SUCCESS;
+}
+
+// The returned list is still owned by the SignedData.
+static int32_t SignedDataGetList(HITLS_X509_List *list, HITLS_X509_List **val, uint32_t valLen)
+{
+    int32_t ret = SignedDataCheckGetArg(val, valLen, sizeof(HITLS_X509_List *));
+    if (ret != HITLS_PKI_SUCCESS) {
+        return ret;
+    }
+    if (*val != NULL) {
+        BSL_ERR_PUSH_ERROR(HITLS_CMS_ERR_INVALID_PARAM);
+        return HITLS_CMS_ERR_INVALID_PARAM;
+    }
+    *val = list;
+    return HITLS_PKI_SUCCESS;
+}
+
+static int32_t SignedDataFindSignerCert(HITLS_X509_List *certs, CMS_SignerInfo *signerInfo, HITLS_X509_Cert **signer)
+{
+    for (BslListNode *node = BSL_LIST_FirstNode(certs); node != NULL; node = BSL_LIST_GetNextNode(certs, node)) {
+        HITLS_X509_Cert *cert = (HITLS_X509_Cert *)BSL_LIST_GetData(node);
+        int32_t ret = CMS_IsCertMatchingSignerInfo(cert, signerInfo);
+        if (ret == HITLS_PKI_SUCCESS) {
+            *signer = cert;
+            return HITLS_PKI_SUCCESS;
+        }
+        if (ret != HITLS_CMS_ERR_CERT_NOT_MATCH_SIGNERINFO) {
+            return ret;
+        }
+    }
+    BSL_ERR_PUSH_ERROR(HITLS_CMS_ERR_SIGNEDDATA_NO_FIND_CERT);
+    return HITLS_CMS_ERR_SIGNEDDATA_NO_FIND_CERT;
+}
+
+// One certificate per SignerInfo, in SignerInfo order. The certificates are not ref-counted up.
+static int32_t SignedDataGetSignerCerts(const CMS_SignedData *signedData, HITLS_X509_List **val, uint32_t valLen)
+{
+    int32_t ret = SignedDataCheckGetArg(val, valLen, sizeof(HITLS_X509_List *));
+    if (ret != HITLS_PKI_SUCCESS) {
+        return ret;
+    }
+    if (*val != NULL) {
+        BSL_ERR_PUSH_ERROR(HITLS_CMS_ERR_INVALID_PARAM);
+        return HITLS_CMS_ERR_INVALID_PARAM;
+    }
+    if (BSL_LIST_COUNT(signedData->signerInfos) <= 0) {
+        BSL_ERR_PUSH_ERROR(HITLS_CMS_ERR_SIGNEDDATA_NO_SIGNERINFO);
+        return HITLS_CMS_ERR_SIGNEDDATA_NO_SIGNERINFO;
+    }
+    HITLS_X509_List *signers = BSL_LIST_New(sizeof(HITLS_X509_Cert *));
+    if (signers == NULL) {
+        BSL_ERR_PUSH_ERROR(BSL_MALLOC_FAIL);
+        return BSL_MALLOC_FAIL;
+    }
+    for (BslListNode *node = BSL_LIST_FirstNode(signedData->signerInfos); node != NULL;
+        node = BSL_LIST_GetNextNode(signedData->signerInfos, node)) {
+        HITLS_X509_Cert *signer = NULL;
+        ret = SignedDataFindSignerCert(signedData->certs, (CMS_SignerInfo *)BSL_LIST_GetData(node), &signer);
+        if (ret == HITLS_PKI_SUCCESS) {
+            ret = BSL_LIST_AddElement(signers, signer, BSL_LIST_POS_END);
+        }
+        if (ret != HITLS_PKI_SUCCESS) {
+            BSL_LIST_FreeWithoutData(signers);
+            return ret;
+        }
+    }
+    *val = signers;
+    return HITLS_PKI_SUCCESS;
+}
+
 int32_t HITLS_CMS_SignedDataCtrl(HITLS_CMS *cms, int32_t cmd, void *val, uint32_t valLen)
 {
-    (void)valLen;
     CMS_SignedData *signedData = cms->ctx.signedData;
     if (signedData == NULL) {
         BSL_ERR_PUSH_ERROR(HITLS_CMS_ERR_NULL_POINTER);
@@ -414,6 +538,16 @@ int32_t HITLS_CMS_SignedDataCtrl(HITLS_CMS *cms, int32_t cmd, void *val, uint32_
     switch (cmd) {
         case HITLS_CMS_SET_MSG_MD:
             return SignedDataSetMsgMd(signedData, val);
+        case HITLS_CMS_GET_VERSION:
+            return SignedDataGetVersion(signedData, val, valLen);
+        case HITLS_CMS_GET_DIGEST_ALGS:
+            return SignedDataGetDigestAlgs(signedData, val, valLen);
+        case HITLS_CMS_GET_CERTS:
+            return SignedDataGetList(signedData->certs, val, valLen);
+        case HITLS_CMS_GET_SIGNER_CERTS:
+            return SignedDataGetSignerCerts(signedData, val, valLen);
+        case HITLS_CMS_GET_CRLS:
+            return SignedDataGetList(signedData->crls, val, valLen);
         default:
             BSL_ERR_PUSH_ERROR(HITLS_CMS_ERR_INVALID_PARAM);
             return HITLS_CMS_ERR_INVALID_PARAM;

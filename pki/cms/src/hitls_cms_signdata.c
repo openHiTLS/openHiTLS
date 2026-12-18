@@ -781,11 +781,11 @@ static int32_t CheckSignerInfosVersion(CMS_SignerInfos *signerInfo)
     for (BslListNode *infoNode = BSL_LIST_FirstNode(signerInfo); infoNode != NULL;
         infoNode = BSL_LIST_GetNextNode(signerInfo, infoNode)) {
         CMS_SignerInfo *signerInfoItem = (CMS_SignerInfo *)BSL_LIST_GetData(infoNode);
-        if (signerInfoItem->version != HITLS_CMS_SIGNEDDATA_SIGNERINFO_V3) {
-            return 0;
+        if (signerInfoItem->version == HITLS_CMS_SIGNEDDATA_SIGNERINFO_V3) {
+            return HITLS_CMS_SIGNEDDATA_SIGNERINFO_V3;
         }
     }
-    return HITLS_CMS_SIGNEDDATA_SIGNERINFO_V3;
+    return 0;
 }
 
 /* according to the RFC 5652, the version of signed data is determined by the following rules:
@@ -1749,7 +1749,7 @@ static int32_t CMS_AttrDecodeContentType(HITLS_X509_AttrEntry *attr, void *out)
 }
 
 // Check if certificate matches signerInfo by SKI or DN
-static int32_t IsCertMatchingSignerInfo(HITLS_X509_Cert *cert, CMS_SignerInfo *signerInfo)
+int32_t CMS_IsCertMatchingSignerInfo(HITLS_X509_Cert *cert, CMS_SignerInfo *signerInfo)
 {
     int32_t ret;
     if (signerInfo->version == HITLS_CMS_SIGNEDDATA_SIGNERINFO_V3) {
@@ -1880,7 +1880,7 @@ ERR:
 static int32_t VerifyCertChainAndSignature(HITLS_X509_Cert *cert, CMS_SignedData *sigData, BSL_Buffer *msgBuff,
     CMS_SignerInfo *signerInfo, ChainVerifyParam *verifyParam, bool verifyByHash)
 {
-    int ret = IsCertMatchingSignerInfo(cert, signerInfo);
+    int ret = CMS_IsCertMatchingSignerInfo(cert, signerInfo);
     if (ret != HITLS_PKI_SUCCESS) {
         return ret;
     }

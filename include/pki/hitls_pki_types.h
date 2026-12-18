@@ -643,6 +643,14 @@ typedef enum {
     HITLS_CMS_ADD_CRL,                       /** Add CRL to cms struct. */
 
     HITLS_CMS_SET_MSG_MD          = 0x0101,           /** set SignedData message digest alg */
+
+    /* ---- read: SignedData container ---- */
+    HITLS_CMS_GET_VERSION        = 0x0201, /**< Get SignedData version (int32_t). */
+    HITLS_CMS_GET_DIGEST_ALGS,             /**< Get digest algorithm set (BSL_Buffer of int32_t BslCid). */
+    HITLS_CMS_GET_CERTS,                   /**< Get embedded certificate list (borrowed HITLS_X509_List*). */
+    HITLS_CMS_GET_SIGNER_CERTS,            /**< Get signer certificates matched by SignerInfo
+                                                (new list, borrowed certs). */
+    HITLS_CMS_GET_CRLS,                    /**< Get embedded CRL list (borrowed HITLS_X509_List*). */
 } HITLS_CMS_Cmd;
 
 /**

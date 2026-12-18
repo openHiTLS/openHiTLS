@@ -33,6 +33,7 @@
 #include "hitls_cms_algprotect.h"
 #include "hitls_cert_local.h"
 #include "hitls_x509_local.h"
+#include "hitls_x509_verify.h"
 #include "hitls_pki_errno.h"
 #include "hitls_pki_cms.h"
 #include "hitls_pki_cert.h"
@@ -47,6 +48,7 @@
 STUB_DEFINE_RET1(void *, BSL_SAL_Malloc, uint32_t);
 STUB_DEFINE_RET2(int32_t, HITLS_X509_CheckKey, HITLS_X509_Cert *, CRYPT_EAL_PkeyCtx *);
 STUB_DEFINE_RET1(int32_t, BSL_SAL_SysTimeGet, BSL_TIME *);
+#ifdef HITLS_PKI_CMS_SIGNEDDATA
 static HITLS_X509_AttrEntry *TestFindCmsAttr(HITLS_X509_Attrs *attrs, BslCid cid)
 {
     if (attrs == NULL) {
@@ -457,6 +459,8 @@ static int32_t TestCmsCheckRoundTrip(TestCmsSignFixture *fixture, const TestCmsS
     return HITLS_CMS_DataVerify(fixture->parsed, &fixture->message, fixture->params, NULL);
 }
 
+#endif // HITLS_PKI_CMS_SIGNEDDATA
+
 /*
  * @test   SDV_CMS_SIGNEDDATA_MALLOC_TC001
  * @title  Test malloc CMS SignedData
@@ -678,6 +682,7 @@ void SDV_CMS_PARSE_SIGNEDDATA_VERIFY_TEST_TC001(char *p7path, char *msgpath, int
     (void)msgpath;
     (void)isDetached;
     (void)caPath;
+    (void)version3;
     SKIP_TEST();
 #else
     HITLS_CMS *cms = NULL;
@@ -1312,6 +1317,8 @@ void SDV_CMS_ADDSIGNERINFO_RSA_PSS_TC001(char *certPath, char *keyPath, char *ms
 {
 #if !defined(HITLS_PKI_CMS_SIGNEDDATA) || !defined(HITLS_CRYPTO_RSA) || !defined(HITLS_BSL_SAL_FILE)
     (void)msg;
+    (void)certPath;
+    (void)keyPath;
     SKIP_TEST();
 #else
     TestMemInit();
@@ -2547,6 +2554,7 @@ void SDV_CMS_STREAM_SIGN_NO_SIGNED_ATTRS_TC001(char *capath, char *certPath, cha
     (void)certPath;
     (void)keyPath;
     (void)msg;
+    (void)hasSignedAttrs;
     SKIP_TEST();
 #else
     TestMemInit();
@@ -3419,6 +3427,7 @@ EXIT:
 }
 /* END_CASE */
 
+#ifdef HITLS_PKI_CMS_SIGNEDDATA
 /**
  * @brief Helper structure to hold certificate chain and key materials
  */
@@ -3495,6 +3504,8 @@ static BslUnixTime CmsFixtureTime(void)
     return g_cmsVerifyTime;
 }
 #endif
+
+#endif // HITLS_PKI_CMS_SIGNEDDATA
 
 /**
  * @test   SDV_CMS_SIGN_VERIFY_WITH_CERT_CHAIN_CRL_TC001
@@ -4230,6 +4241,7 @@ void SDV_CMS_GEN_SIGNEDDATA_INVALID_HASH_TC001(char *capath, char *certPath, cha
     (void)isDetached;
     (void)hasSignedAttr;
     (void)mdId;
+    (void)ecpRes;
     SKIP_TEST();
 #else
     TestMemInit();
@@ -4313,6 +4325,8 @@ void SDV_CMS_STREAM_SIGN_INVALID_HASH_TC001(char *capath, char *certPath, char *
     (void)msg;
     (void)isDetached;
     (void)mdId;
+    (void)hasSignedAttr;
+    (void)ecpRes;
     SKIP_TEST();
 #else
     TestRandInit();
@@ -4409,6 +4423,7 @@ void SDV_CMS_GEN_MULTI_SIGNER_WITH_DIFF_SIGNEDATTR_TC001(char *capath, char *cap
     (void)certPath2;
     (void)keyPath2;
     (void)msg;
+    (void)flag;
     SKIP_TEST();
 #else
     TestMemInit();
@@ -4515,6 +4530,690 @@ EXIT:
     BSL_LIST_FREE(certchain, (BSL_LIST_PFUNC_FREE)HITLS_X509_CertFree);
     BSL_LIST_FREE(caCertchain, (BSL_LIST_PFUNC_FREE)HITLS_X509_CertFree);
     TestRandDeInit();
+    return;
+#endif
+}
+/* END_CASE */
+
+#ifdef HITLS_PKI_CMS_SIGNEDDATA
+static void FreeCertChainAndKeys(TestCertChainCtx *ctx)
+{
+    HITLS_X509_CertFree(ctx->rootCert);
+    HITLS_X509_CertFree(ctx->caCert);
+    HITLS_X509_CertFree(ctx->device1Cert);
+    HITLS_X509_CertFree(ctx->device2Cert);
+    HITLS_X509_CrlFree(ctx->crl);
+    HITLS_X509_CrlFree(ctx->crlEmpty);
+    CRYPT_EAL_PkeyFreeCtx(ctx->pkey1);
+    CRYPT_EAL_PkeyFreeCtx(ctx->pkey2);
+}
+
+/* Append data to a list that does not own its elements; the list is released with BSL_LIST_FreeWithoutData. */
+static int32_t TestListAddBorrowed(HITLS_X509_List **list, void *data)
+{
+    if (*list == NULL) {
+        *list = BSL_LIST_New(sizeof(void *));
+        if (*list == NULL) {
+            return BSL_MALLOC_FAIL;
+        }
+    }
+    return BSL_LIST_AddElement(*list, data, BSL_LIST_POS_END);
+}
+
+static bool TestListHasData(HITLS_X509_List *list, const void *data)
+{
+    for (BslListNode *node = BSL_LIST_FirstNode(list); node != NULL; node = BSL_LIST_GetNextNode(list, node)) {
+        if (BSL_LIST_GetData(node) == data) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool TestListHasCert(HITLS_X509_List *list, HITLS_X509_Cert *cert)
+{
+    for (BslListNode *node = BSL_LIST_FirstNode(list); node != NULL; node = BSL_LIST_GetNextNode(list, node)) {
+        if (HITLS_X509_CertCmp((HITLS_X509_Cert *)BSL_LIST_GetData(node), cert) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* HITLS_CMS_GET_VERSION, HITLS_CMS_GET_CERTS and HITLS_CMS_GET_CRLS: the two lists are those held by the cms. */
+static int32_t TestCmsCtrlCheckContainer(HITLS_CMS *cms, int32_t version, int32_t certNum, int32_t crlNum)
+{
+    int32_t ret = -1;
+    int32_t getVersion = -1;
+    HITLS_X509_List *certs = NULL;
+    HITLS_X509_List *crls = NULL;
+
+    ASSERT_EQ(HITLS_CMS_Ctrl(cms, HITLS_CMS_GET_VERSION, &getVersion, sizeof(int32_t)), HITLS_PKI_SUCCESS);
+    ASSERT_EQ(getVersion, version);
+    ASSERT_EQ(HITLS_CMS_Ctrl(cms, HITLS_CMS_GET_CERTS, &certs, sizeof(HITLS_X509_List *)), HITLS_PKI_SUCCESS);
+    ASSERT_TRUE(certs == cms->ctx.signedData->certs);
+    ASSERT_EQ(BSL_LIST_COUNT(certs), certNum);
+    ASSERT_EQ(HITLS_CMS_Ctrl(cms, HITLS_CMS_GET_CRLS, &crls, sizeof(HITLS_X509_List *)), HITLS_PKI_SUCCESS);
+    ASSERT_TRUE(crls == cms->ctx.signedData->crls);
+    ASSERT_EQ(BSL_LIST_COUNT(crls), crlNum);
+    ret = HITLS_PKI_SUCCESS;
+EXIT:
+    return ret;
+}
+
+/* HITLS_CMS_GET_DIGEST_ALGS: an array of int32_t that the caller frees. */
+static int32_t TestCmsCtrlCheckDigestAlgs(HITLS_CMS *cms, const int32_t *expectMdIds, uint32_t expectNum)
+{
+    int32_t ret = -1;
+    BSL_Buffer mdAlgs = {0};
+
+    ASSERT_EQ(HITLS_CMS_Ctrl(cms, HITLS_CMS_GET_DIGEST_ALGS, &mdAlgs, sizeof(BSL_Buffer)), HITLS_PKI_SUCCESS);
+    ASSERT_EQ(mdAlgs.dataLen, expectNum * sizeof(int32_t));
+    if (expectNum == 0) {
+        ASSERT_TRUE(mdAlgs.data == NULL);
+    } else {
+        ASSERT_NE(mdAlgs.data, NULL);
+        const int32_t *mdIds = (const int32_t *)mdAlgs.data;
+        for (uint32_t i = 0; i < expectNum; i++) {
+            ASSERT_EQ(mdIds[i], expectMdIds[i]);
+        }
+    }
+    ret = HITLS_PKI_SUCCESS;
+EXIT:
+    BSL_SAL_Free(mdAlgs.data);
+    return ret;
+}
+
+/*
+ * HITLS_CMS_GET_SIGNER_CERTS: one certificate per SignerInfo, in SignerInfo order. Each one is an entry of the
+ * embedded certificate list and carries the serial number (v1) or the subject key identifier (v3) of its SignerInfo.
+ */
+static int32_t TestCmsCtrlCheckSignerCerts(HITLS_CMS *cms, int32_t signerNum)
+{
+    int32_t ret = -1;
+    HITLS_X509_List *certs = NULL;
+    HITLS_X509_List *signerCerts = NULL;
+    CMS_SignerInfos *signerInfos = cms->ctx.signedData->signerInfos;
+
+    ASSERT_EQ(HITLS_CMS_Ctrl(cms, HITLS_CMS_GET_CERTS, &certs, sizeof(HITLS_X509_List *)), HITLS_PKI_SUCCESS);
+    ASSERT_EQ(HITLS_CMS_Ctrl(cms, HITLS_CMS_GET_SIGNER_CERTS, &signerCerts, sizeof(HITLS_X509_List *)),
+        HITLS_PKI_SUCCESS);
+    ASSERT_NE(signerCerts, NULL);
+    ASSERT_EQ(BSL_LIST_COUNT(signerCerts), signerNum);
+    ASSERT_EQ(BSL_LIST_COUNT(signerInfos), signerNum);
+    BslListNode *certNode = BSL_LIST_FirstNode(signerCerts);
+    for (BslListNode *siNode = BSL_LIST_FirstNode(signerInfos); siNode != NULL;
+        siNode = BSL_LIST_GetNextNode(signerInfos, siNode)) {
+        CMS_SignerInfo *si = (CMS_SignerInfo *)BSL_LIST_GetData(siNode);
+        HITLS_X509_Cert *cert = (HITLS_X509_Cert *)BSL_LIST_GetData(certNode);
+        ASSERT_NE(cert, NULL);
+        ASSERT_TRUE(TestListHasData(certs, cert));
+        if (si->version == HITLS_CMS_SIGNEDDATA_SIGNERINFO_V3) {
+            HITLS_X509_ExtSki ski = {0};
+            ASSERT_EQ(HITLS_X509_CertCtrl(cert, HITLS_X509_EXT_GET_SKI, &ski, sizeof(HITLS_X509_ExtSki)),
+                HITLS_PKI_SUCCESS);
+            ASSERT_COMPARE("signer ski", ski.kid.data, ski.kid.dataLen,
+                si->subjectKeyId.kid.data, si->subjectKeyId.kid.dataLen);
+        } else {
+            BSL_Buffer serialNum = {0};
+            ASSERT_EQ(HITLS_X509_CertCtrl(cert, HITLS_X509_GET_SERIALNUM, &serialNum, sizeof(BSL_Buffer)),
+                HITLS_PKI_SUCCESS);
+            ASSERT_COMPARE("signer serial", serialNum.data, serialNum.dataLen,
+                si->certSerialNum.data, si->certSerialNum.dataLen);
+        }
+        certNode = BSL_LIST_GetNextNode(signerCerts, certNode);
+    }
+    ret = HITLS_PKI_SUCCESS;
+EXIT:
+    BSL_LIST_FreeWithoutData(signerCerts);
+    return ret;
+}
+
+/* HITLS_CMS_GET_SIGNER_CERTS fails as a whole: no list is output. */
+static int32_t TestCmsCtrlSignerCertsFail(HITLS_CMS *cms, int32_t expectRet)
+{
+    int32_t ret = -1;
+    HITLS_X509_List *signerCerts = NULL;
+
+    ASSERT_EQ(HITLS_CMS_Ctrl(cms, HITLS_CMS_GET_SIGNER_CERTS, &signerCerts, sizeof(HITLS_X509_List *)), expectRet);
+    ASSERT_TRUE(signerCerts == NULL);
+    TestErrClear();
+    ret = HITLS_PKI_SUCCESS;
+EXIT:
+    BSL_LIST_FreeWithoutData(signerCerts);
+    return ret;
+}
+
+#endif // HITLS_PKI_CMS_SIGNEDDATA
+
+/**
+ * @test   SDV_CMS_CTRL_GET_PARSED_TC001
+ * @title  Read the fields of a parsed SignedData with HITLS_CMS_Ctrl
+ * @precon None
+ * @brief
+ *    1. Parse a SignedData file
+ *    2. Get the version, the embedded certificates and the embedded CRLs
+ *    3. Get the digest algorithms
+ *    4. Get the signer certificates
+ * @expect
+ *    1. Parse successful
+ *    2. The version and the number of certificates are those of the file, there is no CRL
+ *    3. The digest algorithms are those of the file, in the same order
+ *    4. One embedded certificate for each SignerInfo, in SignerInfo order
+ */
+/* BEGIN_CASE */
+void SDV_CMS_CTRL_GET_PARSED_TC001(char *p7path, int version, int md1, int md2, int md3, int certNum, int signerNum)
+{
+#if !defined(HITLS_PKI_CMS_SIGNEDDATA) || !defined(HITLS_BSL_SAL_FILE)
+    (void)p7path;
+    (void)version;
+    (void)md1;
+    (void)md2;
+    (void)md3;
+    (void)certNum;
+    (void)signerNum;
+    SKIP_TEST();
+#else
+    HITLS_CMS *cms = NULL;
+    int32_t mdIds[] = {md1, md2, md3};
+    uint32_t mdNum = 0;
+    while (mdNum < sizeof(mdIds) / sizeof(mdIds[0]) && mdIds[mdNum] != BSL_CID_UNKNOWN) {
+        mdNum++;
+    }
+
+    TestMemInit();
+    ASSERT_EQ(HITLS_CMS_ProviderParseFile(NULL, NULL, NULL, p7path, &cms), HITLS_PKI_SUCCESS);
+    ASSERT_EQ(TestCmsCtrlCheckContainer(cms, version, certNum, 0), HITLS_PKI_SUCCESS);
+    ASSERT_EQ(TestCmsCtrlCheckDigestAlgs(cms, mdIds, mdNum), HITLS_PKI_SUCCESS);
+    ASSERT_EQ(TestCmsCtrlCheckSignerCerts(cms, signerNum), HITLS_PKI_SUCCESS);
+    ASSERT_TRUE(TestIsErrStackEmpty());
+
+EXIT:
+    HITLS_CMS_Free(cms);
+    return;
+#endif
+}
+/* END_CASE */
+
+/**
+ * @test   SDV_CMS_CTRL_GET_DEGENERATE_TC001
+ * @title  Read the certificates and CRLs of a SignedData that has no signer
+ * @precon None
+ * @brief
+ *    1. Parse a certs-only SignedData that carries certificates and CRLs
+ *    2. Get the version, the embedded certificates and the embedded CRLs
+ *    3. Get the digest algorithms
+ *    4. Get the signer certificates
+ * @expect
+ *    1. Parse successful
+ *    2. The version is 1, the numbers of certificates and CRLs are those of the input
+ *    3. The digest algorithm set is empty
+ *    4. Returns HITLS_CMS_ERR_SIGNEDDATA_NO_SIGNERINFO
+ */
+/* BEGIN_CASE */
+void SDV_CMS_CTRL_GET_DEGENERATE_TC001(Hex *buff, int certNum, int crlNum)
+{
+#if !defined(HITLS_PKI_CMS_SIGNEDDATA) || !defined(HITLS_PKI_X509_CRL)
+    (void)buff;
+    (void)certNum;
+    (void)crlNum;
+    SKIP_TEST();
+#else
+    HITLS_CMS *cms = NULL;
+    BSL_Buffer encode = {buff->x, buff->len};
+
+    TestMemInit();
+    ASSERT_EQ(HITLS_CMS_ProviderParseBuff(NULL, NULL, NULL, &encode, &cms), HITLS_PKI_SUCCESS);
+    ASSERT_EQ(TestCmsCtrlCheckContainer(cms, 1, certNum, crlNum), HITLS_PKI_SUCCESS);
+    ASSERT_EQ(TestCmsCtrlCheckDigestAlgs(cms, NULL, 0), HITLS_PKI_SUCCESS);
+    ASSERT_TRUE(TestIsErrStackEmpty());
+    ASSERT_EQ(TestCmsCtrlSignerCertsFail(cms, HITLS_CMS_ERR_SIGNEDDATA_NO_SIGNERINFO), HITLS_PKI_SUCCESS);
+
+EXIT:
+    HITLS_CMS_Free(cms);
+    return;
+#endif
+}
+/* END_CASE */
+
+/**
+ * @test   SDV_CMS_CTRL_GET_GEN_TC001
+ * @title  Read the fields of a generated SignedData with two signers, before and after encoding
+ * @precon None
+ * @brief
+ *    1. Sign with device1 then device2. Embed the CA certificate, the device2 certificate and the device1
+ *       certificate in this order, and two CRLs
+ *    2. Get the version, the embedded certificates, the embedded CRLs and the digest algorithms
+ *    3. Get the signer certificates, then free the returned list
+ *    4. Encode and parse the SignedData, then repeat steps 2 and 3
+ *    5. Verify the parsed SignedData at a fixed time, then reinitialize signing
+ * @expect
+ *    1. Sign successful
+ *    2. 3 certificates, 2 CRLs, SHA256 and SHA384. The version is 3 if either signer is v3, otherwise 1
+ *    3. The device1 certificate then the device2 certificate. No reference is taken on them
+ *    4. Same values as before encoding. The signer certificates follow the encoded order of the SignerInfos,
+ *       which is a SET OF and may differ from the signing order
+ *    5. Verification succeeds; after reinitialization the version is 0 and no signer remains
+ */
+/* BEGIN_CASE */
+void SDV_CMS_CTRL_GET_GEN_TC001(char *basePath, char *msg, int version1, int version2)
+{
+#if !defined(HITLS_PKI_CMS_SIGNEDDATA) || !defined(HITLS_PKI_X509_CRL) || !defined(HITLS_BSL_SAL_FILE)
+    (void)basePath;
+    (void)msg;
+    (void)version1;
+    (void)version2;
+    SKIP_TEST();
+#else
+    HITLS_CMS *cms = NULL;
+    HITLS_CMS *parsed = NULL;
+    HITLS_X509_List *embedCerts = NULL;
+    HITLS_X509_List *caCerts = NULL;
+    HITLS_X509_List *crls = NULL;
+    HITLS_X509_List *signerCerts = NULL;
+    BSL_Buffer encode = {0};
+    TestCertChainCtx certCtx = {0};
+    BSL_Buffer msgBuf = {(uint8_t *)msg, strlen(msg)};
+    int32_t version = version1;
+    int32_t mdId = BSL_CID_SHA256;
+    int32_t pkcsv15 = CRYPT_MD_SHA384;
+    int32_t sdVersion = -1;
+    int32_t expectMdIds[] = {BSL_CID_SHA256, BSL_CID_SHA384};
+
+    TestMemInit();
+    ASSERT_EQ(TestRandInit(), CRYPT_SUCCESS);
+    ASSERT_EQ(LoadCertChainAndKeys(basePath, &certCtx), HITLS_PKI_SUCCESS);
+    ASSERT_EQ(CRYPT_EAL_PkeyCtrl(certCtx.pkey2, CRYPT_CTRL_SET_RSA_EMSA_PKCSV15, &pkcsv15, sizeof(pkcsv15)),
+        CRYPT_SUCCESS);
+    ASSERT_EQ(TestListAddBorrowed(&embedCerts, certCtx.caCert), BSL_SUCCESS);
+    ASSERT_EQ(TestListAddBorrowed(&embedCerts, certCtx.device2Cert), BSL_SUCCESS);
+    ASSERT_EQ(TestListAddBorrowed(&embedCerts, certCtx.device1Cert), BSL_SUCCESS);
+    ASSERT_EQ(TestListAddBorrowed(&caCerts, certCtx.caCert), BSL_SUCCESS);
+    ASSERT_EQ(TestListAddBorrowed(&caCerts, certCtx.rootCert), BSL_SUCCESS);
+    ASSERT_EQ(TestListAddBorrowed(&crls, certCtx.crl), BSL_SUCCESS);
+    ASSERT_EQ(TestListAddBorrowed(&crls, certCtx.crlEmpty), BSL_SUCCESS);
+    BSL_Param signParams[] = {
+        {HITLS_CMS_PARAM_SIGNERINFO_VERSION, BSL_PARAM_TYPE_INT32, &version, sizeof(version), 0},
+        {HITLS_CMS_PARAM_DIGEST, BSL_PARAM_TYPE_INT32, &mdId, sizeof(mdId), 0},
+        {HITLS_CMS_PARAM_CERT_LISTS, BSL_PARAM_TYPE_CTX_PTR, embedCerts, sizeof(HITLS_X509_List *), 0},
+        {HITLS_CMS_PARAM_CRL_LISTS, BSL_PARAM_TYPE_CTX_PTR, crls, sizeof(HITLS_X509_List *), 0},
+        BSL_PARAM_END
+    };
+    BSL_Param verifyParams[] = {
+        {HITLS_CMS_PARAM_CA_CERT_LISTS, BSL_PARAM_TYPE_CTX_PTR, caCerts, 0, 0},
+        BSL_PARAM_END
+    };
+
+    cms = HITLS_CMS_ProviderNew(NULL, NULL, BSL_CID_PKCS7_SIGNEDDATA);
+    ASSERT_NE(cms, NULL);
+    ASSERT_EQ(HITLS_CMS_DataSign(cms, certCtx.pkey1, certCtx.device1Cert, &msgBuf, signParams), HITLS_PKI_SUCCESS);
+    version = version2;
+    mdId = BSL_CID_SHA384;
+    ASSERT_EQ(HITLS_CMS_DataSign(cms, certCtx.pkey2, certCtx.device2Cert, &msgBuf, signParams), HITLS_PKI_SUCCESS);
+
+    ASSERT_EQ(HITLS_CMS_Ctrl(cms, HITLS_CMS_GET_VERSION, &sdVersion, sizeof(int32_t)), HITLS_PKI_SUCCESS);
+    ASSERT_EQ(sdVersion,
+        (version1 == HITLS_CMS_SIGNEDDATA_SIGNERINFO_V3 || version2 == HITLS_CMS_SIGNEDDATA_SIGNERINFO_V3) ? 3 : 1);
+    ASSERT_EQ(TestCmsCtrlCheckContainer(cms, sdVersion, 3, 2), HITLS_PKI_SUCCESS);
+    ASSERT_EQ(TestCmsCtrlCheckDigestAlgs(cms, expectMdIds, 2), HITLS_PKI_SUCCESS);
+    ASSERT_EQ(TestCmsCtrlCheckSignerCerts(cms, 2), HITLS_PKI_SUCCESS);
+    int refCount1 = certCtx.device1Cert->references.count;
+    int refCount2 = certCtx.device2Cert->references.count;
+    ASSERT_EQ(HITLS_CMS_Ctrl(cms, HITLS_CMS_GET_SIGNER_CERTS, &signerCerts, sizeof(HITLS_X509_List *)),
+        HITLS_PKI_SUCCESS);
+    ASSERT_EQ(BSL_LIST_COUNT(signerCerts), 2);
+    ASSERT_TRUE(BSL_LIST_GetData(BSL_LIST_FirstNode(signerCerts)) == certCtx.device1Cert);
+    ASSERT_TRUE(BSL_LIST_GetData(BSL_LIST_LastNode(signerCerts)) == certCtx.device2Cert);
+    BSL_LIST_FreeWithoutData(signerCerts);
+    signerCerts = NULL;
+    ASSERT_EQ(certCtx.device1Cert->references.count, refCount1);
+    ASSERT_EQ(certCtx.device2Cert->references.count, refCount2);
+
+    ASSERT_EQ(HITLS_CMS_GenBuff(BSL_FORMAT_ASN1, cms, NULL, &encode), HITLS_PKI_SUCCESS);
+    ASSERT_EQ(HITLS_CMS_ProviderParseBuff(NULL, NULL, NULL, &encode, &parsed), HITLS_PKI_SUCCESS);
+    ASSERT_EQ(TestCmsCtrlCheckContainer(parsed, sdVersion, 3, 2), HITLS_PKI_SUCCESS);
+    ASSERT_EQ(TestCmsCtrlCheckDigestAlgs(parsed, expectMdIds, 2), HITLS_PKI_SUCCESS);
+    ASSERT_EQ(TestCmsCtrlCheckSignerCerts(parsed, 2), HITLS_PKI_SUCCESS);
+    ASSERT_EQ(HITLS_CMS_Ctrl(parsed, HITLS_CMS_GET_SIGNER_CERTS, &signerCerts, sizeof(HITLS_X509_List *)),
+        HITLS_PKI_SUCCESS);
+    ASSERT_EQ(BSL_LIST_COUNT(signerCerts), 2);
+    ASSERT_TRUE(TestListHasCert(signerCerts, certCtx.device1Cert));
+    ASSERT_TRUE(TestListHasCert(signerCerts, certCtx.device2Cert));
+    BSL_LIST_FreeWithoutData(signerCerts);
+    signerCerts = NULL;
+
+    g_cmsVerifyTime = 1796774400; /* 2026-12-09 UTC */
+    ASSERT_EQ(BSL_SAL_CallBack_Ctrl(BSL_SAL_TIME_GET_UTC_TIME_CB_FUNC, CmsFixtureTime), BSL_SUCCESS);
+    int32_t verifyRet = HITLS_CMS_DataVerify(parsed, &msgBuf, verifyParams, NULL);
+    ASSERT_EQ(BSL_SAL_CallBack_Ctrl(BSL_SAL_TIME_GET_UTC_TIME_CB_FUNC, NULL), BSL_SUCCESS);
+    ASSERT_EQ(verifyRet, HITLS_PKI_SUCCESS);
+    ASSERT_EQ(HITLS_CMS_DataInit(HITLS_CMS_OPT_SIGN, cms, NULL), HITLS_PKI_SUCCESS);
+    ASSERT_EQ(TestCmsCtrlCheckContainer(cms, 0, 0, 0), HITLS_PKI_SUCCESS);
+    ASSERT_EQ(TestCmsCtrlSignerCertsFail(cms, HITLS_CMS_ERR_SIGNEDDATA_NO_SIGNERINFO), HITLS_PKI_SUCCESS);
+    ASSERT_TRUE(TestIsErrStackEmpty());
+
+EXIT:
+    (void)BSL_SAL_CallBack_Ctrl(BSL_SAL_TIME_GET_UTC_TIME_CB_FUNC, NULL);
+    BSL_LIST_FreeWithoutData(signerCerts);
+    BSL_SAL_FREE(encode.data);
+    HITLS_CMS_Free(cms);
+    HITLS_CMS_Free(parsed);
+    BSL_LIST_FreeWithoutData(embedCerts);
+    BSL_LIST_FreeWithoutData(caCerts);
+    BSL_LIST_FreeWithoutData(crls);
+    FreeCertChainAndKeys(&certCtx);
+    TestRandDeInit();
+    return;
+#endif
+}
+/* END_CASE */
+
+/**
+ * @test   SDV_CMS_CTRL_GET_SIGNER_CERTS_NOT_FOUND_TC001
+ * @title  Get the signer certificates when the certificate of a signer is not embedded
+ * @precon None
+ * @brief
+ *    1. Sign with device1 without embedding any certificate, get the signer certificates
+ *    2. In another SignedData, sign with device1 and embed the CA and device1 certificates, get the signer
+ *       certificates
+ *    3. Add device2 as a second signer without embedding its certificate, get the signer certificates
+ *    4. Encode and parse the SignedData of step 3, get the signer certificates
+ * @expect
+ *    1. Returns HITLS_CMS_ERR_SIGNEDDATA_NO_FIND_CERT, no list is output
+ *    2. The device1 certificate
+ *    3. Returns HITLS_CMS_ERR_SIGNEDDATA_NO_FIND_CERT, no list is output
+ *    4. Returns HITLS_CMS_ERR_SIGNEDDATA_NO_FIND_CERT, no list is output
+ */
+/* BEGIN_CASE */
+void SDV_CMS_CTRL_GET_SIGNER_CERTS_NOT_FOUND_TC001(char *basePath, char *msg, int version)
+{
+#if !defined(HITLS_PKI_CMS_SIGNEDDATA) || !defined(HITLS_PKI_X509_CRL) || !defined(HITLS_BSL_SAL_FILE)
+    (void)basePath;
+    (void)msg;
+    (void)version;
+    SKIP_TEST();
+#else
+    HITLS_CMS *cmsNoCert = NULL;
+    HITLS_CMS *cms = NULL;
+    HITLS_CMS *parsed = NULL;
+    HITLS_X509_List *embedCerts = NULL;
+    BSL_Buffer encode = {0};
+    TestCertChainCtx certCtx = {0};
+    BSL_Buffer msgBuf = {(uint8_t *)msg, strlen(msg)};
+    int32_t siVersion = version;
+    int32_t mdId = BSL_CID_SHA256;
+    int32_t sdVersion = (version == HITLS_CMS_SIGNEDDATA_SIGNERINFO_V3) ? 3 : 1;
+
+    TestMemInit();
+    ASSERT_EQ(TestRandInit(), CRYPT_SUCCESS);
+    ASSERT_EQ(LoadCertChainAndKeys(basePath, &certCtx), HITLS_PKI_SUCCESS);
+    ASSERT_EQ(TestListAddBorrowed(&embedCerts, certCtx.caCert), BSL_SUCCESS);
+    ASSERT_EQ(TestListAddBorrowed(&embedCerts, certCtx.device1Cert), BSL_SUCCESS);
+    BSL_Param signParams[] = {
+        {HITLS_CMS_PARAM_SIGNERINFO_VERSION, BSL_PARAM_TYPE_INT32, &siVersion, sizeof(siVersion), 0},
+        {HITLS_CMS_PARAM_DIGEST, BSL_PARAM_TYPE_INT32, &mdId, sizeof(mdId), 0},
+        BSL_PARAM_END
+    };
+    BSL_Param signEmbedParams[] = {
+        {HITLS_CMS_PARAM_SIGNERINFO_VERSION, BSL_PARAM_TYPE_INT32, &siVersion, sizeof(siVersion), 0},
+        {HITLS_CMS_PARAM_DIGEST, BSL_PARAM_TYPE_INT32, &mdId, sizeof(mdId), 0},
+        {HITLS_CMS_PARAM_CERT_LISTS, BSL_PARAM_TYPE_CTX_PTR, embedCerts, sizeof(HITLS_X509_List *), 0},
+        BSL_PARAM_END
+    };
+
+    cmsNoCert = HITLS_CMS_ProviderNew(NULL, NULL, BSL_CID_PKCS7_SIGNEDDATA);
+    ASSERT_NE(cmsNoCert, NULL);
+    ASSERT_EQ(HITLS_CMS_DataSign(cmsNoCert, certCtx.pkey1, certCtx.device1Cert, &msgBuf, signParams),
+        HITLS_PKI_SUCCESS);
+    ASSERT_EQ(TestCmsCtrlCheckContainer(cmsNoCert, sdVersion, 0, 0), HITLS_PKI_SUCCESS);
+    ASSERT_TRUE(TestIsErrStackEmpty());
+    ASSERT_EQ(TestCmsCtrlSignerCertsFail(cmsNoCert, HITLS_CMS_ERR_SIGNEDDATA_NO_FIND_CERT), HITLS_PKI_SUCCESS);
+
+    cms = HITLS_CMS_ProviderNew(NULL, NULL, BSL_CID_PKCS7_SIGNEDDATA);
+    ASSERT_NE(cms, NULL);
+    ASSERT_EQ(HITLS_CMS_DataSign(cms, certCtx.pkey1, certCtx.device1Cert, &msgBuf, signEmbedParams),
+        HITLS_PKI_SUCCESS);
+    ASSERT_EQ(TestCmsCtrlCheckSignerCerts(cms, 1), HITLS_PKI_SUCCESS);
+    ASSERT_EQ(HITLS_CMS_DataSign(cms, certCtx.pkey2, certCtx.device2Cert, &msgBuf, signParams), HITLS_PKI_SUCCESS);
+    ASSERT_EQ(TestCmsCtrlCheckContainer(cms, sdVersion, 2, 0), HITLS_PKI_SUCCESS);
+    ASSERT_TRUE(TestIsErrStackEmpty());
+    ASSERT_EQ(TestCmsCtrlSignerCertsFail(cms, HITLS_CMS_ERR_SIGNEDDATA_NO_FIND_CERT), HITLS_PKI_SUCCESS);
+
+    ASSERT_EQ(HITLS_CMS_GenBuff(BSL_FORMAT_ASN1, cms, NULL, &encode), HITLS_PKI_SUCCESS);
+    ASSERT_EQ(HITLS_CMS_ProviderParseBuff(NULL, NULL, NULL, &encode, &parsed), HITLS_PKI_SUCCESS);
+    ASSERT_EQ(TestCmsCtrlCheckContainer(parsed, sdVersion, 2, 0), HITLS_PKI_SUCCESS);
+    ASSERT_TRUE(TestIsErrStackEmpty());
+    ASSERT_EQ(TestCmsCtrlSignerCertsFail(parsed, HITLS_CMS_ERR_SIGNEDDATA_NO_FIND_CERT), HITLS_PKI_SUCCESS);
+
+EXIT:
+    BSL_SAL_FREE(encode.data);
+    HITLS_CMS_Free(cmsNoCert);
+    HITLS_CMS_Free(cms);
+    HITLS_CMS_Free(parsed);
+    BSL_LIST_FreeWithoutData(embedCerts);
+    FreeCertChainAndKeys(&certCtx);
+    TestRandDeInit();
+    return;
+#endif
+}
+/* END_CASE */
+
+/**
+ * @test   SDV_CMS_CTRL_GET_NEW_CTX_TC001
+ * @title  Read the fields of a SignedData that has just been created
+ * @precon None
+ * @brief
+ *    1. Create a SignedData
+ *    2. Get the version, the embedded certificates, the embedded CRLs and the digest algorithms
+ *    3. Get the signer certificates
+ *    4. Attempt encoding before signing, then read the version again
+ *    5. Set SHA256, SHA512 and SHA512 again with HITLS_CMS_SET_MSG_MD, get the digest algorithms
+ * @expect
+ *    1. Create successful
+ *    2. The version is 0, there is no certificate, no CRL and no digest algorithm
+ *    3. Returns HITLS_CMS_ERR_SIGNEDDATA_NO_SIGNERINFO
+ *    4. Encoding fails and the version remains 0
+ *    5. SHA256 then SHA512
+ */
+/* BEGIN_CASE */
+void SDV_CMS_CTRL_GET_NEW_CTX_TC001(void)
+{
+#if !defined(HITLS_PKI_CMS_SIGNEDDATA)
+    SKIP_TEST();
+#else
+    HITLS_CMS *cms = NULL;
+    BSL_Buffer encode = {0};
+    int32_t mdId = BSL_CID_SHA256;
+    int32_t expectMdIds[] = {BSL_CID_SHA256, BSL_CID_SHA512};
+
+    TestMemInit();
+    cms = HITLS_CMS_ProviderNew(NULL, NULL, BSL_CID_PKCS7_SIGNEDDATA);
+    ASSERT_NE(cms, NULL);
+    ASSERT_EQ(TestCmsCtrlCheckContainer(cms, 0, 0, 0), HITLS_PKI_SUCCESS);
+    ASSERT_EQ(TestCmsCtrlCheckDigestAlgs(cms, NULL, 0), HITLS_PKI_SUCCESS);
+    ASSERT_TRUE(TestIsErrStackEmpty());
+    ASSERT_EQ(TestCmsCtrlSignerCertsFail(cms, HITLS_CMS_ERR_SIGNEDDATA_NO_SIGNERINFO), HITLS_PKI_SUCCESS);
+
+    ASSERT_NE(HITLS_CMS_GenBuff(BSL_FORMAT_ASN1, cms, NULL, &encode), HITLS_PKI_SUCCESS);
+    TestErrClear();
+    ASSERT_EQ(TestCmsCtrlCheckContainer(cms, 0, 0, 0), HITLS_PKI_SUCCESS);
+
+    ASSERT_EQ(HITLS_CMS_Ctrl(cms, HITLS_CMS_SET_MSG_MD, &mdId, 0), HITLS_PKI_SUCCESS);
+    mdId = BSL_CID_SHA512;
+    ASSERT_EQ(HITLS_CMS_Ctrl(cms, HITLS_CMS_SET_MSG_MD, &mdId, 0), HITLS_PKI_SUCCESS);
+    ASSERT_EQ(HITLS_CMS_Ctrl(cms, HITLS_CMS_SET_MSG_MD, &mdId, 0), HITLS_PKI_SUCCESS);
+    ASSERT_EQ(TestCmsCtrlCheckDigestAlgs(cms, expectMdIds, 2), HITLS_PKI_SUCCESS);
+    ASSERT_TRUE(TestIsErrStackEmpty());
+
+EXIT:
+    BSL_SAL_FREE(encode.data);
+    HITLS_CMS_Free(cms);
+    return;
+#endif
+}
+/* END_CASE */
+
+/**
+ * @test   SDV_CMS_CTRL_GET_INVALID_PARAM_TC001
+ * @title  Read commands of HITLS_CMS_Ctrl with invalid parameters
+ * @precon None
+ * @brief
+ *    1. Call each read command with a NULL cms, then with a NULL val
+ *    2. Call each read command with a wrong valLen
+ *    3. Call HITLS_CMS_GET_DIGEST_ALGS with a buffer whose data is not NULL
+ *    4. Call HITLS_CMS_GET_CERTS, HITLS_CMS_GET_SIGNER_CERTS and HITLS_CMS_GET_CRLS with a list that is not NULL
+ *    5. Call a command that does not exist
+ * @expect
+ *    1. Returns HITLS_CMS_ERR_NULL_POINTER
+ *    2-5. Returns HITLS_CMS_ERR_INVALID_PARAM, the output is left as it was
+ */
+/* BEGIN_CASE */
+void SDV_CMS_CTRL_GET_INVALID_PARAM_TC001(char *p7path)
+{
+#if !defined(HITLS_PKI_CMS_SIGNEDDATA) || !defined(HITLS_BSL_SAL_FILE)
+    (void)p7path;
+    SKIP_TEST();
+#else
+    HITLS_CMS *cms = NULL;
+    int32_t version = -1;
+    uint8_t byte = 0;
+    BSL_Buffer mdAlgs = {0};
+    HITLS_X509_List *list = NULL;
+    HITLS_X509_List *certs = NULL;
+    int32_t listCmds[] = {HITLS_CMS_GET_CERTS, HITLS_CMS_GET_SIGNER_CERTS, HITLS_CMS_GET_CRLS};
+    uint32_t listCmdNum = sizeof(listCmds) / sizeof(listCmds[0]);
+
+    TestMemInit();
+    ASSERT_EQ(HITLS_CMS_ProviderParseFile(NULL, NULL, NULL, p7path, &cms), HITLS_PKI_SUCCESS);
+
+    ASSERT_EQ(HITLS_CMS_Ctrl(NULL, HITLS_CMS_GET_VERSION, &version, sizeof(int32_t)), HITLS_CMS_ERR_NULL_POINTER);
+    ASSERT_EQ(HITLS_CMS_Ctrl(cms, HITLS_CMS_GET_VERSION, NULL, sizeof(int32_t)), HITLS_CMS_ERR_NULL_POINTER);
+    ASSERT_EQ(HITLS_CMS_Ctrl(NULL, HITLS_CMS_GET_DIGEST_ALGS, &mdAlgs, sizeof(BSL_Buffer)),
+        HITLS_CMS_ERR_NULL_POINTER);
+    ASSERT_EQ(HITLS_CMS_Ctrl(cms, HITLS_CMS_GET_DIGEST_ALGS, NULL, sizeof(BSL_Buffer)), HITLS_CMS_ERR_NULL_POINTER);
+    for (uint32_t i = 0; i < listCmdNum; i++) {
+        ASSERT_EQ(HITLS_CMS_Ctrl(NULL, listCmds[i], &list, sizeof(HITLS_X509_List *)), HITLS_CMS_ERR_NULL_POINTER);
+        ASSERT_EQ(HITLS_CMS_Ctrl(cms, listCmds[i], NULL, sizeof(HITLS_X509_List *)), HITLS_CMS_ERR_NULL_POINTER);
+    }
+
+    ASSERT_EQ(HITLS_CMS_Ctrl(cms, HITLS_CMS_GET_VERSION, &version, 0), HITLS_CMS_ERR_INVALID_PARAM);
+    ASSERT_EQ(HITLS_CMS_Ctrl(cms, HITLS_CMS_GET_VERSION, &version, sizeof(int32_t) + 1), HITLS_CMS_ERR_INVALID_PARAM);
+    ASSERT_EQ(version, -1);
+    ASSERT_EQ(HITLS_CMS_Ctrl(cms, HITLS_CMS_GET_DIGEST_ALGS, &mdAlgs, 0), HITLS_CMS_ERR_INVALID_PARAM);
+    ASSERT_EQ(HITLS_CMS_Ctrl(cms, HITLS_CMS_GET_DIGEST_ALGS, &mdAlgs, sizeof(BSL_Buffer) - 1),
+        HITLS_CMS_ERR_INVALID_PARAM);
+    ASSERT_TRUE(mdAlgs.data == NULL);
+    for (uint32_t i = 0; i < listCmdNum; i++) {
+        ASSERT_EQ(HITLS_CMS_Ctrl(cms, listCmds[i], &list, 0), HITLS_CMS_ERR_INVALID_PARAM);
+        ASSERT_EQ(HITLS_CMS_Ctrl(cms, listCmds[i], &list, sizeof(HITLS_X509_List *) + 1),
+            HITLS_CMS_ERR_INVALID_PARAM);
+        ASSERT_TRUE(list == NULL);
+    }
+
+    mdAlgs.data = &byte;
+    ASSERT_EQ(HITLS_CMS_Ctrl(cms, HITLS_CMS_GET_DIGEST_ALGS, &mdAlgs, sizeof(BSL_Buffer)), HITLS_CMS_ERR_INVALID_PARAM);
+    ASSERT_TRUE(mdAlgs.data == &byte);
+    mdAlgs.data = NULL;
+
+    ASSERT_EQ(HITLS_CMS_Ctrl(cms, HITLS_CMS_GET_CERTS, &certs, sizeof(HITLS_X509_List *)), HITLS_PKI_SUCCESS);
+    ASSERT_NE(certs, NULL);
+    list = certs;
+    for (uint32_t i = 0; i < listCmdNum; i++) {
+        ASSERT_EQ(HITLS_CMS_Ctrl(cms, listCmds[i], &list, sizeof(HITLS_X509_List *)), HITLS_CMS_ERR_INVALID_PARAM);
+        ASSERT_TRUE(list == certs);
+    }
+
+    ASSERT_EQ(HITLS_CMS_Ctrl(cms, HITLS_CMS_GET_CRLS + 1, &version, sizeof(int32_t)), HITLS_CMS_ERR_INVALID_PARAM);
+    ASSERT_EQ(version, -1);
+
+EXIT:
+    TestErrClear();
+    HITLS_CMS_Free(cms);
+    return;
+#endif
+}
+/* END_CASE */
+
+/**
+ * @test   SDV_CMS_CTRL_GET_STUB_TC001
+ * @title  Read commands of HITLS_CMS_Ctrl with memory allocation failures
+ * @precon None
+ * @brief
+ *    1. Parse a SignedData file
+ *    2. Get the digest algorithms and count the allocations, then fail each allocation in turn
+ *    3. Get the signer certificates and count the allocations, then fail each allocation in turn
+ *    4. Get the digest algorithms and the signer certificates without any failure
+ * @expect
+ *    1. Parse successful
+ *    2. Every failure returns an error and no array is output
+ *    3. Every failure returns an error other than HITLS_CMS_ERR_SIGNEDDATA_NO_FIND_CERT and no list is output
+ *    4. Success
+ */
+/* BEGIN_CASE */
+void SDV_CMS_CTRL_GET_STUB_TC001(char *p7path, int signerNum)
+{
+#if !defined(HITLS_PKI_CMS_SIGNEDDATA) || !defined(HITLS_BSL_SAL_FILE)
+    (void)p7path;
+    (void)signerNum;
+    SKIP_TEST();
+#else
+    HITLS_CMS *cms = NULL;
+    BSL_Buffer mdAlgs = {0};
+    HITLS_X509_List *signerCerts = NULL;
+    uint32_t totalMallocCount = 0;
+    int32_t ret;
+
+    TestMemInit();
+    ASSERT_EQ(HITLS_CMS_ProviderParseFile(NULL, NULL, NULL, p7path, &cms), HITLS_PKI_SUCCESS);
+    STUB_REPLACE(BSL_SAL_Malloc, STUB_BSL_SAL_Malloc);
+
+    STUB_EnableMallocFail(false);
+    STUB_ResetMallocCount();
+    ASSERT_EQ(HITLS_CMS_Ctrl(cms, HITLS_CMS_GET_DIGEST_ALGS, &mdAlgs, sizeof(BSL_Buffer)), HITLS_PKI_SUCCESS);
+    totalMallocCount = STUB_GetMallocCallCount();
+    ASSERT_TRUE(totalMallocCount > 0);
+    BSL_SAL_FREE(mdAlgs.data);
+    mdAlgs.dataLen = 0;
+    STUB_EnableMallocFail(true);
+    for (uint32_t i = 0; i < totalMallocCount; i++) {
+        STUB_ResetMallocCount();
+        STUB_SetMallocFailIndex(i);
+        ASSERT_NE(HITLS_CMS_Ctrl(cms, HITLS_CMS_GET_DIGEST_ALGS, &mdAlgs, sizeof(BSL_Buffer)), HITLS_PKI_SUCCESS);
+        ASSERT_TRUE(mdAlgs.data == NULL);
+        ASSERT_EQ(mdAlgs.dataLen, 0);
+    }
+
+    STUB_EnableMallocFail(false);
+    STUB_ResetMallocCount();
+    ASSERT_EQ(HITLS_CMS_Ctrl(cms, HITLS_CMS_GET_SIGNER_CERTS, &signerCerts, sizeof(HITLS_X509_List *)),
+        HITLS_PKI_SUCCESS);
+    totalMallocCount = STUB_GetMallocCallCount();
+    ASSERT_TRUE(totalMallocCount > 0);
+    BSL_LIST_FreeWithoutData(signerCerts);
+    signerCerts = NULL;
+    STUB_EnableMallocFail(true);
+    for (uint32_t i = 0; i < totalMallocCount; i++) {
+        STUB_ResetMallocCount();
+        STUB_SetMallocFailIndex(i);
+        ret = HITLS_CMS_Ctrl(cms, HITLS_CMS_GET_SIGNER_CERTS, &signerCerts, sizeof(HITLS_X509_List *));
+        ASSERT_NE(ret, HITLS_PKI_SUCCESS);
+        ASSERT_NE(ret, HITLS_CMS_ERR_SIGNEDDATA_NO_FIND_CERT);
+        ASSERT_TRUE(signerCerts == NULL);
+    }
+
+    STUB_EnableMallocFail(false);
+    TestErrClear();
+    ASSERT_EQ(HITLS_CMS_Ctrl(cms, HITLS_CMS_GET_DIGEST_ALGS, &mdAlgs, sizeof(BSL_Buffer)), HITLS_PKI_SUCCESS);
+    ASSERT_NE(mdAlgs.data, NULL);
+    ASSERT_EQ(TestCmsCtrlCheckSignerCerts(cms, signerNum), HITLS_PKI_SUCCESS);
+    ASSERT_TRUE(TestIsErrStackEmpty());
+
+EXIT:
+    STUB_EnableMallocFail(false);
+    STUB_RESTORE(BSL_SAL_Malloc);
+    BSL_SAL_FREE(mdAlgs.data);
+    BSL_LIST_FreeWithoutData(signerCerts);
+    HITLS_CMS_Free(cms);
     return;
 #endif
 }
