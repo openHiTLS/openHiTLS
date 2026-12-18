@@ -14,6 +14,12 @@
 # See the Mulan PSL v2 for more details.
 elapsed=0
 
+# Run only the suites listed by the last successful MinGW build.
+if [[ ${1:-} == wine ]]; then
+    shift
+    exec bash "$(dirname "${BASH_SOURCE[0]}")/mingw_sdv.sh" run "$@"
+fi
+
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 HITLS_ROOT_DIR=$(cd "${SCRIPT_DIR}/../.." && pwd)
 
@@ -318,13 +324,14 @@ parse_option()
     do
         case "$i" in
             "help")
-                printf "Note: Before Run <sh ${BASH_SOURCE[0]}>, Please Fisrt Run <sh build_hitls.sh && sh build_sdv.sh>"
+                printf "Note: For native tests, run <bash build_hitls.sh && bash build_sdv.sh> first.\n"
                 printf "%-50s %-30s\n" "Run All Testsuites Of The Output"     "sh ${BASH_SOURCE[0]}"
                 printf "%-50s %-30s\n" "Run Only Demos"                       "bash ${BASH_SOURCE[0]} demos"
                 printf "%-50s %-30s\n" "Run The Specified Testsuite"          "sh ${BASH_SOURCE[0]} test_suites_xxx test_suites_xxx"
                 printf "%-50s %-30s\n" "Run The Specified Testcase"           "sh ${BASH_SOURCE[0]} UT_CRYPTO_xxx SDV_CRYPTO_xxx"
                 printf "%-50s %-30s\n" "Set Thread Pool Size"                 "sh ${BASH_SOURCE[0]} threads=N"
                 printf "%-50s %-30s\n" "Example: Run with 4 threads"          "sh ${BASH_SOURCE[0]} threads=4"
+                printf "%-50s %-30s\n" "Run MinGW Test Suites With Wine"      "bash ${BASH_SOURCE[0]} wine"
                 exit 0
                 ;;
             "threads"*)

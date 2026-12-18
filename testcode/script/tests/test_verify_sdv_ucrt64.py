@@ -2,6 +2,7 @@
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 from unittest.mock import patch
@@ -9,7 +10,8 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from verify_sdv_ucrt64 import SDK_NAMES, check, digest, run_isolated, run_suites, sdk_manifest, stage_binaries
+from verify_sdv_ucrt64 import (SDK_NAMES, XMSS_SMOKE, check, digest, main, run_isolated, run_suites,
+                              sdk_manifest, stage_binaries, stage_mingw_runtime, xmss_smoke_vectors)
 
 
 class CheckSuiteResult(unittest.TestCase):
@@ -41,6 +43,16 @@ class CheckSuiteResult(unittest.TestCase):
         self.assertEqual(check(child, 0, 5)[0], "incomplete")
         self.assertEqual(check(child.replace(b"PASS", b"FAIL") + self.sample, 0, 5)[0], "failed")
 
+    def test_xmss_selection_follows_titles(self):
+        suite = "test_suite_sdv_eal_xmss"
+        # Move every selected vector so hard-coded indices would pick the wrong cases.
+        records = [(title + "\r\n1:int:0\r\n\r\n").encode() for title in XMSS_SMOKE[suite]]
+        data = b"unrelated\r\n2:\r\n\r\n" + b"".join(reversed(records))
+        self.assertEqual(xmss_smoke_vectors(suite, data), list(range(len(records), 0, -1)))
+        for invalid in (b"".join(records[1:]), data + records[0]):
+            with self.assertRaisesRegex(ValueError, "expected exactly one"):
+                xmss_smoke_vectors(suite, invalid)
+
     def test_isolated_crash_preserves_later_vectors(self):
         def execute(command, out, env, log, timeout):
             if command[-1] == "1":
@@ -49,7 +61,7 @@ class CheckSuiteResult(unittest.TestCase):
             return 0
 
         with patch("verify_sdv_ucrt64.run_process", execute):
-            result = run_isolated("test.exe", None, {}, io.BytesIO(), 30, 3)
+            result = run_isolated(["test.exe"], None, {}, io.BytesIO(), 30, range(3))
         self.assertEqual(result, ("incomplete", [2, 2, 0, 0], 0xc0000005))
 
 
@@ -87,6 +99,99 @@ class CheckRuntime(unittest.TestCase):
         (self.sdk / SDK_NAMES[0]).write_bytes(b"changed")
         with self.assertRaisesRegex(ValueError, "changed while staging"):
             stage_binaries(self.sdk, self.out, self.runtime, hashes, [])
+
+    def test_mingw_dll_lookup_errors(self):
+        for error in (FileNotFoundError("compiler missing"), subprocess.CalledProcessError(17, ["g++"])):
+            with self.subTest(error=error), patch("verify_sdv_ucrt64.subprocess.check_output", side_effect=error):
+                with self.assertRaises(SystemExit) as failure:
+                    stage_mingw_runtime(self.runtime)
+                message = failure.exception.code
+                self.assertIn("x86_64-w64-mingw32-g++", message)
+                self.assertIn("libgcc_s_seh-1.dll", message)
+                self.assertIn(str(error), message)
+
+    def test_only_wine_children_drop_tmpdir(self):
+        suite = "test_suite_sdv_base64"
+        output = self.out / "testcode/output"
+        output.mkdir(parents=True)
+        (output / (suite + ".exe")).touch()
+        (output / (suite + ".datax")).write_bytes(b"0:case")
+        selection = self.out / "suites.txt"
+        selection.write_text(suite, encoding="ascii")
+        argv = ["verify", "--wine", "--source", str(self.out), "--sdk", str(self.sdk),
+                "--suite-list", str(selection), "--results", str(self.runtime)]
+        with patch.dict(os.environ, TMPDIR=str(self.out), WINEPREFIX="prefix"), patch.object(sys, "argv", argv), \
+                patch("verify_sdv_ucrt64.shutil.which", return_value="wine"), \
+                patch("verify_sdv_ucrt64.stage_mingw_runtime"), patch("verify_sdv_ucrt64.run_suites") as run:
+            main()
+            env = run.call_args[0][3]
+            self.assertIsNone(env.get("TMPDIR"))
+            self.assertEqual(env["WINEPREFIX"], "prefix")
+            self.assertEqual(os.environ["TMPDIR"], str(self.out))
+
+    def test_wine_launches_suites_and_isolated_vectors(self):
+        commands = []
+
+        def execute(command, out, env, log, timeout):
+            commands.append(command)
+            log.write(b"PASS || Run 1 testcases, passed: 1, skipped: 0, failed: 0\n")
+            return 0
+
+        names = ["test_suite_sdv_base64", "test_suite_sdv_async_sal"]
+        manifest = {"runner": "wine", "dllSHA256": sdk_manifest(self.sdk),
+                    "vectorCounts": {names[0]: 1, names[1]: 2}}
+        with patch("verify_sdv_ucrt64.run_process", execute):
+            rc = run_suites(self.sdk, self.out, self.sdk, {}, self.runtime, names, manifest, 30)
+        self.assertEqual(rc, 0)
+        normal, isolated = [str(self.sdk / (name + ".exe")) for name in names]
+        self.assertEqual(commands, [["wine", normal], ["wine", isolated, "--vector", "0"],
+                                    ["wine", isolated, "--vector", "1"]])
+
+    def test_wine_xmss_smoke_and_full(self):
+        suite = "test_suite_sdv_eal_xmss_hardening"
+        output = self.out / "testcode/output"
+        output.mkdir(parents=True)
+        (output / (suite + ".exe")).touch()
+        (output / (suite + ".datax")).write_bytes(
+            b"unrelated\n0:\n\nXMSS: last-valid-index and exhausted-state transition\n1:\n")
+        selection = self.out / "suites.txt"
+        selection.write_text(suite, encoding="ascii")
+
+        # The same executable must support both a single smoke vector and the full suite.
+        for full, expected in (("0", 1), ("1", 2)):
+            dest = self.runtime / full
+            argv = ["verify", "--wine", "--source", str(self.out), "--sdk", str(self.sdk),
+                    "--suite-list", str(selection), "--results", str(dest)]
+
+            def execute(command, out, env, log, timeout):
+                self.assertEqual(command[0], "wine")
+                self.assertEqual(command[2:], [] if full == "1" else ["--vector", "1"])
+                log.write(f"PASS || Run {expected} testcases, passed: {expected}, skipped: 0, failed: 0\n".encode())
+                return 0
+
+            with self.subTest(full=full), patch.dict(os.environ, HITLS_SDV_FULL_XMSS=full), \
+                    patch.object(sys, "argv", argv), patch("verify_sdv_ucrt64.shutil.which", return_value="wine"), \
+                    patch("verify_sdv_ucrt64.stage_mingw_runtime"), patch("verify_sdv_ucrt64.run_process", execute):
+                self.assertEqual(main(), 0)
+                summary = json.loads(next(dest.glob("*/summary.json")).read_text())
+                self.assertEqual(summary["vectorsExpected"], expected)
+                self.assertEqual(summary["completeSuiteVectors"]["skipped"], 0)
+
+    def test_msg_dump_skips_require_disabled_sdk(self):
+        name = "test_suite_sdv_hs_msg_dump"
+        config = self.sdk / "config/hitls_build_config.h"
+        config.parent.mkdir()
+        manifest = {"dllSHA256": sdk_manifest(self.sdk), "vectorCounts": {name: 3}}
+
+        def execute(command, out, env, log, timeout):
+            log.write(b"PASS || Run 3 testcases, passed: 0, skipped: 3, failed: 0\n")
+            return 0
+
+        for macro, expected in (("", 1), ("#define HITLS_TLS_MSG_DUMP", 1), ("/* #undef HITLS_TLS_MSG_DUMP */", 0)):
+            with self.subTest(macro=macro), patch("verify_sdv_ucrt64.run_process", execute):
+                config.write_text(macro + "\n", encoding="ascii")
+                rc = run_suites(self.sdk, self.out, self.sdk, {}, self.runtime, [name], manifest, 30)
+                self.assertEqual(rc, expected)
 
     def test_new_skip_breaks_run(self):
         def execute(command, out, env, log, timeout):

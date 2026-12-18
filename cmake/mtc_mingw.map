@@ -1,0 +1,19 @@
+# This file is part of the openHiTLS project. Licensed under Mulan PSL v2.
+# Limit only MTC, Merkle and handshake dump internals. Other DLL exports are unchanged.
+{
+  global:
+    HITLS_MTC_TrustStore*;
+    HITLS_MTC_StoreCtxSetTrustStore;
+  local:
+    CRYPT_MERKLE_*;
+    Merkle*;
+    HITLS_MTC_*;
+    HitlsMtc*;
+    TLS_Mtc*;
+    SAL_CERT_*Mtc*;
+    SESS_*Mtc*;
+    HS_IsMtcTrustAnchorMatched;
+    ParseTrustAnchorIdList;
+    HS_DumpRecvMsg;
+    HS_DumpSendRaw;
+};

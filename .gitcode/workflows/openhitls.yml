@@ -94,7 +94,7 @@ jobs:
           sudo bash build_hitls.sh asan gcov
           sudo bash build_sdv.sh asan gcov fail-repeat
           sudo bash execute_sdv.sh
-      - name: Collect default OFF ASan SDV and Demo logs
+      - name: Collect default ASan SDV and Demo logs
         if: always()
         run: |
           set -eo pipefail
@@ -130,7 +130,7 @@ jobs:
           while IFS= read -r -d "" f; do
               test -r "${f}"
           done < <(find "${STAGING}" -type f -print0)
-      - name: Upload default OFF ASan SDV and Demo logs
+      - name: Upload default ASan SDV and Demo logs
         if: always()
         uses: upload-artifact
         with:
@@ -347,7 +347,7 @@ jobs:
           cd testcode/script
           clean_stage_outputs
           trap 'archive_logs "${LOG_ROOT}/on"' EXIT
-          bash build_hitls.sh debug add-feature-options=-DHITLS_TLS_MTC=ON
+          bash build_hitls.sh debug
           for f in HITLS_TLS_MTC HITLS_PKI_MTC HITLS_CRYPTO_MERKLE HITLS_PKI_X509_CRT_AUTH \
               HITLS_TLS_FEATURE_INDICATOR HITLS_PKI_X509_CRL_LITE HITLS_PKI_X509_VFY_CRL_LITE; do
               assert_macro_present "${f}"
@@ -393,7 +393,7 @@ jobs:
 
           clean_stage_outputs
           trap 'archive_logs "${LOG_ROOT}/full-crl"' EXIT
-          bash build_hitls.sh pure_c add-feature-options=-DHITLS_TLS_MTC=ON \
+          bash build_hitls.sh pure_c \
               add-feature-options=-DHITLS_PKI_X509_CRL_LITE=OFF \
               add-feature-options=-DHITLS_PKI_X509_VFY_CRL_LITE=OFF
           for f in HITLS_TLS_MTC HITLS_PKI_MTC HITLS_CRYPTO_MERKLE HITLS_TLS_FEATURE_INDICATOR; do
@@ -561,7 +561,7 @@ jobs:
 
           clean_profile_outputs
           trap 'archive_profile "${LOG_ROOT}/off"' EXIT
-          bash build_hitls.sh asan exe
+          bash build_hitls.sh asan exe add-feature-options=-DHITLS_TLS_MTC=OFF
           for f in HITLS_TLS_MTC HITLS_PKI_MTC HITLS_CRYPTO_MERKLE; do
               assert_no_match "^-D${f}(=.*)?$" ../../build/macros.txt
           done
@@ -580,7 +580,7 @@ jobs:
 
           clean_profile_outputs
           trap 'archive_profile "${LOG_ROOT}/on"' EXIT
-          bash build_hitls.sh asan exe add-feature-options=-DHITLS_TLS_MTC=ON
+          bash build_hitls.sh asan exe
           for f in HITLS_TLS_MTC HITLS_PKI_MTC HITLS_CRYPTO_MERKLE; do
               test -r ../../build/macros.txt
               grep -Eq "^-D${f}(=1)?$" ../../build/macros.txt

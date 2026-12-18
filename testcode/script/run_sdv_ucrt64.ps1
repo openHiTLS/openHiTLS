@@ -61,12 +61,14 @@ $env:PATH = "$sdk;$env:PATH"
 $logs = Join-Path $TestBuild ('logs-' + [guid]::NewGuid().ToString('N'))
 $null = New-Item -ItemType Directory $logs
 
+# Keep the test features in sync with mingw_sdv.sh.
 $features = @(
     '-DHITLS_CRYPTO_RAND_CB=ON','-DHITLS_CRYPTO_ACVP_TESTS=ON','-DHITLS_CRYPTO_DSA_GEN_PARA=ON',
     '-DHITLS_TLS_FEATURE_SM_TLS13=ON','-DHITLS_CRYPTO_DRBG_GM=ON','-DHITLS_BSL_PEM_ENCRYPTED=ON',
     '-DHITLS_CRYPTO_HSS_LMS=ON','-DHITLS_CRYPTO_ENTROPY_BCRYPT=ON','-DHITLS_EAL_INIT_OPTS=9',
     '-DHITLS_CRYPTO_ENTROPY_SYS=ON','-DHITLS_CRYPTO_ENTROPY_HARDWARE=ON',
-    '-DHITLS_CRYPTO_ENTROPY_NS_CPUJITTER=ON','-DHITLS_CRYPTO_SP800_STRICT_CHECK=ON'
+    '-DHITLS_CRYPTO_ENTROPY_NS_CPUJITTER=ON','-DHITLS_CRYPTO_SP800_STRICT_CHECK=ON',
+    '-DHITLS_TLS_MTC=ON'
 )
 $rc = Invoke-SdvBuildTool "$logs/sdk-config.log" $cmake --fresh -S $root -B $sdk @toolchain -DCMAKE_BUILD_TYPE=Release -DSDV_WINDOWS_TEST_DLL=ON -DHITLS_BUILD_PROFILE=full -DHITLS_BUILD_SHARED=ON -DHITLS_BUILD_STATIC=OFF @features
 if ($rc) { throw "SDK configuration failed. See $logs/sdk-config.log" }

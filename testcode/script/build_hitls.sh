@@ -13,6 +13,12 @@
 # MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 # See the Mulan PSL v2 for more details.
 set -e
+
+# Keep native compiler flags out of the MinGW release build.
+if [[ ${1:-} == mingw ]]; then
+    shift
+    exec bash "$(dirname "${BASH_SOURCE[0]}")/mingw_sdv.sh" lib "$@"
+fi
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 HITLS_ROOT_DIR=$(cd "${SCRIPT_DIR}/../.." && pwd)
 
@@ -79,6 +85,7 @@ usage()
     printf "%-50s %-30s\n" "Build openHiTLS Code With command line"    "sh build_hitls.sh exe"
     printf "%-50s %-30s\n" "Build openHiTLS Code With Iso Provider"     "sh build_hitls.sh iso"
     printf "%-50s %-30s\n" "Build openHiTLS Code With Help"            "sh build_hitls.sh help"
+    printf "%-50s %-30s\n" "Build Windows Libraries With MinGW"        "bash build_hitls.sh mingw"
 }
 
 # ============================================================
@@ -182,6 +189,9 @@ build_hitls_code()
         fi
     done
 
+    # Enable MTC for the main SDV library unless the caller overrides it.
+    local -a sdv_defaults=(-DHITLS_TLS_MTC=ON)
+
     # macOS-specific flags for STUB test mechanism compatibility
     # On macOS, use flat namespace + interposable to allow test STUB wrappers to intercept library internal calls
     # -flat_namespace: Changes symbol resolution order (matches Linux behavior)
@@ -189,13 +199,13 @@ build_hitls_code()
     # This combination ensures STUB mechanism can intercept same-compilation-unit calls
     # ONLY needed for test builds - Production builds use default two-level namespace
     if [[ "$(uname)" = "Darwin" ]]; then
-        cmake .. ${cmake_toolchain_option} ${feature_options} \
+        cmake .. ${cmake_toolchain_option} "${sdv_defaults[@]}" ${feature_options} \
                 -DCMAKE_C_FLAGS="${add_options}" \
                 -D_HITLS_COMPILE_OPTIONS_DEL="${del_options}" \
                 -DCMAKE_SHARED_LINKER_FLAGS="${add_link_flags} -flat_namespace -undefined dynamic_lookup -Wl,-interposable" \
                 -DCMAKE_EXE_LINKER_FLAGS="${add_link_flags} -flat_namespace -undefined dynamic_lookup"
     else
-        cmake .. ${cmake_toolchain_option} ${feature_options} \
+        cmake .. ${cmake_toolchain_option} "${sdv_defaults[@]}" ${feature_options} \
                 -DCMAKE_C_FLAGS="${add_options}" \
                 -D_HITLS_COMPILE_OPTIONS_DEL="${del_options}" \
                 -DCMAKE_SHARED_LINKER_FLAGS="${add_link_flags}" \

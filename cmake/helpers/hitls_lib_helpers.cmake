@@ -41,6 +41,14 @@ function(hitls_create_shared_library _target_objects shared_lib_name output_name
 
     add_library(${shared_lib_name} SHARED ${_target_objects})
     target_link_options(${shared_lib_name} PRIVATE ${HITLS_SHARED_LINKER_FLAGS})
+    # GNU ld auto-exports PE symbols regardless of ELF visibility attributes.
+    # The instrumented SDV DLLs still need their internal test entry points.
+    if(MINGW AND CMAKE_C_COMPILER_ID STREQUAL "GNU" AND NOT SDV_WINDOWS_TEST_DLL
+        AND (HITLS_CRYPTO_MERKLE OR HITLS_TLS_MSG_DUMP))
+        set(_mtc_map "${PROJECT_SOURCE_DIR}/cmake/mtc_mingw.map")
+        target_link_options(${shared_lib_name} PRIVATE "-Wl,--version-script=${_mtc_map}")
+        set_property(TARGET ${shared_lib_name} APPEND PROPERTY LINK_DEPENDS "${_mtc_map}")
+    endif()
     set_target_properties(${shared_lib_name} PROPERTIES OUTPUT_NAME ${output_name})
     # A DLL is a RUNTIME artifact and belongs next to the executables; its import library
     # and the shared objects of the other platforms go to the library directory.

@@ -48,11 +48,17 @@
 #include "hitls_mtc_proof.h"
 #include "hitls_mtc_common.h"
 #endif
-#if defined(HITLS_TLS_MTC)
 #include <fcntl.h>
 #include <stdlib.h>
-#include <sys/socket.h>
 #include <unistd.h>
+#ifdef _WIN32
+#include <io.h>
+#include <sys/stat.h>
+#endif
+#if defined(HITLS_TLS_MTC)
+#ifndef _WIN32
+#include <sys/socket.h>
+#endif
 #include "bsl_list.h"
 #include "bsl_uio.h"
 #include "cert.h"
@@ -82,6 +88,37 @@
 /* END_HEADER */
 
 #if defined(HITLS_PKI_MTC) && defined(HITLS_CRYPTO_MERKLE)
+
+#if defined(HITLS_BSL_SAL_FILE) || defined(HITLS_TLS_MTC)
+/* Write a unique test file and return its path for cleanup. */
+static bool WriteMtcTempFile(char *path, const uint8_t *data, size_t len)
+{
+#ifdef _WIN32
+    if (_mktemp_s(path, strlen(path) + 1) != 0) {
+        return false;
+    }
+    /* _mktemp_s only chooses a name. Create the file exclusively to avoid collisions. */
+    int fd = _open(path, _O_WRONLY | _O_CREAT | _O_EXCL | _O_BINARY, _S_IREAD | _S_IWRITE);
+#else
+    int fd = mkstemp(path);
+#endif
+    if (fd < 0) {
+        return false;
+    }
+    FILE *fp = fdopen(fd, "wb");
+    if (fp == NULL) {
+        (void)close(fd);
+        (void)remove(path);
+        return false;
+    }
+    size_t written = fwrite(data, 1, len, fp);
+    if (fclose(fp) != 0 || written != len) {
+        (void)remove(path);
+        return false;
+    }
+    return true;
+}
+#endif
 
 /* ── Reference Merkle tree helpers for draft-09 Accumulated Test Vectors ── */
 
@@ -2668,6 +2705,45 @@ EXIT:
  * ════════════════════════════════════════════════════════════════════ */
 
 #if defined(HITLS_TLS_MTC)
+/* Connect both peers so one thread can drive the handshake without blocking. */
+static bool LinkMtcPeers(HITLS_Ctx *server, HITLS_Ctx *client)
+{
+#ifdef _WIN32
+    /* Each peer reads from the other peer's memory UIO. */
+    BSL_UIO *sUio = BSL_UIO_New(BSL_UIO_MemMethod());
+    BSL_UIO *cUio = BSL_UIO_New(BSL_UIO_MemMethod());
+    bool ok = sUio != NULL && cUio != NULL &&
+        HITLS_SetUio(server, sUio) == HITLS_SUCCESS && HITLS_SetUio(client, cUio) == HITLS_SUCCESS &&
+        HITLS_SetReadUio(server, cUio) == HITLS_SUCCESS && HITLS_SetReadUio(client, sUio) == HITLS_SUCCESS;
+#else
+    int fds[2];
+    if (socketpair(AF_UNIX, SOCK_STREAM, 0, fds) != 0) {
+        return false;
+    }
+    BSL_UIO *sUio = BSL_UIO_New(BSL_UIO_TcpMethod());
+    BSL_UIO *cUio = BSL_UIO_New(BSL_UIO_TcpMethod());
+    int sFlags = fcntl(fds[0], F_GETFL, 0);
+    int cFlags = fcntl(fds[1], F_GETFL, 0);
+    bool ok = sUio != NULL && cUio != NULL && sFlags >= 0 && cFlags >= 0 &&
+        fcntl(fds[0], F_SETFL, sFlags | O_NONBLOCK) == 0 && fcntl(fds[1], F_SETFL, cFlags | O_NONBLOCK) == 0 &&
+        BSL_UIO_Ctrl(sUio, BSL_UIO_SET_FD, sizeof(fds[0]), &fds[0]) == BSL_SUCCESS &&
+        BSL_UIO_Ctrl(cUio, BSL_UIO_SET_FD, sizeof(fds[1]), &fds[1]) == BSL_SUCCESS;
+    if (ok) {
+        /* Let each UIO close its descriptor when its last reference is released. */
+        BSL_UIO_SetIsUnderlyingClosedByUio(sUio, true);
+        BSL_UIO_SetIsUnderlyingClosedByUio(cUio, true);
+        ok = HITLS_SetUio(server, sUio) == HITLS_SUCCESS && HITLS_SetUio(client, cUio) == HITLS_SUCCESS;
+    } else {
+        (void)close(fds[0]);
+        (void)close(fds[1]);
+    }
+#endif
+    /* The TLS contexts retain references to any UIOs attached successfully. */
+    BSL_UIO_Free(sUio);
+    BSL_UIO_Free(cUio);
+    return ok;
+}
+
 static int32_t InitMtcTls(void)
 {
     int32_t ret = CRYPT_EAL_ProviderRandInitCtx(NULL, CRYPT_RAND_SHA256, "provider=default", NULL, 0, NULL);
@@ -2869,13 +2945,11 @@ static int32_t RunDraft09TlsHandshake(const uint8_t *clientAnchors, uint32_t cli
         0x82, 0xDB, 0x4E, 0x82, 0xDB, 0x4E, 0x03, 0x03, 0x01, 0x01, 0x03, 0x03,
         0x02, 0x02, 0x01, 0x01, 0x2A, 0x80
     };
-    int fds[2] = {-1, -1};
     HITLS_Config *sCfg = NULL, *cCfg = NULL;
     HITLS_Ctx *server = NULL, *client = NULL;
     CRYPT_EAL_PkeyCtx *x509Key = NULL, *caKey = NULL, *mtcKey = NULL;
     HITLS_X509_Cert *x509Cert = NULL, *saCert = NULL, *lmCert = NULL;
     HITLS_MTC_TrustStore *mtcStore = NULL;
-    BSL_UIO *sUio = NULL, *cUio = NULL;
     uint8_t *mtcSpki = NULL, *caSig = NULL;
     uint32_t mtcSpkiLen = 0, caSigLen = 0;
     TestDerBuf x509Der = {0}, saTbs = {0}, lmTbs = {0}, saCertDer = {0}, lmCertDer = {0};
@@ -2886,11 +2960,6 @@ static int32_t RunDraft09TlsHandshake(const uint8_t *clientAnchors, uint32_t cli
     if (clientEeAnchorsLen != NULL) {
         *clientEeAnchorsLen = 0;
     }
-    if (socketpair(AF_UNIX, SOCK_STREAM, 0, fds) != 0) {
-        return -1;
-    }
-    (void)fcntl(fds[0], F_SETFL, fcntl(fds[0], F_GETFL, 0) | O_NONBLOCK);
-    (void)fcntl(fds[1], F_SETFL, fcntl(fds[1], F_GETFL, 0) | O_NONBLOCK);
 
     x509Key = CRYPT_EAL_PkeyNewCtx(CRYPT_PKEY_ED25519);
     caKey = CRYPT_EAL_PkeyNewCtx(CRYPT_PKEY_ED25519);
@@ -3001,14 +3070,7 @@ static int32_t RunDraft09TlsHandshake(const uint8_t *clientAnchors, uint32_t cli
 
     server = HITLS_New(sCfg);
     client = HITLS_New(cCfg);
-    sUio = BSL_UIO_New(BSL_UIO_TcpMethod());
-    cUio = BSL_UIO_New(BSL_UIO_TcpMethod());
-    if (server == NULL || client == NULL || sUio == NULL || cUio == NULL) {
-        goto EXIT;
-    }
-    (void)BSL_UIO_Ctrl(sUio, BSL_UIO_SET_FD, (int32_t)sizeof(fds[0]), &fds[0]);
-    (void)BSL_UIO_Ctrl(cUio, BSL_UIO_SET_FD, (int32_t)sizeof(fds[1]), &fds[1]);
-    if (HITLS_SetUio(server, sUio) != HITLS_SUCCESS || HITLS_SetUio(client, cUio) != HITLS_SUCCESS) {
+    if (server == NULL || client == NULL || !LinkMtcPeers(server, client)) {
         goto EXIT;
     }
 
@@ -3047,18 +3109,10 @@ EXIT:
     DerBufFree(&lmCertDer);
     DerBufFree(&saProps);
     DerBufFree(&lmProps);
-    BSL_UIO_Free(sUio);
-    BSL_UIO_Free(cUio);
     HITLS_Free(client);
     HITLS_Free(server);
     HITLS_CFG_FreeConfig(cCfg);
     HITLS_CFG_FreeConfig(sCfg);
-    if (fds[0] >= 0) {
-        (void)close(fds[0]);
-    }
-    if (fds[1] >= 0) {
-        (void)close(fds[1]);
-    }
     return ret;
 }
 #endif
@@ -3393,13 +3447,11 @@ static CRYPT_EAL_PkeyCtx *TestGenRsaKey(uint32_t bits)
 static bool TestSetRsaPssParam(CRYPT_EAL_PkeyCtx *key, CRYPT_MD_AlgId mdAlg,
                                CRYPT_MD_AlgId mgfMdAlg, int32_t saltLen)
 {
-    int32_t md = (int32_t)mdAlg;
-    int32_t mgf = (int32_t)mgfMdAlg;
-    int32_t sl = saltLen;
+    /* Match the CRYPT_MD_AlgId width used by RsaSetPss even with -fshort-enums. */
     BSL_Param pssParam[4] = {
-        {CRYPT_PARAM_RSA_MD_ID, BSL_PARAM_TYPE_INT32, &md, sizeof(md), 0},
-        {CRYPT_PARAM_RSA_MGF1_ID, BSL_PARAM_TYPE_INT32, &mgf, sizeof(mgf), 0},
-        {CRYPT_PARAM_RSA_SALTLEN, BSL_PARAM_TYPE_INT32, &sl, sizeof(sl), 0},
+        {CRYPT_PARAM_RSA_MD_ID, BSL_PARAM_TYPE_INT32, &mdAlg, sizeof(mdAlg), 0},
+        {CRYPT_PARAM_RSA_MGF1_ID, BSL_PARAM_TYPE_INT32, &mgfMdAlg, sizeof(mgfMdAlg), 0},
+        {CRYPT_PARAM_RSA_SALTLEN, BSL_PARAM_TYPE_INT32, &saltLen, sizeof(saltLen), 0},
         BSL_PARAM_END
     };
     return CRYPT_EAL_PkeyCtrl(key, CRYPT_CTRL_SET_RSA_EMSA_PSS, pssParam, 0) == CRYPT_SUCCESS;
@@ -4261,7 +4313,7 @@ void UT_PKI_MTC_TRUST_STORE_LIFECYCLE_C06_C16_001(void)
     HITLS_X509_StoreCtx *store1 = NULL, *store2 = NULL;
 #ifdef HITLS_BSL_SAL_FILE
     HITLS_MTC_TrustStore *tsFile = NULL;
-    const char *tmpPath = "/tmp/openhitls_mtc_ca_test.der";
+    char tmpPath[] = "mtc_ca_XXXXXX";
     bool wroteTmpFile = false;
 #endif
 #if defined(HITLS_CRYPTO_RSA) && defined(HITLS_CRYPTO_RSA_EMSA_PSS) && \
@@ -4309,11 +4361,8 @@ void UT_PKI_MTC_TRUST_STORE_LIFECYCLE_C06_C16_001(void)
               HITLS_MTC_ERR_CA_CERT_INVALID); /* conflicting key rejected */
 
 #ifdef HITLS_BSL_SAL_FILE
-    FILE *fp = fopen(tmpPath, "wb");
-    ASSERT_TRUE(fp != NULL);
-    ASSERT_EQ(fwrite(caCertDer.data, 1, caCertDer.len, fp), caCertDer.len);
-    (void)fclose(fp);
-    wroteTmpFile = true;
+    wroteTmpFile = WriteMtcTempFile(tmpPath, caCertDer.data, caCertDer.len);
+    ASSERT_TRUE(wroteTmpFile);
 
     tsFile = HITLS_MTC_TrustStoreNew();
     ASSERT_TRUE(tsFile != NULL);
@@ -6647,7 +6696,7 @@ EXIT:
     TestDerBuf caCertDer = {0}, leafCertDer = {0};
 #ifdef HITLS_BSL_SAL_FILE
     HITLS_X509_Cert *caCertFile = NULL;
-    const char *tmpCaPath = "/tmp/openhitls_mtc_c15_ca.der";
+    char tmpCaPath[] = "mtc_provider_XXXXXX";
     bool wroteTmpFile = false;
 #endif
 #endif
@@ -6695,11 +6744,8 @@ EXIT:
     ASSERT_TRUE(BuildMtcCaCertDer(caId, sizeof(caId), caSpki, caSpkiLen, ed25519Alg, sizeof(ed25519Alg),
                                   MTC_MIN_SERIAL, MTC_MAX_SERIAL, true, true, true, true, &caCertDer));
 #ifdef HITLS_BSL_SAL_FILE
-    FILE *fp = fopen(tmpCaPath, "wb");
-    ASSERT_TRUE(fp != NULL);
-    ASSERT_EQ(fwrite(caCertDer.data, 1, caCertDer.len, fp), caCertDer.len);
-    (void)fclose(fp);
-    wroteTmpFile = true;
+    wroteTmpFile = WriteMtcTempFile(tmpCaPath, caCertDer.data, caCertDer.len);
+    ASSERT_TRUE(wroteTmpFile);
 #endif
 #endif
 
@@ -7920,20 +7966,12 @@ EXIT:
 static int32_t RunLocalTlsPairEx(HITLS_Config *sCfg, HITLS_Config *cCfg, LocalTlsResult *res,
     bool mutateOnHrr, const uint8_t *ch2Ids, uint32_t ch2IdsLen)
 {
-    int fds[2] = {-1, -1};
     HITLS_Ctx *server = NULL;
     HITLS_Ctx *client = NULL;
-    BSL_UIO *sUio = NULL;
-    BSL_UIO *cUio = NULL;
     int32_t ret = -1;
     bool mutatedAfterHrr = false;
 
     (void)memset(res, 0, sizeof(*res));
-    if (socketpair(AF_UNIX, SOCK_STREAM, 0, fds) != 0) {
-        return -1;
-    }
-    (void)fcntl(fds[0], F_SETFL, fcntl(fds[0], F_GETFL, 0) | O_NONBLOCK);
-    (void)fcntl(fds[1], F_SETFL, fcntl(fds[1], F_GETFL, 0) | O_NONBLOCK);
 
 #ifdef HITLS_TLS_FEATURE_INDICATOR
     if (HITLS_CFG_SetMsgCb(cCfg, ProbeClientWireMsgCb) != HITLS_SUCCESS ||
@@ -7944,14 +7982,7 @@ static int32_t RunLocalTlsPairEx(HITLS_Config *sCfg, HITLS_Config *cCfg, LocalTl
 
     server = HITLS_New(sCfg);
     client = HITLS_New(cCfg);
-    sUio = BSL_UIO_New(BSL_UIO_TcpMethod());
-    cUio = BSL_UIO_New(BSL_UIO_TcpMethod());
-    if (server == NULL || client == NULL || sUio == NULL || cUio == NULL) {
-        goto EXIT;
-    }
-    (void)BSL_UIO_Ctrl(sUio, BSL_UIO_SET_FD, (int32_t)sizeof(fds[0]), &fds[0]);
-    (void)BSL_UIO_Ctrl(cUio, BSL_UIO_SET_FD, (int32_t)sizeof(fds[1]), &fds[1]);
-    if (HITLS_SetUio(server, sUio) != HITLS_SUCCESS || HITLS_SetUio(client, cUio) != HITLS_SUCCESS) {
+    if (server == NULL || client == NULL || !LinkMtcPeers(server, client)) {
         goto EXIT;
     }
 
@@ -8078,16 +8109,8 @@ static int32_t RunLocalTlsPairEx(HITLS_Config *sCfg, HITLS_Config *cCfg, LocalTl
     }
 
 EXIT:
-    BSL_UIO_Free(sUio);
-    BSL_UIO_Free(cUio);
     HITLS_Free(client);
     HITLS_Free(server);
-    if (fds[0] >= 0) {
-        (void)close(fds[0]);
-    }
-    if (fds[1] >= 0) {
-        (void)close(fds[1]);
-    }
     return ret;
 }
 
@@ -8150,8 +8173,7 @@ void UT_PKI_MTC_TLS_SELECTION_AND_MATCH_T31_001(void)
     uint8_t lmAnchorId[32], lmHash[CRYPT_MERKLE_MAX_DIGEST_LEN];
     uint32_t lmAnchorIdLen = sizeof(lmAnchorId), lmHashLen = sizeof(lmHash);
     LocalTlsResult res = {0};
-    char tmpSaPath[] = "/tmp/openhitls_mtc_t31_reg_XXXXXX";
-    int tmpSaFd = -1;
+    char tmpSaPath[] = "mtc_sa_XXXXXX";
     bool createdTmpSaFile = false;
 
     ASSERT_EQ(InitMtcTls(), HITLS_SUCCESS);
@@ -8307,12 +8329,8 @@ void UT_PKI_MTC_TLS_SELECTION_AND_MATCH_T31_001(void)
     }
 
     /* 2c. Regular-slot MTC loaded via HITLS_CFG_LoadCertFile (D5): skipped when X.509 coexists, fails when alone. */
-    tmpSaFd = mkstemp(tmpSaPath);
-    ASSERT_TRUE(tmpSaFd >= 0);
-    createdTmpSaFile = true;
-    ASSERT_EQ(write(tmpSaFd, saDer.data, saDer.len), (ssize_t)saDer.len);
-    (void)close(tmpSaFd);
-    tmpSaFd = -1;
+    createdTmpSaFile = WriteMtcTempFile(tmpSaPath, saDer.data, saDer.len);
+    ASSERT_TRUE(createdTmpSaFile);
 
     sCfg = HITLS_CFG_NewTLS13Config();
     ASSERT_TRUE(sCfg != NULL);
@@ -8505,9 +8523,6 @@ void UT_PKI_MTC_TLS_SELECTION_AND_MATCH_T31_001(void)
     ASSERT_TRUE(!TLS_MtcTrustAnchorPatternContains(&p256, idOne, sizeof(idOne)));
 
 EXIT:
-    if (tmpSaFd >= 0) {
-        (void)close(tmpSaFd);
-    }
     if (createdTmpSaFile) {
         (void)remove(tmpSaPath);
     }

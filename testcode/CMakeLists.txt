@@ -140,6 +140,7 @@ else()
         ${CMAKE_COMMAND} -DCMAKE_C_FLAGS=${CMAKE_C_FLAGS} -DPRINT_TO_TERMINAL=${ENABLE_PRINT} ..
     )
 endif()
+# Let the host build tool decide when gen_testcase needs rebuilding.
 ExternalProject_Add(gen_testcase
     SOURCE_DIR            ${openHiTLS_SRC}
     PREFIX                ""
@@ -147,9 +148,9 @@ ExternalProject_Add(gen_testcase
     INSTALL_DIR           ""
     UPDATE_COMMAND        ""
     CONFIGURE_COMMAND     ${GEN_TESTCASE_CONFIGURE_COMMAND}
-    BUILD_COMMAND         make
+    BUILD_COMMAND         ${CMAKE_COMMAND} --build <BINARY_DIR> --target gen_testcase
     INSTALL_COMMAND       ""
-    BUILD_ALWAYS          FALSE
+    BUILD_ALWAYS          TRUE
     LOG_BUILD             TRUE
     LOG_DOWNLOAD          TRUE
     EXCLUDE_FROM_ALL      TRUE

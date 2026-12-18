@@ -45,7 +45,11 @@ pki/x509_verify/src/hitls_x509_verify.c HITLS_X509_CheckCertTime
 tls/app/src/app.c APP_Read APP_Write
 tls/cert/cert_adapt/cert_method.c SAL_CERT_KeyCtrl SAL_CERT_KeyDecrypt
 tls/cert/cert_adapt/cert_mgr_create.c SAL_CERT_MgrIsEnable
+tls/cert/hitls_x509_adapt/hitls_x509_cert_magr.c HITLS_X509_Adapt_CertCtrl
+tls/cert/hitls_x509_adapt/hitls_x509_cert_store.c HITLS_X509_Adapt_StoreCtrl
+tls/cert/hitls_x509_adapt/hitls_x509_pkey_magr.c HITLS_X509_Adapt_KeyCtrl
 tls/cm/src/conn_common.c HITLS_GetConfig
+tls/config/src/config.c CFG_CleanConfig
 tls/config/src/config_group.c ConfigGetGroupInfo
 tls/crypt/crypt_adapt/crypt.c SAL_CRYPT_CalcEcdhSharedSecret
 tls/crypt/crypt_self/hitls_crypt.c HITLS_CRYPT_HMAC_Init HITLS_CRYPT_HMAC HITLS_CRYPT_DigestInit HITLS_CRYPT_Digest HITLS_CRYPT_Encrypt HITLS_CRYPT_Decrypt HITLS_CRYPT_GenerateEcdhKey HITLS_CRYPT_EcdhCalcSharedSecret HITLS_CRYPT_GenerateDhKeyByParameters HITLS_CRYPT_GenerateDhKeyBySecbits
@@ -53,6 +57,7 @@ tls/feature/security/src/security_default.c SECURITY_SslCheck
 tls/feature/session/src/session.c SESS_Copy
 tls/handshake/common/src/hs_common.c GroupConformToVersion HS_ChangeState
 tls/handshake/cookie/src/hs_cookie.c HS_CalcCookie HS_CheckCookie
+tls/handshake/reass/src/hs_reass.c HS_ReassQueueInit
 tls/handshake/recv/src/recv_client_hello.c CompareBinder
 tls/handshake/send/src/send_client_key_exchange.c GenerateEccPremasterSecret
 tls/handshake/sm/src/hs_init.c HS_Init

@@ -16,6 +16,7 @@
 /* BEGIN_HEADER */
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <limits.h>
 #ifdef _WIN32
@@ -78,9 +79,10 @@ void SDV_BSL_UIO_FILE_MODE_TC001(int text)
     char buf[16] = {0};
     const char *expected = "a\na\na\n";
 #ifdef _WIN32
-    int saved = 0;
-    ASSERT_EQ(_get_fmode(&saved), 0);
-    ASSERT_EQ(_set_fmode(text ? _O_BINARY : _O_TEXT), 0);
+    /* Older MinGW MSVCRT import libraries lack _get_fmode and _set_fmode. */
+    int saved = _fmode;
+    /* Set the opposite CRT default to verify that the UIO mode takes precedence. */
+    _fmode = text ? _O_BINARY : _O_TEXT;
     if (text) {
         expected = "a\r\na\r\na\r\n";
     }
@@ -113,9 +115,7 @@ EXIT:
     }
     (void)remove(path);
 #ifdef _WIN32
-    if (saved != 0) {
-        (void)_set_fmode(saved);
-    }
+    _fmode = saved;
 #endif
 #endif
 }

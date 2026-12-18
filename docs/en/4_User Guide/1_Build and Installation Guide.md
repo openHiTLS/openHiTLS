@@ -281,6 +281,8 @@ To run the native Windows SDV suite, use a dedicated checkout with Python 3, UCR
 
 The script builds test-only DLLs with fault injection, system/hardware entropy, CPU jitter and strict SP800 checks. It keeps full CRL support. `verify_sdv_ucrt64.py` checks vector counts, DLL hashes and per-suite skip limits. Results are in `testcode/build-ucrt64/logs-*/verified/run-*/` (`summary.json`, `results.csv`, `*.out`). Use `-Suite test_suite_sdv_entropy` for one suite or `-BuildOnly` to build without executing tests. Test DLLs are not installation artifacts.
 
+Native Windows and Wine run six XMSS smoke vectors by default. They check key generation, signing, acceptance and rejection of signatures, XMSSMT signing and verification, and key exhaustion. To run all XMSS vectors, set `$env:HITLS_SDV_FULL_XMSS = '1'` before invoking the PowerShell script or run `HITLS_SDV_FULL_XMSS=1 bash testcode/script/execute_sdv.sh wine` from the repository root.
+
 The async SAL and ThreadLocal suites run each vector in its own process. Pass `-Isolate` to apply the same isolation to all selected suites.
 Use `-FrameOnly` to omit the HLT process framework. The runner lists excluded suites and rejects an explicit `-Suite` requiring HLT before building. Omit `-FrameOnly` for full SDV.
 

@@ -14,6 +14,12 @@
 # See the Mulan PSL v2 for more details.
 set -e
 
+# Build Windows suites against a separate SDK with fault injection enabled.
+if [[ ${1:-} == mingw ]]; then
+    shift
+    exec bash "$(dirname "${BASH_SOURCE[0]}")/mingw_sdv.sh" tests "$@"
+fi
+
 usage()
 {
     printf "\n"
@@ -38,6 +44,8 @@ usage()
     printf "%-50s %-30s\n" "* include-path : Specify the config file path."    "bash ${BASH_SOURCE[0]} include-path=-Ixxx"
     printf "%-50s %-30s\n\n" "* run-tests  : Creating a custom test suite."    "bash ${BASH_SOURCE[0]} run-tests=xxx1|xxx2|xxx3"
     printf "%-50s %-30s\n" "* apps         : Create apps testcase."            "bash ${BASH_SOURCE[0]} apps"
+    printf "%-50s %-30s\n" "* mingw        : Build Windows SDV suites."        "bash ${BASH_SOURCE[0]} mingw"
+    printf "%-50s %-30s\n" "* mingw        : Build selected Windows suites."   "bash ${BASH_SOURCE[0]} mingw 'run-tests=test_suite_sdv_base64|test_suite_sdv_sal'"
 }
 
 export_env()

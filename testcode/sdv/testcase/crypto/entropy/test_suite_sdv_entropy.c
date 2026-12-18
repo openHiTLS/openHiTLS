@@ -2478,13 +2478,12 @@ EXIT:
 void SDV_CRYPTO_ENTROPY_EsNsNumberTest(int number, int minEn, int expLen)
 {
 #ifdef HITLS_CRYPTO_ENTROPY_SYS
-    /* Skip on WSL - platform-specific noise source behavior varies */
+#if defined(__linux__)
+    /* Limit the WSL skip to Linux binaries. Wine can also expose the host's /proc/version. */
     if (IsRunningOnWSL()) {
-        (void)number;
-        (void)minEn;
-        (void)expLen;
         SKIP_TEST();
     }
+#endif
     CRYPT_EAL_Es *es = CRYPT_EAL_EsNew();
     ASSERT_TRUE(es != NULL);
     ASSERT_TRUE(CRYPT_EAL_EsCtrl(es, CRYPT_ENTROPY_SET_CF, (void *)(intptr_t)"sm3_df", strlen("sm3_df")) == CRYPT_SUCCESS);

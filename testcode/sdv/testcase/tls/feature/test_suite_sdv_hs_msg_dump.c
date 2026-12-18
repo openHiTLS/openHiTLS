@@ -18,8 +18,6 @@
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
-#include <fcntl.h>
-#include <errno.h>
 #include "helper.h"
 #include "hs_msg.h"
 #include "hs_msg_dump.h"
@@ -47,50 +45,58 @@ static void AppendKeyShareEntry(KeyShare *head, KeyShare *entry, uint16_t group,
     LIST_ADD_BEFORE(&head->head, &entry->head);
 }
 
-static void RestoreFd(int savedFd, int targetFd)
+static size_t ReadAllFromStream(FILE *fp, char *buf, size_t cap)
 {
-    ASSERT_TRUE(savedFd >= 0);
-    ASSERT_TRUE(dup2(savedFd, targetFd) >= 0);
-    ASSERT_TRUE(close(savedFd) == 0);
+    if (fp == NULL || buf == NULL || cap == 0) {
+        return 0;
+    }
+    (void)fflush(fp);
+    (void)fseek(fp, 0, SEEK_SET);
+    size_t n = fread(buf, 1, cap - 1u, fp);
+    buf[n] = '\0';
+    (void)fseek(fp, 0, SEEK_END);
+    return n;
+}
+
+/* Redirect stderr to a temporary file so long dumps cannot fill a pipe and block. */
+static int CaptureStderr(FILE *stream)
+{
+    if (stream == NULL || fflush(stderr) != 0) {
+        return -1;
+    }
+    int saved = dup(STDERR_FILENO);
+    if (saved >= 0 && dup2(fileno(stream), STDERR_FILENO) < 0) {
+        (void)close(saved);
+        return -1;
+    }
+    return saved;
+}
+
+static void RestoreStderr(int saved)
+{
+    if (saved < 0) {
+        return;
+    }
+    /* Flush pending dump bytes to the capture file before restoring the descriptor. */
+    int flushed = fflush(stderr);
+    int restored = dup2(saved, STDERR_FILENO);
+    int closed = close(saved);
+    ASSERT_TRUE(flushed == 0 && restored >= 0 && closed == 0);
 EXIT:
     return;
 }
 
 static void CaptureDumpOutput(const HS_Msg *msg, char *outBuf, size_t outBufSize)
 {
-    int savedStderr = -1;
-    int pipeFd[2] = {-1, -1};
-    ssize_t readLen = 0;
-
-    ASSERT_TRUE(outBuf != NULL);
-    ASSERT_TRUE(outBufSize > 0);
-    outBuf[0] = '\0';
-
-    ASSERT_TRUE(pipe(pipeFd) == 0);
-    savedStderr = dup(STDERR_FILENO);
-    ASSERT_TRUE(savedStderr >= 0);
-    ASSERT_TRUE(dup2(pipeFd[1], STDERR_FILENO) >= 0);
-    ASSERT_TRUE(close(pipeFd[1]) == 0);
-    pipeFd[1] = -1;
-
+    FILE *stream = tmpfile();
+    int saved = CaptureStderr(stream);
+    ASSERT_TRUE(saved >= 0);
     HS_DumpRecvMsg(msg);
-    ASSERT_TRUE(fflush(stderr) == 0);
-    RestoreFd(savedStderr, STDERR_FILENO);
-    savedStderr = -1;
-
-    readLen = read(pipeFd[0], outBuf, outBufSize - 1);
-    ASSERT_TRUE(readLen >= 0);
-    outBuf[readLen] = '\0';
-
+    RestoreStderr(saved);
+    ASSERT_TRUE(ReadAllFromStream(stream, outBuf, outBufSize) > 0);
 EXIT:
-    if (savedStderr >= 0) {
-        RestoreFd(savedStderr, STDERR_FILENO);
-    }
-    if (pipeFd[0] >= 0) {
-        (void)close(pipeFd[0]);
-    }
-    if (pipeFd[1] >= 0) {
-        (void)close(pipeFd[1]);
+    if (stream != NULL) {
+        (void)fclose(stream);
     }
 }
 #endif /* HITLS_TLS_MSG_DUMP */
@@ -171,19 +177,6 @@ EXIT:
 /* END_CASE */
 
 #ifdef HITLS_TLS_MSG_DUMP
-static size_t ReadAllFromStream(FILE *fp, char *buf, size_t cap)
-{
-    if (fp == NULL || buf == NULL || cap == 0) {
-        return 0;
-    }
-    (void)fflush(fp);
-    (void)fseek(fp, 0, SEEK_SET);
-    size_t n = fread(buf, 1, cap - 1u, fp);
-    buf[n] = '\0';
-    (void)fseek(fp, 0, SEEK_END);
-    return n;
-}
-
 #if defined(HITLS_TLS_PROTO_TLS13) && defined(HITLS_TLS_HOST_CLIENT) && \
     defined(HITLS_TLS_HOST_SERVER) && defined(HITLS_TLS_FEATURE_INDICATOR)
 typedef struct {
@@ -209,23 +202,13 @@ static void DumpTestBusinessMsgCb(int32_t writePoint, int32_t tlsVersion, int32_
     }
 }
 
-static ssize_t DrainNonBlockingPipe(int fd, char *buf, size_t cap)
+/* Measure all stderr output since capture began, including buffered writes. */
+static long CapturedStderrSize(FILE *stream)
 {
-    (void)fflush(stderr);
-    ssize_t total = 0;
-    while ((size_t)total + 1u < cap) {
-        ssize_t n = read(fd, buf + total, cap - 1u - (size_t)total);
-        if (n > 0) {
-            total += n;
-            continue;
-        }
-        if (n < 0 && errno == EINTR) {
-            continue;
-        }
-        break;
+    if (fflush(stderr) != 0 || fseek(stream, 0, SEEK_END) != 0) {
+        return -1;
     }
-    buf[total] = '\0';
-    return total;
+    return ftell(stream);
 }
 
 #ifdef HITLS_TLS_CONNECTION_INFO_NEGOTIATION
@@ -334,7 +317,7 @@ void SDV_TLS_HS_MSG_DUMP_PER_CONN_TC001(void)
     FILE *streamD = NULL;
     FILE *streamServerC = NULL;
     int savedStderr = -1;
-    int pipeFd[2] = {-1, -1};
+    FILE *capture = NULL;
     char *buf = NULL;
 #ifdef HITLS_TLS_CONNECTION_INFO_NEGOTIATION
     char *normBuf = NULL;
@@ -348,12 +331,9 @@ void SDV_TLS_HS_MSG_DUMP_PER_CONN_TC001(void)
     ASSERT_TRUE(normBuf != NULL);
 #endif
 
-    ASSERT_TRUE(pipe(pipeFd) == 0);
-    int flags = fcntl(pipeFd[0], F_GETFL, 0);
-    ASSERT_TRUE(flags >= 0 && fcntl(pipeFd[0], F_SETFL, flags | O_NONBLOCK) == 0);
-    savedStderr = dup(STDERR_FILENO);
+    capture = tmpfile();
+    savedStderr = CaptureStderr(capture);
     ASSERT_TRUE(savedStderr >= 0);
-    ASSERT_TRUE(dup2(pipeFd[1], STDERR_FILENO) >= 0);
 
     cCfg = HITLS_CFG_NewTLS13Config();
     sCfg = HITLS_CFG_NewTLS13Config();
@@ -367,7 +347,7 @@ void SDV_TLS_HS_MSG_DUMP_PER_CONN_TC001(void)
     serverA = FRAME_CreateLink(sCfg, BSL_UIO_TCP);
     ASSERT_TRUE(clientA != NULL && serverA != NULL);
     ASSERT_EQ(FRAME_CreateConnection(clientA, serverA, false, HS_STATE_BUTT), HITLS_SUCCESS);
-    ASSERT_EQ(DrainNonBlockingPipe(pipeFd[0], buf, bufCap), 0);
+    ASSERT_EQ(CapturedStderrSize(capture), 0);
 
     /* 2. Interleaved overlapping handshakes:
      *    B (ordinary business msgCb), C (client dump -> streamC), D (server dump -> streamD), E (silent). */
@@ -422,7 +402,7 @@ void SDV_TLS_HS_MSG_DUMP_PER_CONN_TC001(void)
     ASSERT_TRUE(observedOverlap);
     ASSERT_TRUE(bizClient.sendHsCount > 0u && bizClient.recvHsCount > 0u);
     ASSERT_TRUE(bizServer.sendHsCount > 0u && bizServer.recvHsCount > 0u);
-    ASSERT_EQ(DrainNonBlockingPipe(pipeFd[0], buf, bufCap), 0);
+    ASSERT_EQ(CapturedStderrSize(capture), 0);
 
     size_t lenC = ReadAllFromStream(streamC, buf, bufCap);
     ASSERT_TRUE(lenC > 0);
@@ -499,18 +479,13 @@ void SDV_TLS_HS_MSG_DUMP_PER_CONN_TC001(void)
     ASSERT_TRUE(strstr(buf, "[SEND] KeyUpdate") != NULL);
     ASSERT_EQ(ReadAllFromStream(streamC, buf, bufCap), lenC);
     ASSERT_EQ(ReadAllFromStream(streamD, buf, bufCap), lenD);
-    ASSERT_EQ(DrainNonBlockingPipe(pipeFd[0], buf, bufCap), 0);
+    ASSERT_EQ(CapturedStderrSize(capture), 0);
 #endif
 
 EXIT:
-    if (savedStderr >= 0) {
-        RestoreFd(savedStderr, STDERR_FILENO);
-    }
-    if (pipeFd[0] >= 0) {
-        (void)close(pipeFd[0]);
-    }
-    if (pipeFd[1] >= 0) {
-        (void)close(pipeFd[1]);
+    RestoreStderr(savedStderr);
+    if (capture != NULL) {
+        (void)fclose(capture);
     }
     if (streamServerC != NULL) {
         (void)fclose(streamServerC);
@@ -560,7 +535,7 @@ void UT_TLS_HS_MSG_DUMP_RAW_CB_TC001(void)
 #else
     FILE *fp = NULL;
     int savedStderr = -1;
-    int pipeFd[2] = {-1, -1};
+    FILE *capture = NULL;
     char buf[DUMP_CAPTURE_BUF_SIZE] = {0};
 
     fp = tmpfile();
@@ -669,32 +644,21 @@ void UT_TLS_HS_MSG_DUMP_RAW_CB_TC001(void)
     ASSERT_TRUE(strstr(buf, "Signature (4 bytes): de ad be ef") != NULL);
 
     /* arg == NULL defaults to stderr */
-    ASSERT_TRUE(pipe(pipeFd) == 0);
-    savedStderr = dup(STDERR_FILENO);
+    capture = tmpfile();
+    savedStderr = CaptureStderr(capture);
     ASSERT_TRUE(savedStderr >= 0);
-    ASSERT_TRUE(dup2(pipeFd[1], STDERR_FILENO) >= 0);
-    ASSERT_TRUE(close(pipeFd[1]) == 0);
-    pipeFd[1] = -1;
 
     static const uint8_t tlsKu[] = {0x18, 0x00, 0x00, 0x01, 0x00};
     HITLS_HsMsgDumpCb(1, HITLS_VERSION_TLS13, REC_TYPE_HANDSHAKE, tlsKu, sizeof(tlsKu), NULL, NULL);
-    ASSERT_TRUE(fflush(stderr) == 0);
-    RestoreFd(savedStderr, STDERR_FILENO);
+    RestoreStderr(savedStderr);
     savedStderr = -1;
-    ssize_t n = read(pipeFd[0], buf, sizeof(buf) - 1u);
-    ASSERT_TRUE(n > 0);
-    buf[n] = '\0';
+    ASSERT_TRUE(ReadAllFromStream(capture, buf, sizeof(buf)) > 0u);
     ASSERT_TRUE(strstr(buf, "[SEND] KeyUpdate") != NULL);
 
 EXIT:
-    if (savedStderr >= 0) {
-        RestoreFd(savedStderr, STDERR_FILENO);
-    }
-    if (pipeFd[0] >= 0) {
-        (void)close(pipeFd[0]);
-    }
-    if (pipeFd[1] >= 0) {
-        (void)close(pipeFd[1]);
+    RestoreStderr(savedStderr);
+    if (capture != NULL) {
+        (void)fclose(capture);
     }
     if (fp != NULL) {
         (void)fclose(fp);

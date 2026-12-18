@@ -1,5 +1,5 @@
 # This file is part of the openHiTLS project. Licensed under Mulan PSL v2.
-"""Run already built native Windows SDV suites serially and preserve per-suite evidence."""
+"""Run already built Windows SDV suites natively or under Wine serially and preserve per-suite evidence."""
 import argparse
 import csv
 import hashlib
@@ -22,7 +22,22 @@ VECTOR = re.compile(rb"^\d+:", re.M)
 # independent timeout for each vector, including parameterized cases.
 ISOLATED_SUITES = {"test_suite_sdv_async_sal", "test_suite_sdv_async_threadlocal"}
 
-# Maximum skipped vectors in the UCRT64 full profile. Unlisted suites must run every vector.
+# Tree generation makes the complete XMSS suites slow on Windows and Wine.
+# Set HITLS_SDV_FULL_XMSS=1 to run every vector with the same binaries.
+XMSS_SMOKE = {
+    "test_suite_sdv_eal_xmss": (
+        "XMSS: genkey test",
+        "XMSS: KAT sign test, CRYPT_XMSS_SHA2_10_256 testcase 2",
+        "XMSS: KAT verify test, CRYPT_XMSS_SHA2_10_256 testcase 2",  # Root mismatch
+        "XMSS: KAT verify test, CRYPT_XMSS_SHA2_10_256 testcase 3",  # Valid signature
+        "XMSSMT: sign and verify with CRYPT_PKEY_XMSSMT type",
+    ),
+    "test_suite_sdv_eal_xmss_hardening": (
+        "XMSS: last-valid-index and exhausted-state transition",
+    ),
+}
+
+# Maximum skipped vectors in the UCRT64 full profile. Unlisted suites must run every selected vector.
 SKIP_LIMITS = {
     "test_suite_sdv_async_e2e": 1,
     "test_suite_sdv_async_none": 5,
@@ -48,6 +63,19 @@ SKIP_LIMITS = {
     "test_suite_sdv_x509_vfy_store": 2,
     "test_suite_sdv_frame_encrypt_then_mac": 2,
 }
+
+
+def xmss_smoke_vectors(suite, data):
+    # Map unique titles to --vector indices so reordering the .datax file preserves coverage.
+    lines = data.splitlines()
+    titles = [lines[i - 1] if i else b"" for i, line in enumerate(lines) if VECTOR.match(line)]
+    indices = []
+    for title in XMSS_SMOKE[suite]:
+        name = title.encode("ascii")
+        if titles.count(name) != 1:
+            raise ValueError(f"{suite}: expected exactly one vector named '{title}'")
+        indices.append(titles.index(name))
+    return indices
 
 
 def check(output, rc, expected):
@@ -107,11 +135,26 @@ def stage_binaries(sdk, out, runtime, hashes, suites):
             shutil.copyfile(out / name, runtime / name)
 
 
+def stage_mingw_runtime(runtime):
+    # Ask the cross-compiler for its runtime DLLs and place them beside the test executables.
+    compiler = "x86_64-w64-mingw32-g++"
+    for name in ("libgcc_s_seh-1.dll", "libstdc++-6.dll", "libwinpthread-1.dll", "libssp-0.dll"):
+        try:
+            path = subprocess.check_output([compiler, "-print-file-name=" + name], text=True)
+        except (OSError, subprocess.CalledProcessError) as exc:
+            raise SystemExit(f"Cannot locate {name} with {compiler}: {exc}") from None
+        dll = Path(path.strip())
+        if dll.is_absolute() and dll.is_file():
+            shutil.copyfile(dll, runtime / name)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("--sdk", type=Path, required=True)
-    parser.add_argument("--ucrt-bin", type=Path, required=True)
+    runner = parser.add_mutually_exclusive_group(required=True)
+    runner.add_argument("--ucrt-bin", type=Path)
+    runner.add_argument("--wine", action="store_true", help="launch MinGW executables through Wine")
     parser.add_argument("--suite-list", type=Path, required=True)
     parser.add_argument("--results", type=Path, required=True)
     parser.add_argument("--timeout", type=int, default=900)
@@ -127,21 +170,41 @@ def main():
     except ValueError as exc:
         parser.error(str(exc))
     env = dict(os.environ)
-    env["PATH"] = os.pathsep.join((str(args.ucrt_bin.resolve()), env.get("SystemRoot", r"C:\Windows") + r"\System32"))
+    if args.wine:
+        if not shutil.which("wine"):
+            parser.error("wine not found on PATH")
+        env.pop("TMPDIR", None)  # Match wineboot without changing Python's staging directory.
+    else:
+        system32 = env.get("SystemRoot", r"C:\Windows") + r"\System32"
+        env["PATH"] = os.pathsep.join((str(args.ucrt_bin.resolve()), system32))
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     dest = args.results.resolve() / f"run-{stamp}-{os.getpid()}"
     dest.mkdir(parents=True)
     manifest = {"sdk": str(sdk), "cwd": str(out), "startedUTC": stamp, "suites": suites,
+                "runner": "wine" if args.wine else "native",
                 "dllSHA256": hashes, "vectorCounts": {}}
     for n in suites:
         if not (out / (n + ".exe")).is_file():
             parser.error("missing test executable: " + n)
-        manifest["vectorCounts"][n] = len(VECTOR.findall((out / (n + ".datax")).read_bytes()))
+        data = (out / (n + ".datax")).read_bytes()
+        count = len(VECTOR.findall(data))
+        if n in XMSS_SMOKE and os.environ.get("HITLS_SDV_FULL_XMSS") != "1":
+            try:
+                indices = xmss_smoke_vectors(n, data)
+            except ValueError as exc:
+                parser.error(str(exc))
+            # Record the full count separately so unselected vectors never count as skips.
+            manifest.setdefault("xmssSmoke", {})[n] = {"available": count, "indices": indices}
+            print(f"{n}: running {len(indices)}/{count} vectors (HITLS_SDV_FULL_XMSS=1 for all)")
+            count = len(indices)
+        manifest["vectorCounts"][n] = count
     (dest / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     print(f"Running {len(suites)} suites. Logs: {dest}", flush=True)
     with tempfile.TemporaryDirectory(prefix="hitls-sdv-") as temp:
         runtime = Path(temp)
         stage_binaries(sdk, out, runtime, hashes, suites)
+        if args.wine:
+            stage_mingw_runtime(runtime)
         return run_suites(sdk, out, runtime, env, dest, suites, manifest, args.timeout, args.isolate)
 
 
@@ -156,14 +219,17 @@ def run_process(command, out, env, log, timeout):
         return "launch-error"
 
 
-def run_isolated(exe, out, env, log, timeout, expected):
+def run_isolated(command, out, env, log, timeout, indices):
+    # Run each vector in a fresh process and keep the first error while testing the rest.
+    expected = len(indices)
     counts = [0] * 4
     first_error = 0
-    for i in range(expected):
+    for i in indices:
         log.write(f"\n--vector {i}\n".encode())
         log.flush()
+        # Only the output appended by this child belongs to its result.
         start = log.tell()
-        rc = run_process([exe, "--vector", str(i)], out, env, log, timeout)
+        rc = run_process([*command, "--vector", str(i)], out, env, log, timeout)
         log.seek(start)
         status, row = check(log.read(), rc, 1)
         if status in ("incomplete", "failed"):
@@ -189,15 +255,24 @@ def run_suites(sdk, out, runtime, env, dest, suites, manifest, timeout, isolate=
             log = dest / (n + ".out")
             start = time.monotonic()
             exe = str(runtime / (n + ".exe"))
+            command = ["wine", exe] if manifest.get("runner") == "wine" else [exe]
             expected = manifest["vectorCounts"][n]
             with log.open("w+b", buffering=0) as h:
-                if isolate or n in ISOLATED_SUITES:
-                    status, counts, rc = run_isolated(exe, out, env, h, timeout, expected)
+                smoke = manifest.get("xmssSmoke", {}).get(n)
+                if smoke or isolate or n in ISOLATED_SUITES:
+                    # Smoke vectors retain their original indices in the complete suite.
+                    indices = smoke["indices"] if smoke else range(expected)
+                    status, counts, rc = run_isolated(command, out, env, h, timeout, indices)
                 else:
-                    rc = run_process([exe], out, env, h, timeout)
+                    rc = run_process(command, out, env, h, timeout)
                     h.seek(0)
                     status, counts = check(h.read(), rc, expected)
             limit = SKIP_LIMITS.get(n, 0)
+            # All three dump tests require the optional callback. Keep enabled builds skip-free.
+            if n == "test_suite_sdv_hs_msg_dump" and status == "all-skipped" and expected == 3:
+                config = sdk / "config/hitls_build_config.h"
+                if config.is_file() and b"/* #undef HITLS_TLS_MSG_DUMP */" in config.read_bytes().splitlines():
+                    limit = expected
             if status in ("passed", "all-skipped") and counts[2] > limit:
                 excess_skips[n] = {"limit": limit, "skipped": counts[2]}
                 status = "excess-skips"

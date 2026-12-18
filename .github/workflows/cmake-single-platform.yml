@@ -42,7 +42,7 @@ jobs:
       # Execute tests defined by the CMake configuration.
       run: bash build_sdv.sh no-sctp asan gcov && bash execute_sdv.sh
 
-    - name: Collect default OFF test and demo logs
+    - name: Collect default test and demo logs
       if: always()
       shell: bash
       run: |
@@ -68,7 +68,7 @@ jobs:
             test -r "${f}"
         done < <(find "${STAGING}" -type f -print0)
 
-    - name: Upload default OFF test and demo logs
+    - name: Upload default test and demo logs
       if: always()
       uses: actions/upload-artifact@v4
       with:
@@ -115,7 +115,7 @@ jobs:
       # Execute tests defined by the CMake configuration.
       run: bash build_sdv.sh no-sctp asan gcov add-options="-DHITLS_ATOMIC_THREAD_LOCK" && bash execute_sdv.sh
 
-    - name: Collect pure-c OFF test and demo logs
+    - name: Collect pure-c test and demo logs
       if: always()
       shell: bash
       run: |
@@ -141,7 +141,7 @@ jobs:
             test -r "${f}"
         done < <(find "${STAGING}" -type f -print0)
 
-    - name: Upload pure-c OFF test and demo logs
+    - name: Upload pure-c test and demo logs
       if: always()
       uses: actions/upload-artifact@v4
       with:
@@ -238,7 +238,7 @@ jobs:
         cd testcode/script
         clean_stage_outputs
         trap 'archive_logs "${LOG_ROOT}/on"' EXIT
-        bash build_hitls.sh no_sctp debug add-feature-options=-DHITLS_TLS_MTC=ON
+        bash build_hitls.sh no_sctp debug
         for f in HITLS_TLS_MTC HITLS_PKI_MTC HITLS_CRYPTO_MERKLE HITLS_PKI_X509_CRT_AUTH \
             HITLS_TLS_FEATURE_INDICATOR HITLS_PKI_X509_CRL_LITE HITLS_PKI_X509_VFY_CRL_LITE; do
             assert_macro_present "${f}"
@@ -284,7 +284,7 @@ jobs:
 
         clean_stage_outputs
         trap 'archive_logs "${LOG_ROOT}/full-crl"' EXIT
-        bash build_hitls.sh no_sctp pure_c add-feature-options=-DHITLS_TLS_MTC=ON \
+        bash build_hitls.sh no_sctp pure_c \
             add-feature-options=-DHITLS_PKI_X509_CRL_LITE=OFF \
             add-feature-options=-DHITLS_PKI_X509_VFY_CRL_LITE=OFF
         for f in HITLS_TLS_MTC HITLS_PKI_MTC HITLS_CRYPTO_MERKLE HITLS_TLS_FEATURE_INDICATOR; do
@@ -450,7 +450,7 @@ jobs:
 
         clean_profile_outputs
         trap 'archive_profile "${LOG_ROOT}/off"' EXIT
-        bash build_hitls.sh no_sctp asan exe
+        bash build_hitls.sh no_sctp asan exe add-feature-options=-DHITLS_TLS_MTC=OFF
         for f in HITLS_TLS_MTC HITLS_PKI_MTC HITLS_CRYPTO_MERKLE; do
             assert_no_match "^-D${f}(=.*)?$" ../../build/macros.txt
         done
@@ -469,7 +469,7 @@ jobs:
 
         clean_profile_outputs
         trap 'archive_profile "${LOG_ROOT}/on"' EXIT
-        bash build_hitls.sh no_sctp asan exe add-feature-options=-DHITLS_TLS_MTC=ON
+        bash build_hitls.sh no_sctp asan exe
         for f in HITLS_TLS_MTC HITLS_PKI_MTC HITLS_CRYPTO_MERKLE; do
             test -r ../../build/macros.txt
             grep -Eq "^-D${f}(=1)?$" ../../build/macros.txt

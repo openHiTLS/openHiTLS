@@ -25,7 +25,7 @@ extern "C" {
 
 #ifdef HITLS_TLS_MSG_DUMP
 
-#if defined(__GNUC__) || defined(__clang__)
+#if !defined(_WIN32) && (defined(__GNUC__) || defined(__clang__))
 #define HS_MSG_DUMP_LOCAL __attribute__((visibility("hidden")))
 #else
 #define HS_MSG_DUMP_LOCAL

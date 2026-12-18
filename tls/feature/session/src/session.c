@@ -750,9 +750,6 @@ uint32_t SESS_GetTicketAgeAdd(const HITLS_Session *sess)
 }
 
 #ifdef HITLS_TLS_MTC
-#if defined(__GNUC__) || defined(__clang__)
-__attribute__((visibility("hidden")))
-#endif
 int32_t SESS_SetMtcMode(HITLS_Session *sess, bool useMtc, bool useLandmark)
 {
     if (sess == NULL) {
@@ -769,9 +766,6 @@ int32_t SESS_SetMtcMode(HITLS_Session *sess, bool useMtc, bool useLandmark)
     return HITLS_SUCCESS;
 }
 
-#if defined(__GNUC__) || defined(__clang__)
-__attribute__((visibility("hidden")))
-#endif
 int32_t SESS_GetMtcMode(const HITLS_Session *sess, bool *useMtc, bool *useLandmark)
 {
     if (sess == NULL || useMtc == NULL) {

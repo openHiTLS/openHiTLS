@@ -27,7 +27,7 @@
 extern "C" {
 #endif
 
-#if defined(__GNUC__) || defined(__clang__)
+#if !defined(_WIN32) && (defined(__GNUC__) || defined(__clang__))
 #define HITLS_MTC_PUBLIC_API __attribute__((visibility("default")))
 #define HITLS_MTC_LOCAL      __attribute__((visibility("hidden")))
 #else

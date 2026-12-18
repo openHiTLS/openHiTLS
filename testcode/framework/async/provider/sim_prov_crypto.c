@@ -18,11 +18,28 @@
 
 #include "sim_prov_internal.h"
 #include "bsl_err.h"
+#ifdef _WIN32
+#include <windows.h>
+#else
 #include <sched.h>
+#endif
 
 #ifdef HITLS_CRYPTO_PROVIDER
 
 #ifdef HITLS_BSL_ASYNC
+/* Wait for the simulated device to finish using the operation before cleanup. */
+static void SimWaitForCompletion(SimEngine *e, SimOpCtx *op)
+{
+    while (op->submitted && !SimDeviceIsDone(e, op)) {
+#ifdef _WIN32
+        /* MinGW's win32 thread model does not provide sched_yield. */
+        SwitchToThread();
+#else
+        sched_yield();
+#endif
+    }
+}
+
 static void SimNotifyFdCleanup(BSL_ASYNC_NotifyCtx *ctx, const void *key, BSL_ASYNC_NotifyHandle handle, void *userData)
 {
     (void)ctx;
@@ -179,9 +196,7 @@ int32_t SimCryptoEntry(SimOpCtx *op)
     /* ---- resume point: the task is running again on the same thread ---- */
 
     if (pret != BSL_SUCCESS) {
-        while (op->submitted && !SimDeviceIsDone(e, op)) {
-            sched_yield();
-        }
+        SimWaitForCompletion(e, op);
         BSL_SAL_ThreadWriteLock(e->lock);
         if (e->outstanding > 0) {
             e->outstanding--;
@@ -248,9 +263,7 @@ int32_t SimCryptoEntry(SimOpCtx *op)
         break;
     }
 
-    while (op->submitted && !SimDeviceIsDone(e, op)) {
-        sched_yield();
-    }
+    SimWaitForCompletion(e, op);
     BSL_SAL_ThreadWriteLock(e->lock);
     if (e->outstanding > 0) {
         e->outstanding--;
