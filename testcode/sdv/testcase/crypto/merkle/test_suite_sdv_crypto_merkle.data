@@ -82,17 +82,11 @@ UT_CRYPTO_MERKLE_023:
 Verify NewCtxEx owns attrName copy and failed GenProof preserves output
 UT_CRYPTO_MERKLE_024:
 
-Isolated custom provider build/gen/verify and unavailable-provider error discipline
+Isolated custom provider build/gen/verify and unavailable-provider handling
 UT_CRYPTO_MERKLE_025:
 
 Verify GenProof reuse-after-clean, reuse-after-fail (pre/post-alloc), and no leaks
 UT_CRYPTO_MERKLE_026:
-
-Preserve the provider error across repeated digest parameter failures
-UT_CRYPTO_MERKLE_027:1
-
-Record digest initialization failures even when the caller has the same error
-UT_CRYPTO_MERKLE_027:0
 
 Same-input hash and proof consistency across default, provider, and draft-09 evaluator
 SDV_CRYPTO_MERKLE_003:

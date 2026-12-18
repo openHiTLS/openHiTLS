@@ -190,23 +190,14 @@ static int32_t CollectDecoder(CRYPT_DECODER_Ctx *decoderCtx, void *args)
         {CRYPT_PARAM_DECODE_TARGET_ATTR_NAME, BSL_PARAM_TYPE_OCTETS_PTR, (void *)(uintptr_t)poolCtx->attrName, 0, 0},
         BSL_PARAM_END
     };
-#ifdef HITLS_BSL_ERR
-    uint64_t beforeErrId = 0;
-    (void)BSL_ERR_PeekLastErrorWithId(&beforeErrId);
-#endif
     ret = CRYPT_DECODE_SetParam(decoderCtx, param);
     if (ret != CRYPT_SUCCESS) {
-#ifdef HITLS_BSL_ERR
-        uint64_t afterErrId = 0;
-        (void)BSL_ERR_PeekLastErrorWithId(&afterErrId);
-        if (afterErrId == beforeErrId) {
-            BSL_ERR_PUSH_ERROR(ret);
-        }
-#endif
+        BSL_ERR_PUSH_ERROR(ret);
         return ret;
     }
     ret = BSL_LIST_AddElement(poolCtx->decoders, decoderCtx, BSL_LIST_POS_END);
     if (ret != BSL_SUCCESS) {
+        BSL_ERR_PUSH_ERROR(ret);
         return ret;
     }
 
@@ -256,63 +247,24 @@ static int32_t UpdateDecoderPath(CRYPT_DECODER_PoolCtx *poolCtx, CRYPT_DECODER_N
     CRYPT_DECODER_Node *newNode = CreateDecoderNode(currNode->outData.format, currNode->outData.type,
         poolCtx->targetFormat, poolCtx->targetType, currNode->outData.data);
     if (newNode == NULL) {
+        BSL_ERR_PUSH_ERROR(CRYPT_MEM_ALLOC_FAIL);
         return CRYPT_MEM_ALLOC_FAIL;
     }
     int32_t ret = BSL_LIST_AddElement(poolCtx->decoderPath, newNode, BSL_LIST_POS_END);
     if (ret != BSL_SUCCESS) {
         BSL_SAL_FREE(newNode);
+        BSL_ERR_PUSH_ERROR(ret);
         return ret;
     }
     return CRYPT_SUCCESS;
 }
 
-typedef struct {
-    uint64_t entryId;
-    bool valid;
-} DecodeChainErrSnapshot;
-
-static void DecodeChainErrSave(DecodeChainErrSnapshot *snap)
-{
-    snap->entryId = 0;
-    snap->valid = false;
-#ifdef HITLS_BSL_ERR
-    int32_t err = BSL_ERR_PeekLastErrorWithId(&snap->entryId);
-    snap->valid = (err == BSL_SUCCESS || snap->entryId != 0u);
-#endif
-}
-
-static void DecodeChainErrRestore(const DecodeChainErrSnapshot *snap)
-{
-    if (!snap->valid) {
-        return;
-    }
-#ifdef HITLS_BSL_ERR
-    uint64_t prevId = UINT64_MAX;
-    for (;;) {
-        uint64_t curId = 0;
-        int32_t curErr = BSL_ERR_PeekLastErrorWithId(&curId);
-        if (curErr == BSL_SUCCESS || curId == 0u || curId <= snap->entryId || curId >= prevId) {
-            break;
-        }
-        prevId = curId;
-        (void)BSL_ERR_GetLastError();
-    }
-#endif
-}
-
 static int32_t TryDecodeWithDecoder(CRYPT_DECODER_PoolCtx *poolCtx, CRYPT_DECODER_Node *currNode)
 {
     /* Convert password buffer to parameter if provided */
-    DecodeChainErrSnapshot errSnap;
-    DecodeChainErrSave(&errSnap);
-#ifdef HITLS_BSL_ERR
-    bool suppressed = BSL_ERR_PushSuppressBegin();
-#endif
+    BSL_ERR_SET_MARK();
     BSL_Param *decoderParam = NULL;
     int32_t ret = CRYPT_DECODE_Decode(currNode->decoderCtx, currNode->inData.data, &decoderParam);
-#ifdef HITLS_BSL_ERR
-    BSL_ERR_PushSuppressEnd(suppressed);
-#endif
     if (ret == CRYPT_SUCCESS) {
         /* Get output format and type from decoder */
         BSL_Param outParam[3] = {
@@ -320,20 +272,10 @@ static int32_t TryDecodeWithDecoder(CRYPT_DECODER_PoolCtx *poolCtx, CRYPT_DECODE
             {CRYPT_PARAM_DECODE_OUTPUT_TYPE, BSL_PARAM_TYPE_OCTETS_PTR, NULL, 0, 0},
             BSL_PARAM_END
         };
-#ifdef HITLS_BSL_ERR
-        uint64_t beforeGetErrId = 0;
-        (void)BSL_ERR_PeekLastErrorWithId(&beforeGetErrId);
-#endif
         ret = CRYPT_DECODE_GetParam(currNode->decoderCtx, outParam);
         if (ret != CRYPT_SUCCESS) {
             CRYPT_DECODE_FreeOutData(currNode->decoderCtx, decoderParam);
-#ifdef HITLS_BSL_ERR
-            uint64_t afterGetErrId = 0;
-            (void)BSL_ERR_PeekLastErrorWithId(&afterGetErrId);
-            if (afterGetErrId == beforeGetErrId) {
-                BSL_ERR_PUSH_ERROR(ret);
-            }
-#endif
+            BSL_ERR_PUSH_ERROR(ret);
             return ret;
         }
         
@@ -345,12 +287,13 @@ static int32_t TryDecodeWithDecoder(CRYPT_DECODER_PoolCtx *poolCtx, CRYPT_DECODE
         if (ret != CRYPT_SUCCESS) {
             CRYPT_DECODE_FreeOutData(currNode->decoderCtx, decoderParam);
             currNode->outData.data = NULL;
+            BSL_ERR_PUSH_ERROR(ret);
             return ret;
         }
 
         return CRYPT_SUCCESS;
     } else {
-        DecodeChainErrRestore(&errSnap);
+        BSL_ERR_POP_TO_MARK();
         /* Mark the node as tried */
         currNode->decoderCtx->decoderState = CRYPT_DECODER_STATE_TRIED;
         return CRYPT_DECODE_RETRY;
@@ -441,6 +384,7 @@ static int32_t DecodeWithKeyChain(CRYPT_DECODER_PoolCtx *poolCtx, BSL_Param **ou
             currPathNode = BSL_LIST_LastNode(poolCtx->decoderPath);
         }
         if (ret != CRYPT_SUCCESS) {
+            BSL_ERR_PUSH_ERROR(ret);
             return ret;
         }
     }
@@ -479,22 +423,13 @@ static int32_t ProcessEachProviderDecoder(CRYPT_EAL_ProvMgrCtx *ctx, void *args)
     for (int32_t i = 0; algInfos != NULL && algInfos[i].algId != 0; i++) {
         decoderCtx = CRYPT_DECODE_NewDecoderCtxByMethod(algInfos[i].implFunc, ctx, algInfos[i].attr);
         if (decoderCtx == NULL) {
+            BSL_ERR_PUSH_ERROR(CRYPT_MEM_ALLOC_FAIL);
             return CRYPT_MEM_ALLOC_FAIL;
         }
-#ifdef HITLS_BSL_ERR
-        uint64_t beforeCbErrId = 0;
-        (void)BSL_ERR_PeekLastErrorWithId(&beforeCbErrId);
-#endif
         ret = processArgs->cb(decoderCtx, processArgs->args);
         if (ret != CRYPT_SUCCESS) {
             CRYPT_DECODE_Free(decoderCtx);
-#ifdef HITLS_BSL_ERR
-            uint64_t afterCbErrId = 0;
-            (void)BSL_ERR_PeekLastErrorWithId(&afterCbErrId);
-            if (afterCbErrId == beforeCbErrId) {
-                BSL_ERR_PUSH_ERROR(ret);
-            }
-#endif
+            BSL_ERR_PUSH_ERROR(ret);
             return ret;
         }
     }
@@ -536,11 +471,13 @@ int32_t CRYPT_DECODE_PoolDecode(CRYPT_DECODER_PoolCtx *poolCtx, const BSL_Param 
     CRYPT_DECODER_Node *initialNode = CreateDecoderNode(poolCtx->inputFormat, poolCtx->inputType,
         poolCtx->targetFormat, poolCtx->targetType, inParam);
     if (initialNode == NULL) {
+        BSL_ERR_PUSH_ERROR(CRYPT_MEM_ALLOC_FAIL);
         return CRYPT_MEM_ALLOC_FAIL;
     }
     ret = BSL_LIST_AddElement(poolCtx->decoderPath, initialNode, BSL_LIST_POS_END);
     if (ret != CRYPT_SUCCESS) {
         BSL_SAL_Free(initialNode);
+        BSL_ERR_PUSH_ERROR(ret);
         return ret;
     }
     return DecodeWithKeyChain(poolCtx, outParam);

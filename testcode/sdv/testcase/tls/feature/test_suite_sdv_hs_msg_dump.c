@@ -23,8 +23,6 @@
 #include "helper.h"
 #include "hs_msg.h"
 #include "hs_msg_dump.h"
-#include "bsl_err.h"
-#include "bsl_err_internal.h"
 #include "bsl_errno.h"
 #include "bsl_module_list.h"
 #include "hitls.h"
@@ -610,9 +608,7 @@ void UT_TLS_HS_MSG_DUMP_RAW_CB_TC001(void)
     ASSERT_TRUE(strstr(buf, "[RECV] KeyUpdate") != NULL);
     ASSERT_TRUE(strstr(buf, "update_requested") != NULL);
 
-    /* Raw TLS 1.3 ClientHello with known + unknown cipher suites and trust_anchors (0xCA34) extension.
-     * Dumping an unknown cipher suite (0xFFFF) must NOT pollute the caller's BSL error stack across
-     * fresh (no-stack), empty, or pre-populated error stacks. */
+    /* Raw TLS 1.3 ClientHello with known + unknown cipher suites and trust_anchors (0xCA34) extension. */
     uint8_t rawCh[64] = {0};
     uint32_t off = 0;
     rawCh[off++] = 0x01; /* ClientHello */
@@ -644,13 +640,7 @@ void UT_TLS_HS_MSG_DUMP_RAW_CB_TC001(void)
     (void)fclose(fp);
     fp = tmpfile();
     ASSERT_TRUE(fp != NULL);
-#ifdef HITLS_BSL_ERR
-    BSL_ERR_RemoveErrorStack(false);
-#endif
     HITLS_HsMsgDumpCb(0, HITLS_VERSION_TLS13, REC_TYPE_HANDSHAKE, rawCh, off, NULL, fp);
-#ifdef HITLS_BSL_ERR
-    ASSERT_EQ(BSL_ERR_PeekLastError(), BSL_SUCCESS);
-#endif
     ASSERT_TRUE(ReadAllFromStream(fp, buf, sizeof(buf)) > 0u);
     ASSERT_TRUE(strstr(buf, "[RECV] ClientHello") != NULL);
 #ifdef HITLS_TLS_SUITE_AES_128_GCM_SHA256
@@ -661,19 +651,6 @@ void UT_TLS_HS_MSG_DUMP_RAW_CB_TC001(void)
     ASSERT_TRUE(strstr(buf, "0xffff(unknown)") != NULL);
 #ifdef HITLS_TLS_MTC
     ASSERT_TRUE(strstr(buf, "trust_anchors") != NULL);
-#endif
-#ifdef HITLS_BSL_ERR
-    /* Pre-existing marked sentinel error MUST be preserved along with its mark */
-    BSL_ERR_PushError(HITLS_INTERNAL_EXCEPTION, __FILE__, __LINE__);
-    int32_t priorErr = BSL_ERR_PeekLastError();
-    ASSERT_EQ(priorErr, HITLS_INTERNAL_EXCEPTION);
-    ASSERT_EQ(BSL_ERR_SetMark(), BSL_SUCCESS);
-    HITLS_HsMsgDumpCb(0, HITLS_VERSION_TLS13, REC_TYPE_HANDSHAKE, rawCh, off, NULL, fp);
-    ASSERT_EQ(BSL_ERR_PeekLastError(), priorErr);
-    BSL_ERR_PushError(HITLS_INVALID_INPUT, __FILE__, __LINE__);
-    ASSERT_EQ(BSL_ERR_PopToMark(), BSL_SUCCESS);
-    ASSERT_EQ(BSL_ERR_GetLastError(), priorErr);
-    ASSERT_EQ(BSL_ERR_PeekLastError(), BSL_SUCCESS);
 #endif
 
     /* TLCP / DTLCP CertificateVerify omits the 2-byte SignatureScheme prefix */

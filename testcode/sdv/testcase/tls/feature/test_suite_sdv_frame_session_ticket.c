@@ -5030,7 +5030,6 @@ void UT_TLS_SESS_MTC_COMPAT_ENCODING_TC001(void)
     const uint16_t versions[2] = {HITLS_VERSION_TLS13, HITLS_VERSION_TLS12};
     for (uint32_t v = 0; v < 2u; v++) {
         for (int withTicket = 0; withTicket <= 1; withTicket++) {
-            TestErrClear();
             ASSERT_TRUE(PackExpectedNormalSessionBytes(versions[v], withTicket != 0,
                 expected, sizeof(expected), &expectedLen, NULL));
 
@@ -5044,7 +5043,6 @@ void UT_TLS_SESS_MTC_COMPAT_ENCODING_TC001(void)
             ASSERT_EQ(memcmp(encoded, expected, expectedLen), 0);
             ASSERT_EQ(BSL_TLV_FindValuePos(TEST_SESS_OBJ_MTC_MODE, encoded, usedLen, &valOff, &valLen),
                 BSL_TLV_ERR_NO_WANT_TYPE);
-            TestErrClear();
 
             ASSERT_EQ(HITLS_SESS_Decode(&decoded, expected, expectedLen), HITLS_SUCCESS);
             ASSERT_TRUE(decoded != NULL);
@@ -5058,14 +5056,12 @@ void UT_TLS_SESS_MTC_COMPAT_ENCODING_TC001(void)
             ASSERT_EQ(HITLS_SESS_Encode(decoded, reencoded, sizeof(reencoded), &usedLen), HITLS_SUCCESS);
             ASSERT_EQ(usedLen, expectedLen);
             ASSERT_EQ(memcmp(reencoded, expected, expectedLen), 0);
-            ASSERT_TRUE(TestIsErrStackEmpty());
 
 #ifdef HITLS_TLS_MTC
             /* Re-decoding a normal session into a reused landmark session resets mtcMode to X.509. */
             decoded->mtcMode = SESS_MTC_MODE_LANDMARK;
             ASSERT_EQ(SESS_Decode(decoded, expected, expectedLen), HITLS_SUCCESS);
             ASSERT_EQ(decoded->mtcMode, SESS_MTC_MODE_X509);
-            ASSERT_TRUE(TestIsErrStackEmpty());
 
             /* TLS 1.2 MUST NOT write SESS_OBJ_MTC_MODE even if mtcMode was set in memory. */
             if (versions[v] == HITLS_VERSION_TLS12) {
@@ -5075,7 +5071,6 @@ void UT_TLS_SESS_MTC_COMPAT_ENCODING_TC001(void)
                 ASSERT_EQ(HITLS_SESS_Encode(sess, encoded, sizeof(encoded), &usedLen), HITLS_SUCCESS);
                 ASSERT_EQ(usedLen, expectedLen);
                 ASSERT_EQ(memcmp(encoded, expected, expectedLen), 0);
-                ASSERT_TRUE(TestIsErrStackEmpty());
             }
 #endif
             HITLS_SESS_Free(decoded);
@@ -5089,7 +5084,6 @@ void UT_TLS_SESS_MTC_COMPAT_ENCODING_TC001(void)
     const uint8_t mtcModes[2] = {TEST_SESS_MTC_MODE_STANDALONE, TEST_SESS_MTC_MODE_LANDMARK};
     for (uint32_t m = 0; m < 2u; m++) {
         for (int withTicket = 0; withTicket <= 1; withTicket++) {
-            TestErrClear();
             ASSERT_TRUE(PackExpectedNormalSessionBytes(HITLS_VERSION_TLS13, withTicket != 0,
                 expected, sizeof(expected), &expectedLen, NULL));
             (void)memcpy(mtcExpected, expected, expectedLen);
@@ -5119,7 +5113,6 @@ void UT_TLS_SESS_MTC_COMPAT_ENCODING_TC001(void)
             ASSERT_EQ(HITLS_SESS_Encode(decoded, reencoded, sizeof(reencoded), &usedLen), HITLS_SUCCESS);
             ASSERT_EQ(usedLen, mtcExpectedLen);
             ASSERT_EQ(memcmp(reencoded, mtcExpected, mtcExpectedLen), 0);
-            ASSERT_TRUE(TestIsErrStackEmpty());
 
             HITLS_SESS_Free(decoded);
             decoded = NULL;
@@ -5129,8 +5122,6 @@ void UT_TLS_SESS_MTC_COMPAT_ENCODING_TC001(void)
             /* OFF build MUST reject any session encoding carrying SESS_OBJ_MTC_MODE (0x010F). */
             ASSERT_EQ(HITLS_SESS_Decode(&decoded, mtcExpected, mtcExpectedLen), HITLS_SESS_ERR_DECODE_TICKET);
             ASSERT_TRUE(decoded == NULL);
-            ASSERT_EQ(BSL_ERR_GetLastError(), HITLS_SESS_ERR_DECODE_TICKET);
-            ASSERT_TRUE(TestIsErrStackEmpty());
 #endif
         }
     }
@@ -5149,8 +5140,7 @@ EXIT:
 *              invalid TLV lengths (0, 2), truncated TLV header/value, duplicate 0x010F, out-of-order 0x010F before
 *              SESS_OBJ_TICKET, unknown trailing bytes/TLV, and truncated mandatory prefix before SESS_OBJ_AGE_ADD.
 *           2. Under ON, also verify SESS_Encode rejects invalid mtcMode and short output buffer cleanly.
-* @expect   All invalid decode inputs fail with HITLS_SESS_ERR_DECODE_TICKET, return NULL session, and keep single
-*           error-stack push discipline.
+* @expect   Invalid input returns HITLS_SESS_ERR_DECODE_TICKET and leaves the session NULL.
 @ */
 /* BEGIN_CASE */
 void UT_TLS_SESS_MTC_INVALID_TLV_TC001(void)
@@ -5176,32 +5166,23 @@ void UT_TLS_SESS_MTC_INVALID_TLV_TC001(void)
             (void)memcpy(bad, base, baseLen);
             badLen = AppendRawTlv(bad, baseLen, sizeof(bad), TEST_SESS_OBJ_MTC_MODE, 1u, &badModes[i], 1u);
             ASSERT_TRUE(badLen > baseLen);
-            TestErrClear();
             ASSERT_EQ(HITLS_SESS_Decode(&decoded, bad, badLen), HITLS_SESS_ERR_DECODE_TICKET);
             ASSERT_TRUE(decoded == NULL);
-            ASSERT_EQ(BSL_ERR_GetLastError(), HITLS_SESS_ERR_DECODE_TICKET);
-            ASSERT_TRUE(TestIsErrStackEmpty());
         }
 
         /* 2. Invalid 0x010F TLV lengths: length == 0 and length == 2 */
         (void)memcpy(bad, base, baseLen);
         badLen = AppendRawTlv(bad, baseLen, sizeof(bad), TEST_SESS_OBJ_MTC_MODE, 0u, NULL, 0u);
         ASSERT_EQ(badLen, baseLen + TLV_HEADER_LENGTH);
-        TestErrClear();
         ASSERT_EQ(HITLS_SESS_Decode(&decoded, bad, badLen), HITLS_SESS_ERR_DECODE_TICKET);
         ASSERT_TRUE(decoded == NULL);
-        ASSERT_EQ(BSL_ERR_GetLastError(), HITLS_SESS_ERR_DECODE_TICKET);
-        ASSERT_TRUE(TestIsErrStackEmpty());
 
         const uint8_t twoBytes[2] = {TEST_SESS_MTC_MODE_STANDALONE, 0u};
         (void)memcpy(bad, base, baseLen);
         badLen = AppendRawTlv(bad, baseLen, sizeof(bad), TEST_SESS_OBJ_MTC_MODE, 2u, twoBytes, 2u);
         ASSERT_EQ(badLen, baseLen + TLV_HEADER_LENGTH + 2u);
-        TestErrClear();
         ASSERT_EQ(HITLS_SESS_Decode(&decoded, bad, badLen), HITLS_SESS_ERR_DECODE_TICKET);
         ASSERT_TRUE(decoded == NULL);
-        ASSERT_EQ(BSL_ERR_GetLastError(), HITLS_SESS_ERR_DECODE_TICKET);
-        ASSERT_TRUE(TestIsErrStackEmpty());
 
         /* 3. Truncated 0x010F TLV: partial header (1, 4, 7 bytes) and missing 1-byte value (8 bytes) */
         const uint8_t validMode = TEST_SESS_MTC_MODE_STANDALONE;
@@ -5209,11 +5190,8 @@ void UT_TLS_SESS_MTC_INVALID_TLV_TC001(void)
         badLen = AppendRawTlv(bad, baseLen, sizeof(bad), TEST_SESS_OBJ_MTC_MODE, 1u, &validMode, 1u);
         const uint32_t truncTailLens[] = {1u, 4u, 7u, TLV_HEADER_LENGTH};
         for (uint32_t i = 0; i < sizeof(truncTailLens) / sizeof(truncTailLens[0]); i++) {
-            TestErrClear();
             ASSERT_EQ(HITLS_SESS_Decode(&decoded, bad, baseLen + truncTailLens[i]), HITLS_SESS_ERR_DECODE_TICKET);
             ASSERT_TRUE(decoded == NULL);
-            ASSERT_EQ(BSL_ERR_GetLastError(), HITLS_SESS_ERR_DECODE_TICKET);
-            ASSERT_TRUE(TestIsErrStackEmpty());
         }
 
         /* 4. Duplicate 0x010F TLV (same and different mode values) */
@@ -5221,71 +5199,57 @@ void UT_TLS_SESS_MTC_INVALID_TLV_TC001(void)
         (void)memcpy(bad, base, baseLen);
         badLen = AppendRawTlv(bad, baseLen, sizeof(bad), TEST_SESS_OBJ_MTC_MODE, 1u, &validMode, 1u);
         badLen = AppendRawTlv(bad, badLen, sizeof(bad), TEST_SESS_OBJ_MTC_MODE, 1u, &validMode, 1u);
-        TestErrClear();
         ASSERT_EQ(HITLS_SESS_Decode(&decoded, bad, badLen), HITLS_SESS_ERR_DECODE_TICKET);
         ASSERT_TRUE(decoded == NULL);
-        ASSERT_EQ(BSL_ERR_GetLastError(), HITLS_SESS_ERR_DECODE_TICKET);
-        ASSERT_TRUE(TestIsErrStackEmpty());
 
         (void)memcpy(bad, base, baseLen);
         badLen = AppendRawTlv(bad, baseLen, sizeof(bad), TEST_SESS_OBJ_MTC_MODE, 1u, &validMode, 1u);
         badLen = AppendRawTlv(bad, badLen, sizeof(bad), TEST_SESS_OBJ_MTC_MODE, 1u, &mode2, 1u);
-        TestErrClear();
         ASSERT_EQ(HITLS_SESS_Decode(&decoded, bad, badLen), HITLS_SESS_ERR_DECODE_TICKET);
         ASSERT_TRUE(decoded == NULL);
-        ASSERT_EQ(BSL_ERR_GetLastError(), HITLS_SESS_ERR_DECODE_TICKET);
-        ASSERT_TRUE(TestIsErrStackEmpty());
 
         /* 5. Unknown trailing bytes (1B) and unknown trailing TLV (0x0110) after base and after valid 0x010F */
         (void)memcpy(bad, base, baseLen);
         bad[baseLen] = 0xAAu;
-        TestErrClear();
         ASSERT_EQ(HITLS_SESS_Decode(&decoded, bad, baseLen + 1u), HITLS_SESS_ERR_DECODE_TICKET);
         ASSERT_TRUE(decoded == NULL);
-        ASSERT_EQ(BSL_ERR_GetLastError(), HITLS_SESS_ERR_DECODE_TICKET);
-        ASSERT_TRUE(TestIsErrStackEmpty());
 
         const uint8_t zeroByte = 0u;
         (void)memcpy(bad, base, baseLen);
         badLen = AppendRawTlv(bad, baseLen, sizeof(bad), TEST_SESS_OBJ_UNKNOWN_TAIL, 1u, &zeroByte, 1u);
-        TestErrClear();
         ASSERT_EQ(HITLS_SESS_Decode(&decoded, bad, badLen), HITLS_SESS_ERR_DECODE_TICKET);
         ASSERT_TRUE(decoded == NULL);
-        ASSERT_EQ(BSL_ERR_GetLastError(), HITLS_SESS_ERR_DECODE_TICKET);
-        ASSERT_TRUE(TestIsErrStackEmpty());
 
         (void)memcpy(bad, base, baseLen);
         badLen = AppendRawTlv(bad, baseLen, sizeof(bad), TEST_SESS_OBJ_MTC_MODE, 1u, &validMode, 1u);
         bad[badLen] = 0xBBu;
-        TestErrClear();
         ASSERT_EQ(HITLS_SESS_Decode(&decoded, bad, badLen + 1u), HITLS_SESS_ERR_DECODE_TICKET);
         ASSERT_TRUE(decoded == NULL);
-        ASSERT_EQ(BSL_ERR_GetLastError(), HITLS_SESS_ERR_DECODE_TICKET);
-        ASSERT_TRUE(TestIsErrStackEmpty());
 
         (void)memcpy(bad, base, baseLen);
         badLen = AppendRawTlv(bad, baseLen, sizeof(bad), TEST_SESS_OBJ_MTC_MODE, 1u, &validMode, 1u);
         badLen = AppendRawTlv(bad, badLen, sizeof(bad), TEST_SESS_OBJ_UNKNOWN_TAIL, 1u, &zeroByte, 1u);
-        TestErrClear();
         ASSERT_EQ(HITLS_SESS_Decode(&decoded, bad, badLen), HITLS_SESS_ERR_DECODE_TICKET);
         ASSERT_TRUE(decoded == NULL);
-        ASSERT_EQ(BSL_ERR_GetLastError(), HITLS_SESS_ERR_DECODE_TICKET);
-        ASSERT_TRUE(TestIsErrStackEmpty());
     }
 
     /* 6. Wrong protocol versions carrying valid 0x010F (TLS 1.2, DTLS 1.2, DTLS 1.3) */
-    const uint16_t wrongVersions[] = {HITLS_VERSION_TLS12, HITLS_VERSION_DTLS12, HITLS_VERSION_DTLS13};
+    const struct {
+        uint16_t version;
+        bool withTicket;
+    } wrongVersions[] = {
+        {HITLS_VERSION_TLS12, false}, {HITLS_VERSION_TLS12, true},
+        {HITLS_VERSION_DTLS12, true}, {HITLS_VERSION_DTLS13, true}
+    };
     const uint8_t validModes[] = {TEST_SESS_MTC_MODE_STANDALONE, TEST_SESS_MTC_MODE_LANDMARK};
     for (uint32_t v = 0; v < sizeof(wrongVersions) / sizeof(wrongVersions[0]); v++) {
-        ASSERT_TRUE(PackExpectedNormalSessionBytes(wrongVersions[v], true, base, sizeof(base), &baseLen, NULL));
+        ASSERT_TRUE(PackExpectedNormalSessionBytes(wrongVersions[v].version, wrongVersions[v].withTicket,
+            base, sizeof(base), &baseLen, NULL));
         for (uint32_t m = 0; m < sizeof(validModes); m++) {
             (void)memcpy(bad, base, baseLen);
             badLen = AppendRawTlv(bad, baseLen, sizeof(bad), TEST_SESS_OBJ_MTC_MODE, 1u, &validModes[m], 1u);
-            TestErrClear();
             ASSERT_EQ(HITLS_SESS_Decode(&decoded, bad, badLen), HITLS_SESS_ERR_DECODE_TICKET);
             ASSERT_TRUE(decoded == NULL);
-            ASSERT_EQ(BSL_ERR_GetLastError(), HITLS_SESS_ERR_DECODE_TICKET);
-            ASSERT_TRUE(TestIsErrStackEmpty());
         }
     }
 
@@ -5297,43 +5261,31 @@ void UT_TLS_SESS_MTC_INVALID_TLV_TC001(void)
     badLen = AppendRawTlv(bad, baseLen, sizeof(bad), TEST_SESS_OBJ_MTC_MODE, 1u, &standaloneMode, 1u);
     badLen = AppendRawTlv(bad, badLen, sizeof(bad), SESS_OBJ_TICKET, sizeof(dummyTicket),
         dummyTicket, sizeof(dummyTicket));
-    TestErrClear();
     ASSERT_EQ(HITLS_SESS_Decode(&decoded, bad, badLen), HITLS_SESS_ERR_DECODE_TICKET);
     ASSERT_TRUE(decoded == NULL);
-    ASSERT_EQ(BSL_ERR_GetLastError(), HITLS_SESS_ERR_DECODE_TICKET);
-    ASSERT_TRUE(TestIsErrStackEmpty());
 
     /* 8. Mandatory prefix integrity preserved: empty buffer, truncated right before AGE_ADD, and mid-AGE_ADD */
     const uint32_t prefixTruncLens[] = {0u, ageAddOff, ageAddOff + 6u};
     for (uint32_t i = 0; i < sizeof(prefixTruncLens) / sizeof(prefixTruncLens[0]); i++) {
-        TestErrClear();
         ASSERT_EQ(HITLS_SESS_Decode(&decoded, base, prefixTruncLens[i]), HITLS_SESS_ERR_DECODE_TICKET);
         ASSERT_TRUE(decoded == NULL);
-        ASSERT_EQ(BSL_ERR_GetLastError(), HITLS_SESS_ERR_DECODE_TICKET);
-        ASSERT_TRUE(TestIsErrStackEmpty());
     }
 
 #ifdef HITLS_TLS_MTC
-    /* 9. ON encode checks: invalid mtcMode rejected cleanly without polluting size-query error stack; short buf fails */
+    /* 9. Reject invalid mtcMode and a short output buffer. */
     sess = BuildDeterministicSessionForMtcCompat(HITLS_VERSION_TLS13, false);
     ASSERT_TRUE(sess != NULL);
     sess->mtcMode = 3u;
     uint32_t encLen = 0;
     uint32_t usedLen = 0;
-    TestErrClear();
     ASSERT_EQ(HITLS_SESS_Encode(sess, NULL, 0, &encLen), HITLS_SUCCESS);
     ASSERT_EQ(encLen, baseLen);
-    ASSERT_TRUE(TestIsErrStackEmpty());
     ASSERT_EQ(HITLS_SESS_Encode(sess, bad, sizeof(bad), &usedLen), HITLS_INVALID_INPUT);
-    ASSERT_EQ(BSL_ERR_GetLastError(), HITLS_INVALID_INPUT);
-    ASSERT_TRUE(TestIsErrStackEmpty());
 
     sess->mtcMode = SESS_MTC_MODE_STANDALONE;
     ASSERT_EQ(HITLS_SESS_Encode(sess, NULL, 0, &encLen), HITLS_SUCCESS);
     ASSERT_EQ(encLen, baseLen + TEST_SESS_MTC_TLV_LEN);
     ASSERT_NE(HITLS_SESS_Encode(sess, bad, encLen - 1u, &usedLen), HITLS_SUCCESS);
-    ASSERT_TRUE(TestIsErrStackNotEmpty());
-    TestErrClear();
 #endif
 
 EXIT:
@@ -5715,7 +5667,6 @@ static int32_t MockMtcAdaptCertCtrl(HITLS_Config *config, HITLS_CERT_X509 *cert,
     g_mockCertCtrlCalls++;
     if (cmd == CERT_CTRL_GET_SIGN_ALGO) {
         if (g_mockCertCtrlMode == 1) {
-            BSL_ERR_PUSH_ERROR(HITLS_CERT_SELF_ADAPT_ERR);
             return HITLS_CERT_SELF_ADAPT_ERR;
         }
         if (g_mockCertCtrlMode == 2 && output != NULL) {
@@ -5743,7 +5694,6 @@ static int32_t MockMtcProbeFailCertCtrl(HITLS_Config *config, HITLS_CERT_X509 *c
 {
     if (g_probeFailTargetCert != NULL && cert == g_probeFailTargetCert && cmd == CERT_CTRL_GET_PUB_KEY) {
         g_probeFailCertHits++;
-        BSL_ERR_PUSH_ERROR(HITLS_CERT_SELF_ADAPT_ERR);
         return HITLS_CERT_CTRL_ERR_GET_PUB_KEY;
     }
 #ifdef HITLS_TLS_FEATURE_PROVIDER
@@ -5760,7 +5710,6 @@ static int32_t MockMtcProbeFailKeyCtrl(HITLS_Config *config, HITLS_CERT_Key *key
 {
     if (g_probeFailTargetKey != NULL && key == g_probeFailTargetKey && cmd == CERT_KEY_CTRL_GET_SECBITS) {
         g_probeFailKeyHits++;
-        BSL_ERR_PUSH_ERROR(HITLS_CERT_SELF_ADAPT_ERR);
         return HITLS_CERT_SELF_ADAPT_ERR;
     }
 #ifdef HITLS_TLS_FEATURE_PROVIDER
@@ -6129,10 +6078,9 @@ EXIT:
 *           2. C11 recv: parse a 2-cert CERT_Item chain [mtcLeaf, extraUntrustedCert] via SAL_CERT_ParseCertChain and
 *              verify via SAL_CERT_VerifyCertChain with KEEP_CERT_CHAIN enabled; confirm both peerCert->chain and
 *              PKI GET_CERT_CHAIN contain ONLY the 1 verified MTC leaf.
-*           3. C12 adapter boundary: verify certMgrCtx==NULL handling, third-party mock certCtrl returning error +
-*              pushing sentinel error produces false with ZERO error-stack noise, mock certCtrl returning
-*              CERT_SIG_SCHEME_MTC works on a tiny opaque non-X509 handle without unsafe casts, and mock certStoreCtrl
-*              (plus NULL certStoreCtrl in non-provider builds) rejects CERT_STORE_CTRL_SET_MTC_TRUST_STORE cleanly.
+*           3. C12 adapter boundary: verify certMgrCtx==NULL handling, certCtrl failure,
+*              CERT_SIG_SCHEME_MTC on an opaque handle, and that mock certStoreCtrl
+*              rejects CERT_STORE_CTRL_SET_MTC_TRUST_STORE cleanly.
 * @expect   C11 send/recv chain isolation and C12 adapter boundary checks all pass cleanly.
 @ */
 /* BEGIN_CASE */
@@ -6320,7 +6268,7 @@ void SDV_TLS13_MTC_C11_CHAIN_AND_C12_ADAPT_TC001(void)
     SAL_CERT_PairFree(rxCtx->config.tlsConfig.certMgrCtx, parsedPair);
     parsedPair = NULL;
 
-    /* 3. C12 adapter boundary: NULL certMgrCtx, opaque handle via certCtrl, zero error-stack noise, storeCtrl */
+    /* 3. C12 adapter boundary: NULL certMgrCtx, opaque handle via certCtrl, storeCtrl */
     c12Cfg = HITLS_CFG_NewTLS13Config();
     ASSERT_TRUE(c12Cfg != NULL);
     c12Ctx = HITLS_New(c12Cfg);
@@ -6342,56 +6290,25 @@ void SDV_TLS13_MTC_C11_CHAIN_AND_C12_ADAPT_TC001(void)
     c12Cfg->certMgrCtx = savedNullMgr;
     savedNullMgr = NULL;
 
-    /* 3b. Mock certCtrl: unsupported adapter error + pushed sentinel MUST return false with ZERO error-stack noise */
+    /* 3b. Reject an unsupported certificate adapter. */
 #ifdef HITLS_TLS_FEATURE_PROVIDER
     STUB_REPLACE(HITLS_X509_Adapt_CertCtrl, MockMtcAdaptCertCtrl);
 #else
     origCertCtrl = c12Cfg->certMgrCtx->method.certCtrl;
-    /* NULL certCtrl returns false cleanly with only HITLS_MTC_ERR_NOT_MTC_CERT pushed */
     c12Cfg->certMgrCtx->method.certCtrl = NULL;
-    TestErrClear();
     ASSERT_EQ(HITLS_CFG_SetMtcCertAndKey(c12Cfg, HITLS_MTC_CERT_MODE_STANDALONE,
         (HITLS_CERT_X509 *)&opaqueCert, (HITLS_CERT_Key *)&opaqueKey, NULL, 0, false), HITLS_MTC_ERR_NOT_MTC_CERT);
-    ASSERT_EQ(BSL_ERR_GetLastError(), HITLS_MTC_ERR_NOT_MTC_CERT);
-    ASSERT_TRUE(TestIsErrStackEmpty());
     c12Cfg->certMgrCtx->method.certCtrl = MockMtcAdaptCertCtrl;
 #endif
     g_mockCertCtrlMode = 1;
     g_mockCertCtrlCalls = 0u;
-    TestErrClear();
     ASSERT_EQ(HITLS_CFG_SetMtcCertAndKey(c12Cfg, HITLS_MTC_CERT_MODE_STANDALONE,
         (HITLS_CERT_X509 *)&opaqueCert, (HITLS_CERT_Key *)&opaqueKey, NULL, 0, false), HITLS_MTC_ERR_NOT_MTC_CERT);
     ASSERT_EQ(g_mockCertCtrlCalls, 1u);
-    ASSERT_EQ(BSL_ERR_GetLastError(), HITLS_MTC_ERR_NOT_MTC_CERT);
-    ASSERT_TRUE(TestIsErrStackEmpty());
 
-    /* Prior error on the stack MUST be preserved while certCtrl's internal sentinel error is discarded */
-    TestErrClear();
-    BSL_ERR_PUSH_ERROR(HITLS_INVALID_INPUT);
-    ASSERT_EQ(HITLS_CFG_SetMtcCertAndKey(c12Cfg, HITLS_MTC_CERT_MODE_STANDALONE,
-        (HITLS_CERT_X509 *)&opaqueCert, (HITLS_CERT_Key *)&opaqueKey, NULL, 0, false), HITLS_MTC_ERR_NOT_MTC_CERT);
-    ASSERT_EQ(BSL_ERR_GetLastError(), HITLS_MTC_ERR_NOT_MTC_CERT);
-    ASSERT_EQ(BSL_ERR_GetLastError(), HITLS_INVALID_INPUT);
-    ASSERT_TRUE(TestIsErrStackEmpty());
-
-    /* Caller's outer BSL_ERR_SetMark MUST NOT be consumed by SAL_CERT_IsMtcCertificate */
-    TestErrClear();
-    BSL_ERR_PUSH_ERROR(HITLS_INVALID_INPUT);
-    ASSERT_EQ(BSL_ERR_SetMark(), BSL_SUCCESS);
-    ASSERT_EQ(HITLS_CFG_SetMtcCertAndKey(c12Cfg, HITLS_MTC_CERT_MODE_STANDALONE,
-        (HITLS_CERT_X509 *)&opaqueCert, (HITLS_CERT_Key *)&opaqueKey, NULL, 0, false), HITLS_MTC_ERR_NOT_MTC_CERT);
-    ASSERT_EQ(BSL_ERR_PeekLastError(), HITLS_MTC_ERR_NOT_MTC_CERT);
-    ASSERT_EQ(BSL_ERR_PopToMark(), BSL_SUCCESS);
-    ASSERT_EQ(BSL_ERR_GetLastError(), HITLS_INVALID_INPUT);
-    ASSERT_TRUE(TestIsErrStackEmpty());
-
-    /* 3c. Mock certCtrl returning CERT_SIG_SCHEME_MTC on opaque non-X509 handle advances past NOT_MTC_CERT
-     *     and also preserves caller's outer BSL_ERR_SetMark */
+    /* 3c. Accept the MTC signature scheme on an opaque handle. */
     g_mockCertCtrlMode = 2;
     g_mockCertCtrlCalls = 0u;
-    TestErrClear();
-    BSL_ERR_PUSH_ERROR(HITLS_INVALID_INPUT);
-    ASSERT_EQ(BSL_ERR_SetMark(), BSL_SUCCESS);
 #ifdef HITLS_TLS_FEATURE_SECURITY
     ASSERT_EQ(HITLS_CFG_SetMtcCertAndKey(c12Cfg, HITLS_MTC_CERT_MODE_STANDALONE,
         (HITLS_CERT_X509 *)&opaqueCert, (HITLS_CERT_Key *)&opaqueKey, NULL, 0, false),
@@ -6407,9 +6324,6 @@ void SDV_TLS13_MTC_C11_CHAIN_AND_C12_ADAPT_TC001(void)
     c12Cfg->certMgrCtx->method.checkPrivateKey = origCheckPrivKey;
     origCheckPrivKey = NULL;
 #endif
-    ASSERT_EQ(BSL_ERR_PopToMark(), BSL_SUCCESS);
-    ASSERT_EQ(BSL_ERR_GetLastError(), HITLS_INVALID_INPUT);
-    ASSERT_TRUE(TestIsErrStackEmpty());
 
 #ifdef HITLS_TLS_FEATURE_PROVIDER
     STUB_RESTORE(HITLS_X509_Adapt_CertCtrl);
@@ -6425,8 +6339,6 @@ void SDV_TLS13_MTC_C11_CHAIN_AND_C12_ADAPT_TC001(void)
 #else
     origCfgStoreCtrl = c12Cfg->certMgrCtx->method.certStoreCtrl;
     origCtxStoreCtrl = c12Ctx->config.tlsConfig.certMgrCtx->method.certStoreCtrl;
-    c12Cfg->certMgrCtx->method.certStoreCtrl = NULL;
-    ASSERT_EQ(HITLS_CFG_SetMtcTrustStore(c12Cfg, NULL), HITLS_UNREGISTERED_CALLBACK);
     c12Cfg->certMgrCtx->method.certStoreCtrl = MockMtcAdaptStoreCtrl;
     c12Ctx->config.tlsConfig.certMgrCtx->method.certStoreCtrl = MockMtcAdaptStoreCtrl;
 #endif
@@ -6437,8 +6349,7 @@ void SDV_TLS13_MTC_C11_CHAIN_AND_C12_ADAPT_TC001(void)
     STUB_RESTORE(HITLS_X509_Adapt_StoreCtrl);
 #endif
 
-    /* 3e. P2-02 silent probe error-stack & outer-mark preservation when landmark candidate fails
-     *     CERT_CTRL_GET_PUB_KEY (or CERT_KEY_CTRL_GET_SECBITS) and standalone succeeds. */
+    /* 3e. Select the standalone certificate if the landmark candidate fails. */
     static const uint8_t reqBothLmAndSa[] = {
         0x09u, 0x82u, 0xdbu, 0x4eu, 0x03u, 0x01u, 0x03u, 0x02u, 0x01u, 0x2au,
         0x06u, 0x82u, 0xdbu, 0x4eu, 0x03u, 0x01u, 0x03u
@@ -6478,11 +6389,6 @@ void SDV_TLS13_MTC_C11_CHAIN_AND_C12_ADAPT_TC001(void)
         }
 #endif
         ASSERT_EQ(FRAME_CreateConnection(client, server, false, TRY_RECV_CLIENT_HELLO), HITLS_SUCCESS);
-        TestErrClear();
-        BSL_ERR_PUSH_ERROR(HITLS_INVALID_INPUT);
-        ASSERT_EQ(BSL_ERR_SetMark(), BSL_SUCCESS);
-        /* Drive server through ClientHello -> HS_SelectCertByInfo -> ProbeUsableMtcSlots -> ServerFlight
-         * before client cert verify runs (cCfg uses VerifyNone, whose verify-fail pushes on the client). */
         int32_t accRet = HITLS_Accept(server->ssl);
         ASSERT_TRUE(accRet == HITLS_SUCCESS || accRet == HITLS_REC_NORMAL_RECV_BUF_EMPTY ||
             accRet == HITLS_REC_NORMAL_IO_BUSY);
@@ -6504,12 +6410,6 @@ void SDV_TLS13_MTC_C11_CHAIN_AND_C12_ADAPT_TC001(void)
             ASSERT_TRUE(g_probeFailKeyHits > 0u);
         }
         ASSERT_TRUE(server->ssl->negotiatedInfo.useMtc && !server->ssl->negotiatedInfo.useLandmark);
-        /* Zero probe noise left on stack and caller's outer mark remains intact across server cert selection */
-        ASSERT_EQ(BSL_ERR_PeekLastError(), HITLS_INVALID_INPUT);
-        BSL_ERR_PUSH_ERROR(HITLS_CERT_ERR_SELECT_CERTIFICATE);
-        ASSERT_EQ(BSL_ERR_PopToMark(), BSL_SUCCESS);
-        ASSERT_EQ(BSL_ERR_GetLastError(), HITLS_INVALID_INPUT);
-        ASSERT_TRUE(TestIsErrStackEmpty());
 
         ASSERT_EQ(FRAME_CreateConnection(client, server, false, HS_STATE_BUTT), HITLS_SUCCESS);
         ASSERT_EQ(HITLS_GetMtcNegotiatedInfo(server->ssl, &useMtc, &useLandmark), HITLS_SUCCESS);

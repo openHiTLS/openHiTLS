@@ -38,7 +38,6 @@
 #include "bsl_asn1.h"
 #include "bsl_bytes.h"
 #include "bsl_der_internal.h"
-#include "bsl_err_internal.h"
 #include "bsl_obj.h"
 #include "hitls_pki_errno.h"
 #include "hitls_pki_mtc.h"
@@ -1251,43 +1250,6 @@ static void AppMtcInspectSubjectDn(const uint8_t *dnDer, uint32_t dnDerLen,
     }
 }
 
-typedef struct {
-    uint64_t entryId;
-    bool valid;
-} AppErrSnapshot;
-
-static void AppErrSnapshotSave(AppErrSnapshot *snap)
-{
-    if (snap == NULL) {
-        return;
-    }
-    snap->entryId = 0;
-    snap->valid = false;
-#ifdef HITLS_BSL_ERR
-    int32_t err = BSL_ERR_PeekLastErrorWithId(&snap->entryId);
-    snap->valid = (err == BSL_SUCCESS || snap->entryId != 0u);
-#endif
-}
-
-static void AppErrSnapshotRestore(const AppErrSnapshot *snap)
-{
-    if (snap == NULL || !snap->valid) {
-        return;
-    }
-#ifdef HITLS_BSL_ERR
-    uint64_t prevId = UINT64_MAX;
-    for (;;) {
-        uint64_t curId = 0;
-        int32_t curErr = BSL_ERR_PeekLastErrorWithId(&curId);
-        if (curErr == BSL_SUCCESS || curId == 0u || curId <= snap->entryId || curId >= prevId) {
-            break;
-        }
-        prevId = curId;
-        (void)BSL_ERR_GetLastError();
-    }
-#endif
-}
-
 static int32_t ClassifyMtcCaCert(HITLS_X509_Cert *caCert, bool *isMtcCa,
     uint8_t *caIdOut, uint32_t caIdOutCap, uint32_t *caIdOutLen)
 {
@@ -1307,26 +1269,11 @@ static int32_t ClassifyMtcCaCert(HITLS_X509_Cert *caCert, bool *isMtcCa,
         HITLS_X509_ExtGeneric ext = {0};
         ext.oid.data = (uint8_t *)mtcCaOid->octs;
         ext.oid.dataLen = mtcCaOid->octetLen;
-        AppErrSnapshot extSnap;
-        AppErrSnapshotSave(&extSnap);
-#ifdef HITLS_BSL_ERR
-        bool extSuppressed = BSL_ERR_PushSuppressBegin();
-#endif
         int32_t extRet = HITLS_X509_CertCtrl(caCert, HITLS_X509_EXT_GET_GENERIC, &ext, sizeof(ext));
-#ifdef HITLS_BSL_ERR
-        BSL_ERR_PushSuppressEnd(extSuppressed);
-#endif
         if (extRet == HITLS_PKI_SUCCESS) {
             BSL_SAL_FREE(ext.value.data);
             *isMtcCa = true;
-        } else if (extRet == HITLS_X509_ERR_EXT_NOT_FOUND) {
-            AppErrSnapshotRestore(&extSnap);
-        } else {
-#ifdef HITLS_BSL_ERR
-            if (extSuppressed) {
-                BSL_ERR_PUSH_ERROR(extRet);
-            }
-#endif
+        } else if (extRet != HITLS_X509_ERR_EXT_NOT_FOUND) {
             return extRet;
         }
     }
@@ -1396,6 +1343,20 @@ static const uint8_t *AppMtcMemFind(const uint8_t *hay, uint32_t hayLen, const c
         }
     }
     return NULL;
+}
+
+static uint32_t AppMtcCountPemCerts(const uint8_t *data, uint32_t len)
+{
+    static const char header[] = "-----BEGIN CERTIFICATE-----";
+    uint32_t count = 0;
+    const uint8_t *match;
+    while ((match = AppMtcMemFind(data, len, header)) != NULL) {
+        uint32_t consumed = (uint32_t)(match - data) + sizeof(header) - 1u;
+        data += consumed;
+        len -= consumed;
+        count++;
+    }
+    return count;
 }
 
 typedef struct {
@@ -2646,19 +2607,18 @@ int32_t ConfigureMtcClient(HITLS_Config *config, const char *caFile, const char 
             ret = (ret != BSL_SUCCESS) ? ret : HITLS_APP_LOAD_CERT_FAIL;
             goto CLEANUP;
         }
-        bool hasCertPem = (AppMtcMemFind(caRaw, caRawLen, "-----BEGIN CERTIFICATE-----") != NULL);
+        uint32_t totalCertCount = AppMtcCountPemCerts(caRaw, caRawLen);
         BSL_Buffer caEncode = {caRaw, caRawLen};
 
-        if (hasCertPem) {
+        if (totalCertCount != 0) {
             ret = HITLS_X509_ProviderCertParseBundleBuff(LIBCTX_FROM_CONFIG(config), ATTRIBUTE_FROM_CONFIG(config),
                 "PEM", &caEncode, &caCertList);
             BSL_SAL_FREE(caRaw);
-            if (ret != HITLS_PKI_SUCCESS || caCertList == NULL || BSL_LIST_COUNT(caCertList) == 0) {
-                AppPrintError("MTC client: failed to load CA certificate %s (0x%x)\n", caFile, ret);
+            if (ret != HITLS_PKI_SUCCESS || (uint32_t)BSL_LIST_COUNT(caCertList) != totalCertCount) {
                 ret = (ret != HITLS_PKI_SUCCESS) ? ret : HITLS_APP_LOAD_CERT_FAIL;
+                AppPrintError("MTC client: failed to load CA certificate %s (0x%x)\n", caFile, ret);
                 goto CLEANUP;
             }
-            uint32_t totalCertCount = (uint32_t)BSL_LIST_COUNT(caCertList);
             x509Cas = (HITLS_X509_Cert **)BSL_SAL_Calloc(totalCertCount, sizeof(HITLS_X509_Cert *));
             registeredCas = (AppMtcRegisteredCa *)BSL_SAL_Calloc(totalCertCount, sizeof(AppMtcRegisteredCa));
             if (x509Cas == NULL || registeredCas == NULL) {

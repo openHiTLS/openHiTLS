@@ -23,11 +23,6 @@
 #define HITLS_CERT_TYPE_H
 
 #include <stdint.h>
-#if defined(__has_include)
-#if __has_include("hitls_feature_config.h")
-#include "hitls_feature_config.h"
-#endif
-#endif
 #include "bsl_obj.h"
 #include "bsl_types.h"
 
@@ -116,13 +111,11 @@ typedef enum {
     CERT_STORE_CTRL_ADD_URI_ID,             /**< Add the certificate URI-ID. */
     CERT_STORE_CTRL_SET_SRV_ID,             /**< Set the certificate SRV-ID. */
     CERT_STORE_CTRL_ADD_SRV_ID,             /**< Add the certificate SRV-ID. */
-#ifdef HITLS_TLS_MTC
     CERT_STORE_CTRL_SET_MTC_TRUST_STORE,    /**< Invoked by HITLS_CFG_SetMtcTrustStore / HITLS_SetMtcTrustStore
                                                 via certStoreCtrl to attach or clear an MTC trust store snapshot.
                                                 input: const HITLS_MTC_TrustStore * (or NULL to clear); output: NULL.
                                                 Adapters without MTC support return a non-zero error
                                                 (e.g. HITLS_CERT_SELF_ADAPT_ERR). */
-#endif
 
     CERT_CTRL_GET_ENCODE_LEN = 200,         /**< Obtain the length of the certificate code. */
     CERT_CTRL_GET_PUB_KEY,                  /**< Obtaining the Certificate Public Key (Release Required). */
@@ -203,7 +196,6 @@ typedef enum {
     TLS_CERT_KEY_TYPE_ML_DSA = BSL_CID_ML_DSA,
 } HITLS_CERT_KeyType;
 
-#ifdef HITLS_TLS_MTC
 #ifndef HITLS_MTC_TRUST_STORE_TYPEDEF
 #define HITLS_MTC_TRUST_STORE_TYPEDEF
 /**
@@ -221,7 +213,6 @@ typedef enum {
     HITLS_MTC_CERT_MODE_STANDALONE = 0, /**< Standalone (cosigner-verified) MTC certificate */
     HITLS_MTC_CERT_MODE_LANDMARK = 1,   /**< Landmark-relative MTC certificate */
 } HITLS_MtcCertMode;
-#endif /* HITLS_TLS_MTC */
 
 /**
  * @ingroup hitls_cert_type
@@ -261,14 +252,12 @@ typedef enum {
     CERT_SIG_SCHEME_RSA_PSS_PSS_SHA256 = 0x0809,
     CERT_SIG_SCHEME_RSA_PSS_PSS_SHA384 = 0x080a,
     CERT_SIG_SCHEME_RSA_PSS_PSS_SHA512 = 0x080b,
-#ifdef HITLS_TLS_MTC
     /*
      * Non-wire certificate-signature sentinel returned by CERT_CTRL_GET_SIGN_ALGO when a
      * certificate carries id-alg-mtcProof. Never negotiated in TLS signature_algorithms
      * or CertificateVerify (which always negotiate from the leaf subject public key).
      */
     CERT_SIG_SCHEME_MTC = 0x0900,
-#endif
     /* ML-DSA algorithms */
     CERT_SIG_SCHEME_MLDSA44 = 0x0904,
     CERT_SIG_SCHEME_MLDSA65 = 0x0905,

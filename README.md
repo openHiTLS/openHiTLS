@@ -126,6 +126,8 @@ cmake .. -DHITLS_BUNDLE_LIB=ON
 cmake -S . -B build -DHITLS_BUILD_PROFILE=full -DHITLS_TLS_MTC=ON
 ```
   > **Experimental feature notice**: Merkle Tree Certificates (MTC, `draft-ietf-plants-merkle-tree-certs-09` with `draft-ietf-tls-trust-anchor-ids-08`) is an experimental feature that is disabled by default (`HITLS_TLS_MTC`, `HITLS_PKI_MTC`, and `HITLS_CRYPTO_MERKLE` are all `OFF`) and is **not yet supported for commercial/production use**. Public API/ABI and certificate, handshake, and session ticket formats are not guaranteed to be compatible across versions (standard X.509 TLS sessions remain compatible between `OFF` and `ON` builds of the same version). Passing `-DHITLS_TLS_MTC=ON` automatically enables the required dependencies (`HITLS_PKI_MTC`, `HITLS_CRYPTO_MERKLE`, and `HITLS_PKI_X509_CRT_AUTH`).
+  > To use MTC in TLS handshakes, build openHiTLS with `-DHITLS_TLS_MTC=ON`. If you only use the PKI MTC APIs, set `-DHITLS_PKI_MTC=ON`.
+
 
 More options are described in [Build Installation Guide](docs/en/4_User%20Guide/1_Build%20and%20Installation%20Guide.md)
 

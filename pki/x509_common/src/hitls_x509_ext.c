@@ -984,6 +984,7 @@ static int32_t ParseRelativeNameAsnItem(uint32_t layer, BSL_ASN1_Buffer *asn, vo
     }
     ret = BSL_LIST_AddElement(list, node, BSL_LIST_POS_END);
     if (ret != BSL_SUCCESS) {
+        BSL_ERR_PUSH_ERROR(ret);
         HITLS_X509_FreeNameNode(node);
         return ret;
     }
@@ -1180,6 +1181,7 @@ static int32_t ParseExKeyUsageList(uint32_t layer, BSL_ASN1_Buffer *asn, void *p
     buff->dataLen = asn->len;
     int32_t ret = BSL_LIST_AddElement(list, buff, BSL_LIST_POS_END);
     if (ret != BSL_SUCCESS) {
+        BSL_ERR_PUSH_ERROR(ret);
         BSL_SAL_Free(buff);
     }
     return ret;
@@ -1315,6 +1317,7 @@ static int32_t ParseCrlDpSeqOf(uint32_t layer, BSL_ASN1_Buffer *asn, void *param
     }
     ret = BSL_LIST_AddElement(list, point, BSL_LIST_POS_END);
     if (ret != BSL_SUCCESS) {
+        BSL_ERR_PUSH_ERROR(ret);
         FreeCrlDpPoint(point);
     }
     return ret;
@@ -1670,40 +1673,6 @@ static BSL_ASN1_TemplateItem g_x509ExtTempl[] = {
     {BSL_ASN1_TAG_OCTETSTRING, 0, 0},
 };
 
-typedef struct {
-    uint64_t entryId;
-    bool valid;
-} X509ExtErrSnapshot;
-
-static void X509ExtErrSave(X509ExtErrSnapshot *snap)
-{
-    snap->entryId = 0;
-    snap->valid = false;
-#ifdef HITLS_BSL_ERR
-    int32_t err = BSL_ERR_PeekLastErrorWithId(&snap->entryId);
-    snap->valid = (err == BSL_SUCCESS || snap->entryId != 0u);
-#endif
-}
-
-static void X509ExtErrRestore(const X509ExtErrSnapshot *snap)
-{
-    if (!snap->valid) {
-        return;
-    }
-#ifdef HITLS_BSL_ERR
-    uint64_t prevId = UINT64_MAX;
-    for (;;) {
-        uint64_t curId = 0;
-        int32_t curErr = BSL_ERR_PeekLastErrorWithId(&curId);
-        if (curErr == BSL_SUCCESS || curId == 0u || curId <= snap->entryId || curId >= prevId) {
-            break;
-        }
-        prevId = curId;
-        (void)BSL_ERR_GetLastError();
-    }
-#endif
-}
-
 int32_t HITLS_X509_ParseExtItem(BSL_ASN1_Buffer *extItem, HITLS_X509_ExtEntry *extEntry)
 {
     uint8_t *temp = extItem->buff;
@@ -1720,16 +1689,9 @@ int32_t HITLS_X509_ParseExtItem(BSL_ASN1_Buffer *extItem, HITLS_X509_ExtEntry *e
     }
     // extnid
     extEntry->extnId = asnArr[HITLS_X509_EXT_OID_IDX];
-    X509ExtErrSnapshot oidSnap;
-    X509ExtErrSave(&oidSnap);
-#ifdef HITLS_BSL_ERR
-    bool oidSuppressed = BSL_ERR_PushSuppressBegin();
-#endif
+    BSL_ERR_SET_MARK();
     extEntry->cid = BSL_OBJ_GetCidFromOidBuff(extEntry->extnId.buff, extEntry->extnId.len);
-#ifdef HITLS_BSL_ERR
-    BSL_ERR_PushSuppressEnd(oidSuppressed);
-#endif
-    X509ExtErrRestore(&oidSnap);
+    BSL_ERR_POP_TO_MARK();
     // critical
     if (asnArr[HITLS_X509_EXT_CRITICAL_IDX].tag == 0) {
         extEntry->critical = false;
@@ -1761,6 +1723,7 @@ static int32_t ParseExtAsnItem(BSL_ASN1_Buffer *asn, void *param, BSL_ASN1_List 
     HITLS_X509_ExtEntry extEntry = {0};
     int32_t ret = HITLS_X509_ParseExtItem(asn, &extEntry);
     if (ret != HITLS_PKI_SUCCESS) {
+        BSL_ERR_PUSH_ERROR(ret);
         return ret;
     }
 
@@ -1771,22 +1734,14 @@ static int32_t ParseExtAsnItem(BSL_ASN1_Buffer *asn, void *param, BSL_ASN1_List 
     }
 
     // Add the extension to list.
-    ret = HITLS_X509_AddListItemDefault(&extEntry, sizeof(HITLS_X509_ExtEntry), list);
+    ret =  HITLS_X509_AddListItemDefault(&extEntry, sizeof(HITLS_X509_ExtEntry), list);
     if (ret != HITLS_PKI_SUCCESS) {
+        BSL_ERR_PUSH_ERROR(ret);
         return ret;
     }
 
-    X509ExtErrSnapshot cidSnap;
-    X509ExtErrSave(&cidSnap);
-#ifdef HITLS_BSL_ERR
-    bool cidSuppressed = BSL_ERR_PushSuppressBegin();
-#endif
-    BslCid extCid = BSL_OBJ_GetCidFromOidBuff(extEntry.extnId.buff, extEntry.extnId.len);
-#ifdef HITLS_BSL_ERR
-    BSL_ERR_PushSuppressEnd(cidSuppressed);
-#endif
-    X509ExtErrRestore(&cidSnap);
-    switch (extCid) {
+    BSL_ERR_SET_MARK();
+    switch (BSL_OBJ_GetCidFromOidBuff(extEntry.extnId.buff, extEntry.extnId.len)) {
         case BSL_CID_CE_KEYUSAGE:
             return ParseExtKeyUsage(&extEntry, (HITLS_X509_CertExt *)ext->extData);
         case BSL_CID_CE_BASICCONSTRAINTS:
@@ -1800,6 +1755,7 @@ static int32_t ParseExtAsnItem(BSL_ASN1_Buffer *asn, void *param, BSL_ASN1_List 
             return ret;
         }
         default:
+            BSL_ERR_POP_TO_MARK();
             return HITLS_PKI_SUCCESS;
     }
 }
@@ -1828,20 +1784,10 @@ int32_t HITLS_X509_ParseExt(BSL_ASN1_Buffer *ext, HITLS_X509_Ext *certExt)
     uint8_t expTag[] = {BSL_ASN1_TAG_CONSTRUCTED | BSL_ASN1_TAG_SEQUENCE,
                         BSL_ASN1_TAG_CONSTRUCTED | BSL_ASN1_TAG_SEQUENCE};
     BSL_ASN1_DecodeListParam listParam = {2, expTag};
-#ifdef HITLS_BSL_ERR
-    uint64_t beforeErrId = 0;
-    (void)BSL_ERR_PeekLastErrorWithId(&beforeErrId);
-#endif
     int ret = BSL_ASN1_DecodeListItem(&listParam, ext, &ParseExtSeqof, certExt, certExt->extList);
     if (ret != BSL_SUCCESS) {
         BSL_LIST_DeleteAll(certExt->extList, NULL);
-#ifdef HITLS_BSL_ERR
-        uint64_t afterErrId = 0;
-        (void)BSL_ERR_PeekLastErrorWithId(&afterErrId);
-        if (afterErrId == beforeErrId) {
-            BSL_ERR_PUSH_ERROR(ret);
-        }
-#endif
+        BSL_ERR_PUSH_ERROR(ret);
         return ret;
     }
     certExt->flag |= HITLS_X509_EXT_FLAG_PARSE;

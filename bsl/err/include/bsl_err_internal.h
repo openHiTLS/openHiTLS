@@ -16,7 +16,6 @@
 #ifndef BSL_ERR_INTERNAL_H
 #define BSL_ERR_INTERNAL_H
 
-#include <stdbool.h>
 #include <stdint.h>
 #include "hitls_build.h"
 #include "bsl_err.h"
@@ -41,12 +40,6 @@ extern "C" {
  * @param lineNo [IN] Number of the line where the error occurs.
  */
 void BSL_ERR_PushError(int32_t err, const char *file, uint32_t lineNo);
-
-int32_t BSL_ERR_PeekLastErrorWithId(uint64_t *entryId);
-
-bool BSL_ERR_PushSuppressBegin(void);
-
-void BSL_ERR_PushSuppressEnd(bool active);
 
 /**
  * @ingroup bsl_err

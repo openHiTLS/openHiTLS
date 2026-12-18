@@ -23,13 +23,6 @@
 #define HITLS_DEBUG_H
 
 #include <stdint.h>
-#if defined(__has_include)
-#if __has_include("hitls_feature_config.h")
-#include "hitls_feature_config.h"
-#elif __has_include("../bsl/hitls_feature_config.h")
-#include "../bsl/hitls_feature_config.h"
-#endif
-#endif
 #include "hitls_type.h"
 
 #ifdef __cplusplus
@@ -167,10 +160,10 @@ int32_t HITLS_SetMsgCbArg(HITLS_Ctx *ctx, void *arg);
  */
 int32_t HITLS_CFG_SetMsgCbArg(HITLS_Config *config, void *arg);
 
-#ifdef HITLS_TLS_MSG_DUMP
 /**
  * @ingroup hitls_debug
  * @brief   Protocol message callback that formats TLS/DTLS handshake messages.
+ * @note    Build with HITLS_TLS_MSG_DUMP enabled to use this callback.
  *
  * Register via HITLS_SetMsgCb / HITLS_CFG_SetMsgCb to enable handshake message dumping
  * on a specific connection or configuration. Pass an optional FILE * stream via
@@ -186,7 +179,6 @@ int32_t HITLS_CFG_SetMsgCbArg(HITLS_Config *config, void *arg);
  */
 void HITLS_HsMsgDumpCb(int32_t writePoint, int32_t tlsVersion, int32_t contentType,
     const void *msg, uint32_t msgLen, HITLS_Ctx *ctx, void *arg);
-#endif /* HITLS_TLS_MSG_DUMP */
 
 #ifdef __cplusplus
 }

@@ -128,6 +128,8 @@ cmake .. -DHITLS_BUNDLE_LIB=ON
 cmake -S . -B build -DHITLS_BUILD_PROFILE=full -DHITLS_TLS_MTC=ON
 ```
   > **实验特性说明**：Merkle Tree Certificates（MTC，基于 `draft-ietf-plants-merkle-tree-certs-09` 与 `draft-ietf-tls-trust-anchor-ids-08`）当前为实验特性，默认关闭（`HITLS_TLS_MTC`、`HITLS_PKI_MTC` 与 `HITLS_CRYPTO_MERKLE` 均为 `OFF`），**暂不支持商用**。其公开 API/ABI 以及证书、握手和会话票据格式不保证跨版本兼容（同一版本下，普通 X.509 TLS 会话在默认关闭与开启 MTC 两档之间保持兼容）。传入 `-DHITLS_TLS_MTC=ON` 将自动联动开启所需依赖（`HITLS_PKI_MTC`、`HITLS_CRYPTO_MERKLE` 与 `HITLS_PKI_X509_CRT_AUTH`）。
+  > 在 TLS 握手中使用 MTC 时，构建 openHiTLS 需设置 `-DHITLS_TLS_MTC=ON`。仅使用 PKI 的 MTC 接口时，设置 `-DHITLS_PKI_MTC=ON` 即可。
+
 
 更多选项介绍可参考[构建安装指导](docs/zh/4_使用指南/1_构建及安装指导.md)
 

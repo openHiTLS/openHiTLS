@@ -467,6 +467,13 @@ foreach(test_suite ${TEST_FILES})
         endif()
     endif()
 
+    if(sdv_exe STREQUAL "test_suite_sdv_frame_tls_cm_1" AND
+       CUSTOM_CFLAGS MATCHES "(^|[ \t])-DHITLS_TLS_MTC(=|[ \t]|$)")
+        target_sources(${sdv_exe} PRIVATE
+            "${openHiTLS_SRC}/tls/handshake/parse/src/parse_extensions.c"
+            "${openHiTLS_SRC}/tls/cert/cert_adapt/cert_mtc_props.c")
+    endif()
+
     if(${sdv_exe} STREQUAL "test_suite_sdv_hs_msg_dump" AND
        CUSTOM_CFLAGS MATCHES "(^|[ \t])-DHITLS_TLS_MSG_DUMP(=|[ \t]|$)")
         target_sources(${sdv_exe} PRIVATE "${openHiTLS_SRC}/tls/handshake/common/src/hs_msg_dump.c")

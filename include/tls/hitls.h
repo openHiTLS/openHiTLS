@@ -20,11 +20,6 @@
 
 #include <stdint.h>
 #include <stddef.h>
-#if defined(__has_include)
-#if __has_include("hitls_feature_config.h")
-#include "hitls_feature_config.h"
-#endif
-#endif
 #include "hitls_type.h"
 #include "hitls_config.h"
 #include "hitls_cert_type.h"
@@ -2001,7 +1996,6 @@ typedef int32_t (*HITLS_REC_ReadCb)(HITLS_Ctx *ctx, uint8_t type, const uint8_t 
  */
 int32_t HITLS_REC_SetReadCb(HITLS_Ctx *ctx, HITLS_REC_ReadCb callback, void *arg);
 
-#ifdef HITLS_TLS_MTC
 /**
  * @ingroup tls
  * @brief   Configure the client's requested trust_anchors list on a specific TLS connection
@@ -2061,7 +2055,6 @@ int32_t HITLS_GetMtcNegotiatedInfo(const HITLS_Ctx *ctx, bool *useMtc, bool *use
  * @retval  HITLS_NULL_INPUT if ctx, ids, or idsLen is NULL
  */
 int32_t HITLS_GetPeerTrustAnchorIds(const HITLS_Ctx *ctx, const uint8_t **ids, uint32_t *idsLen);
-#endif /* HITLS_TLS_MTC */
 
 #ifdef __cplusplus
 }

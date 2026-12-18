@@ -547,20 +547,10 @@ static int32_t X509_CopyStringList(BslList *dst, const BslList *src)
             BSL_ERR_PUSH_ERROR(BSL_MALLOC_FAIL);
             return BSL_MALLOC_FAIL;
         }
-#ifdef HITLS_BSL_ERR
-        uint64_t beforeErrId = 0;
-        (void)BSL_ERR_PeekLastErrorWithId(&beforeErrId);
-#endif
         int32_t ret = BSL_LIST_AddElement(dst, copy, BSL_LIST_POS_END);
         if (ret != BSL_SUCCESS) {
             BSL_SAL_Free(copy);
-#ifdef HITLS_BSL_ERR
-            uint64_t afterErrId = 0;
-            (void)BSL_ERR_PeekLastErrorWithId(&afterErrId);
-            if (afterErrId == beforeErrId) {
-                BSL_ERR_PUSH_ERROR(ret);
-            }
-#endif
+            BSL_ERR_PUSH_ERROR(ret);
             return ret;
         }
     }
@@ -604,6 +594,7 @@ static int32_t X509_SetVerifyHost(HITLS_X509_StoreCtx *storeCtx, const char *hos
     int32_t ret = BSL_LIST_AddElement(storeCtx->verifyParam.hostnames, tmp, BSL_LIST_POS_END);
     if (ret != BSL_SUCCESS) {
         BSL_SAL_Free(tmp);
+        BSL_ERR_PUSH_ERROR(ret);
         return ret;
     }
     return HITLS_PKI_SUCCESS;
@@ -639,6 +630,7 @@ static int32_t X509_AddVerifyString(BslList **list, const char *val)
     int32_t ret = BSL_LIST_AddElement(*list, tmp, BSL_LIST_POS_END);
     if (ret != BSL_SUCCESS) {
         BSL_SAL_Free(tmp);
+        BSL_ERR_PUSH_ERROR(ret);
         return ret;
     }
     return HITLS_PKI_SUCCESS;
@@ -971,6 +963,7 @@ static int32_t X509_AddCertToChain(HITLS_X509_List *chain, HITLS_X509_Cert *cert
     if (ret != BSL_SUCCESS) {
         /* Drop the chain reference if the append fails. */
         HITLS_X509_CertFree(cert);
+        BSL_ERR_PUSH_ERROR(ret);
     }
     return ret;
 }
@@ -1544,6 +1537,7 @@ static BslList *X509_AppendIssuerToRelativeName(BslList *relativeName, BslList *
         if (ret != BSL_SUCCESS) {
             BSL_SAL_Free(dupNode);
             BSL_LIST_FREE(completeName, NULL);
+            BSL_ERR_PUSH_ERROR(ret);
             return NULL;
         }
     }
@@ -3307,6 +3301,7 @@ ERR:
     return NULL;
 }
 
+#ifdef HITLS_PKI_MTC
 int32_t HITLS_X509_StoreCtxDetachStore(HITLS_X509_StoreCtx *storeCtx)
 {
     if (storeCtx == NULL || storeCtx->store == NULL) {
@@ -3323,5 +3318,6 @@ int32_t HITLS_X509_StoreCtxDetachStore(HITLS_X509_StoreCtx *storeCtx)
     HITLS_X509_StoreFree(oldStore);
     return HITLS_PKI_SUCCESS;
 }
+#endif
 
 #endif // HITLS_PKI_X509_VFY

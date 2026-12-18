@@ -24,11 +24,6 @@
 
 #include <stdbool.h>
 #include <stdint.h>
-#if defined(__has_include)
-#if __has_include("hitls_feature_config.h")
-#include "hitls_feature_config.h"
-#endif
-#endif
 
 #ifdef __cplusplus
 extern "C" {
@@ -770,12 +765,10 @@ typedef enum {
     /* RFC 6211 Section 2: id-aa-CMSAlgorithmProtection is 1.2.840.113549.1.9.52. */
     BSL_CID_PKCS9_AT_ALGORITHM_PROTECTION = 5400,
 
-#ifdef HITLS_PKI_MTC
     BSL_CID_MTC_PROOF = 5500,            /**< Identifies id-alg-mtcProof */
     BSL_CID_PE_MTC_CA_SHA256 = 5501,     /**< Identifies id-pe-mtcCertificationAuthority-SHA256 */
     BSL_CID_RDNA_TRUST_ANCHOR_ID = 5502, /**< Identifies id-rdna-trustAnchorID */
     BSL_CID_ALG_UNSIGNED = 5503,         /**< Identifies RFC 9925 id-alg-unsigned */
-#endif
 
     BSL_CID_MAX = 5504,
     BSL_CID_EXTEND = 0x60000000,

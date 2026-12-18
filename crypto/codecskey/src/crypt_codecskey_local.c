@@ -1594,6 +1594,7 @@ int32_t CRYPT_EAL_ParseAsn1SubPubkey(CRYPT_EAL_LibCtx *libctx, const char *attrN
     CRYPT_DECODE_SubPubkeyInfo subPubkeyInfo = {0};
     int32_t ret = CRYPT_DECODE_SubPubkey(buff, buffLen, NULL, &subPubkeyInfo, isComplete);
     if (ret != CRYPT_SUCCESS) {
+        BSL_ERR_PUSH_ERROR(ret);
         return ret;
     }
     return ParseSubPubkeyAsn1(libctx, attrName, &subPubkeyInfo, (CRYPT_EAL_PkeyCtx **)ealPubKey);

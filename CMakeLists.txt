@@ -106,16 +106,8 @@ if(HITLS_BUILD_GEN_INFO)
 endif()
 
 # Install public headers
-if(HITLS_PKI_MTC)
-    install(DIRECTORY ${CMAKE_SOURCE_DIR}/include/
-        DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/hitls
-        FILES_MATCHING PATTERN "*.h")
-else()
-    install(DIRECTORY ${CMAKE_SOURCE_DIR}/include/
-        DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/hitls
-        FILES_MATCHING
-        PATTERN "hitls_pki_mtc.h" EXCLUDE
-        PATTERN "*.h")
-endif()
+install(DIRECTORY ${CMAKE_SOURCE_DIR}/include/
+    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/hitls
+    FILES_MATCHING PATTERN "*.h")
 install(FILES ${CMAKE_BINARY_DIR}/config/hitls_feature_config.h
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/hitls/bsl)

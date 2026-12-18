@@ -24,11 +24,6 @@
 
 #include <stdbool.h>
 #include <stdint.h>
-#if defined(__has_include)
-#if __has_include("hitls_feature_config.h")
-#include "hitls_feature_config.h"
-#endif
-#endif
 #include "hitls_type.h"
 #include "hitls_crypt_type.h"
 #include "hitls_cert_type.h"
@@ -1872,7 +1867,6 @@ int32_t HITLS_CFG_SetDtlsCidSupport(HITLS_Config *config, bool support);
  */
 int32_t HITLS_CFG_GetDtlsCidSupport(const HITLS_Config *config, bool *isSupport);
 
-#ifdef HITLS_TLS_MTC
 /**
  * @ingroup hitls_config
  * @brief   Enable or disable MTC (Merkle Tree Certificate) support.
@@ -1914,7 +1908,6 @@ int32_t HITLS_CFG_GetMtcSupport(const HITLS_Config *config, bool *enable);
  * @retval  For other error codes, see hitls_error.h.
  */
 int32_t HITLS_CFG_SetRequestedTrustAnchorIds(HITLS_Config *config, const uint8_t *ids, uint32_t idsLen);
-#endif /* HITLS_TLS_MTC */
 
 #ifdef __cplusplus
 }

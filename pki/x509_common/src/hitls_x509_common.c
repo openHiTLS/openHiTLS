@@ -55,6 +55,7 @@ int32_t HITLS_X509_AddDnNameLayer1(BslList *name)
     node->layer = 1;
     int32_t ret = BSL_LIST_AddElement(name, node, BSL_LIST_POS_END);
     if (ret != BSL_SUCCESS) {
+        BSL_ERR_PUSH_ERROR(ret);
         HITLS_X509_FreeNameNode(node);
     }
     return ret;
@@ -69,6 +70,7 @@ int32_t HITLS_X509_AddListItemDefault(void *item, uint32_t len, BSL_ASN1_List *l
     }
     int32_t ret = BSL_LIST_AddElement(list, node, BSL_LIST_POS_END);
     if (ret != BSL_SUCCESS) {
+        BSL_ERR_PUSH_ERROR(ret);
         BSL_SAL_Free(node);
     }
     return ret;
@@ -166,6 +168,7 @@ int32_t HITLS_X509_ParseSignAlgInfo(BSL_ASN1_Buffer *algId, BSL_ASN1_Buffer *par
 #ifdef HITLS_CRYPTO_RSA
         ret = CRYPT_EAL_ParseRsaPssAlgParam(param, &x509Alg->rsaPssParam);
         if (ret != BSL_SUCCESS) {
+            BSL_ERR_PUSH_ERROR(ret);
             return ret;
         }
 #else
@@ -331,20 +334,9 @@ int32_t HITLS_X509_ParseNameList(BSL_ASN1_Buffer *name, BSL_ASN1_List *list)
 {
     uint8_t expTag[] = {BSL_ASN1_TAG_CONSTRUCTED | BSL_ASN1_TAG_SET, BSL_ASN1_TAG_CONSTRUCTED | BSL_ASN1_TAG_SEQUENCE};
     BSL_ASN1_DecodeListParam listParam = {2, expTag};
-#ifdef HITLS_BSL_ERR
-    uint64_t beforeErrId = 0;
-    (void)BSL_ERR_PeekLastErrorWithId(&beforeErrId);
-#endif
     int32_t ret = BSL_ASN1_DecodeListItem(&listParam, name, HITLS_X509_ParseListAsnItem, NULL, list);
     if (ret != BSL_SUCCESS) {
         BSL_LIST_DeleteAll(list, (BSL_LIST_PFUNC_FREE)HITLS_X509_FreeParsedNameNode);
-#ifdef HITLS_BSL_ERR
-        uint64_t afterErrId = 0;
-        (void)BSL_ERR_PeekLastErrorWithId(&afterErrId);
-        if (afterErrId == beforeErrId) {
-            BSL_ERR_PUSH_ERROR(ret);
-        }
-#endif
     }
     return ret;
 }
@@ -618,11 +610,13 @@ static int32_t X509_ParseAndAddRes(CRYPT_EAL_LibCtx *libCtx, const char *attrNam
     int32_t ret = parseFun->asn1Parse(asn1Buf->data, asn1Buf->dataLen, res);
     if (ret != HITLS_PKI_SUCCESS) {
         parseFun->x509Free(res); // The asn1Buf.data is taken over by res->rawData.
+        BSL_ERR_PUSH_ERROR(ret);
         return ret;
     }
     ret = BSL_LIST_AddElement(list, res, BSL_LIST_POS_END);
     if (ret != BSL_SUCCESS) {
         parseFun->x509Free(res);
+        BSL_ERR_PUSH_ERROR(ret);
         return ret;
     }
     return HITLS_PKI_SUCCESS;
@@ -637,13 +631,11 @@ static int32_t HITLS_X509_ParseAsn1(CRYPT_EAL_LibCtx *libCtx, const char *attrNa
         uint32_t elemLen = dataLen;
         int32_t ret = BSL_ASN1_GetCompleteLen(data, &elemLen);
         if (ret != BSL_SUCCESS) {
-            BSL_ERR_PUSH_ERROR(ret);
             return ret;
         }
         BSL_Buffer asn1Buf = {data, elemLen};
         asn1Buf.data = BSL_SAL_Dump(data, elemLen);
         if (asn1Buf.data == NULL) {
-            BSL_ERR_PUSH_ERROR(BSL_DUMP_FAIL);
             return BSL_DUMP_FAIL;
         }
         ret = X509_ParseAndAddRes(libCtx, attrName, &asn1Buf, parseFun, list);
@@ -657,57 +649,6 @@ static int32_t HITLS_X509_ParseAsn1(CRYPT_EAL_LibCtx *libCtx, const char *attrNa
 }
 
 #ifdef HITLS_BSL_PEM
-typedef struct {
-    uint64_t entryId;
-    bool valid;
-} X509PemErrSnapshot;
-
-static void X509PemErrSave(X509PemErrSnapshot *snap)
-{
-    snap->entryId = 0;
-    snap->valid = false;
-#ifdef HITLS_BSL_ERR
-    int32_t err = BSL_ERR_PeekLastErrorWithId(&snap->entryId);
-    snap->valid = (err == BSL_SUCCESS || snap->entryId != 0u);
-#endif
-}
-
-static void X509PemErrRestore(const X509PemErrSnapshot *snap)
-{
-    if (!snap->valid) {
-        return;
-    }
-#ifdef HITLS_BSL_ERR
-    uint64_t prevId = UINT64_MAX;
-    for (;;) {
-        uint64_t curId = 0;
-        int32_t curErr = BSL_ERR_PeekLastErrorWithId(&curId);
-        if (curErr == BSL_SUCCESS || curId == 0u || curId <= snap->entryId || curId >= prevId) {
-            break;
-        }
-        prevId = curId;
-        (void)BSL_ERR_GetLastError();
-    }
-#endif
-}
-
-static bool X509PemHasHeader(const char *buf, uint32_t bufLen, const char *head)
-{
-    if (buf == NULL || head == NULL) {
-        return false;
-    }
-    size_t headLen = strlen(head);
-    if (headLen == 0 || bufLen < headLen) {
-        return false;
-    }
-    for (uint32_t i = 0; i + headLen <= bufLen; i++) {
-        if (memcmp(buf + i, head, headLen) == 0) {
-            return true;
-        }
-    }
-    return false;
-}
-
 static int32_t HITLS_X509_ParsePem(CRYPT_EAL_LibCtx *libCtx, const char *attrName, const BSL_Buffer *encode,
     bool isCert, X509_ParseFuncCbk *parseFun, HITLS_X509_List *list)
 {
@@ -715,25 +656,13 @@ static int32_t HITLS_X509_ParsePem(CRYPT_EAL_LibCtx *libCtx, const char *attrNam
     uint32_t nextEncodeLen = encode->dataLen;
     BSL_PEM_Symbol symbol = {0};
     X509_GetPemSymbol(isCert, &symbol);
-    X509PemErrSnapshot errSnap;
-    X509PemErrSave(&errSnap);
+    BSL_ERR_SET_MARK();
     while (nextEncodeLen > 0) {
-        while (nextEncodeLen > 0 &&
-            (*nextEncode == ' ' || *nextEncode == '\t' || *nextEncode == '\r' || *nextEncode == '\n')) {
-            nextEncode++;
-            nextEncodeLen--;
-        }
-        if (nextEncodeLen == 0) {
-            break;
-        }
-        if (!X509PemHasHeader(nextEncode, nextEncodeLen, symbol.head)) {
-            break;
-        }
         BSL_Buffer asn1Buf = {0};
         int32_t ret = BSL_PEM_DecodePemToAsn1(&nextEncode, &nextEncodeLen, &symbol, &(asn1Buf.data),
             &(asn1Buf.dataLen));
         if (ret != BSL_SUCCESS) {
-            return ret;
+            break;
         }
         ret = X509_ParseAndAddRes(libCtx, attrName, &asn1Buf, parseFun, list);
         if (ret != HITLS_PKI_SUCCESS) { // asn1Buf.data has beed freed in X509_ParseAndAddRes.
@@ -744,7 +673,7 @@ static int32_t HITLS_X509_ParsePem(CRYPT_EAL_LibCtx *libCtx, const char *attrNam
         BSL_ERR_PUSH_ERROR(HITLS_X509_ERR_PARSE_NO_ELEMENT);
         return HITLS_X509_ERR_PARSE_NO_ELEMENT;
     }
-    X509PemErrRestore(&errSnap);
+    BSL_ERR_POP_TO_MARK();
     return HITLS_PKI_SUCCESS;
 }
 #endif // HITLS_BSL_PEM
@@ -786,6 +715,7 @@ int32_t HITLS_X509_ParseBundleBuff(void *libCtx, const char *attrName, int32_t f
     int32_t ret = HITLS_X509_ParseX509(libCtx, attrName, format, encode, isCert, cbk, tmpList);
     if (ret != HITLS_PKI_SUCCESS) {
         BSL_LIST_FREE(tmpList, (BSL_LIST_PFUNC_FREE)cbk->x509Free);
+        BSL_ERR_PUSH_ERROR(ret);
         return ret;
     }
     *list = tmpList;

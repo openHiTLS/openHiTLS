@@ -96,10 +96,6 @@
 #include "crypt_errno.h"
 #include "bsl_list.h"
 #include "hitls_cert.h"
-#include "parse_extensions_client.c"
-#include "parse_extensions_server.c"
-#include "parse_server_hello.c"
-#include "parse_client_hello.c"
 /* END_HEADER */
 
 /** @

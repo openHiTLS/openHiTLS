@@ -25,11 +25,6 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stddef.h>
-#if defined(__has_include)
-#if __has_include("hitls_feature_config.h")
-#include "hitls_feature_config.h"
-#endif
-#endif
 #include "hitls_type.h"
 #include "hitls_cert_type.h"
 #include "hitls_error.h"
@@ -1564,7 +1559,6 @@ int32_t HITLS_CFG_LoadVerifyDir(HITLS_Config *config, const char *path);
  */
 int32_t HITLS_CFG_LoadDefaultCAPath(HITLS_Config *config);
 
-#ifdef HITLS_TLS_MTC
 /**
  * @ingroup hitls_cert
  * @brief   Atomically load and validate an MTC server certificate, private key, mode, and
@@ -1740,7 +1734,6 @@ int32_t HITLS_CFG_SetMtcTrustStore(HITLS_Config *config, const HITLS_MTC_TrustSt
  * @retval  For other error codes, see hitls_error.h and hitls_pki_errno.h.
  */
 int32_t HITLS_SetMtcTrustStore(HITLS_Ctx *ctx, const HITLS_MTC_TrustStore *store);
-#endif /* HITLS_TLS_MTC */
 #ifdef __cplusplus
 }
 #endif

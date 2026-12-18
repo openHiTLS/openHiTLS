@@ -15,8 +15,6 @@
 
 /*
  * MTC TLS 1.3 three-way adaptive certificate selection demo.
- *
- * Usage: mtc_tls13_adaptive_demo [standalone_cert] [landmark_cert] [mtc_key] [x509_cert] [x509_key]
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -41,10 +39,12 @@
 #include "hitls_cert.h"
 #include "hitls_crypt_init.h"
 
+#define MTC_CERTS_PATH "../testdata/cert/mtc/"
+
 /* Inner RequestedTrustAnchorList blobs: {uint8 idLen, uint8 id[idLen]}* (no u16 outer prefix).
  * CA ID = 44494.3.1.3 -> 82 db 4e 03 01 03 (6 bytes). */
 static const uint8_t g_standaloneAnchorId[] = {0x06, 0x82, 0xdb, 0x4e, 0x03, 0x01, 0x03};
-/* Landmark group ID = caId || 2 || log=1 || landmark=42 (matches mtc_data/landmark_mtc.pem). */
+/* Landmark group ID = caId || 2 || log=1 || landmark=42 (matches landmark_mtc.pem). */
 static const uint8_t g_landmarkAnchorId[] = {0x09, 0x82, 0xdb, 0x4e, 0x03, 0x01, 0x03, 0x02, 0x01, 0x2a};
 
 typedef struct {
@@ -57,15 +57,7 @@ typedef struct {
     bool expectUseLandmark;
 } Scenario;
 
-typedef struct {
-    const char *standaloneCert;
-    const char *landmarkCert;
-    const char *mtcKey;
-    const char *x509Cert;
-    const char *x509Key;
-} CertPaths;
-
-static HITLS_Config *BuildServerConfig(const Scenario *sc, const CertPaths *cp)
+static HITLS_Config *BuildServerConfig(const Scenario *sc)
 {
     HITLS_Config *config = HITLS_CFG_NewTLS13Config();
     if (config == NULL) {
@@ -77,12 +69,12 @@ static HITLS_Config *BuildServerConfig(const Scenario *sc, const CertPaths *cp)
     }
 
     if (sc->serverLoadX509) {
-        int32_t xret = HITLS_CFG_LoadCertFile(config, cp->x509Cert, TLS_PARSE_FORMAT_PEM);
+        int32_t xret = HITLS_CFG_LoadCertFile(config, MTC_CERTS_PATH "x509.crt", TLS_PARSE_FORMAT_PEM);
         if (xret != HITLS_SUCCESS) {
             printf("  [SERVER] load X.509 cert failed: 0x%x\n", xret);
             goto ERR;
         }
-        xret = HITLS_CFG_LoadKeyFile(config, cp->x509Key, TLS_PARSE_FORMAT_PEM);
+        xret = HITLS_CFG_LoadKeyFile(config, MTC_CERTS_PATH "x509.key", TLS_PARSE_FORMAT_PEM);
         if (xret != HITLS_SUCCESS) {
             printf("  [SERVER] load X.509 key failed: 0x%x (%s)\n", xret,
                 (xret == HITLS_CFG_ERR_LOAD_KEY_FILE) ? "x509_key_load_fail" :
@@ -97,7 +89,8 @@ static HITLS_Config *BuildServerConfig(const Scenario *sc, const CertPaths *cp)
     }
     if (sc->serverLoadMtc) {
         int32_t mret = HITLS_CFG_LoadMtcCertAndKeyFile(config, HITLS_MTC_CERT_MODE_STANDALONE,
-            cp->standaloneCert, TLS_PARSE_FORMAT_PEM, cp->mtcKey, TLS_PARSE_FORMAT_PEM);
+            MTC_CERTS_PATH "standalone_mtc.pem", TLS_PARSE_FORMAT_PEM,
+            MTC_CERTS_PATH "mtc_server.key", TLS_PARSE_FORMAT_PEM);
         if (mret != HITLS_SUCCESS) {
             printf("  [SERVER] load MTC standalone cert/key failed: 0x%x (%s)\n", mret,
                 (mret == HITLS_CFG_ERR_LOAD_KEY_FILE) ? "key_load_fail" :
@@ -105,7 +98,8 @@ static HITLS_Config *BuildServerConfig(const Scenario *sc, const CertPaths *cp)
             goto ERR;
         }
         mret = HITLS_CFG_LoadMtcCertAndKeyFile(config, HITLS_MTC_CERT_MODE_LANDMARK,
-            cp->landmarkCert, TLS_PARSE_FORMAT_PEM, cp->mtcKey, TLS_PARSE_FORMAT_PEM);
+            MTC_CERTS_PATH "landmark_mtc.pem", TLS_PARSE_FORMAT_PEM,
+            MTC_CERTS_PATH "mtc_server.key", TLS_PARSE_FORMAT_PEM);
         if (mret != HITLS_SUCCESS) {
             printf("  [SERVER] load MTC landmark cert/key failed: 0x%x (%s)\n", mret,
                 (mret == HITLS_CFG_ERR_LOAD_KEY_FILE) ? "key_load_fail" :
@@ -321,10 +315,10 @@ static int AcceptWithChildWatch(int listenFd, pid_t childPid, bool *childReaped,
     return -1;
 }
 
-static int RunScenario(const Scenario *sc, const CertPaths *cp)
+static int RunScenario(const Scenario *sc)
 {
     printf("[SCENARIO] %s\n", sc->name);
-    HITLS_Config *serverConfig = BuildServerConfig(sc, cp);
+    HITLS_Config *serverConfig = BuildServerConfig(sc);
     if (serverConfig == NULL) {
         printf("  => FAIL (server config build failed)\n\n");
         return 1;
@@ -385,16 +379,8 @@ static int RunScenario(const Scenario *sc, const CertPaths *cp)
     return ok ? 0 : 1;
 }
 
-int main(int argc, char *argv[])
+int main(void)
 {
-    CertPaths cp = {
-        .standaloneCert = (argc > 1) ? argv[1] : "mtc_data/standalone_mtc.pem",
-        .landmarkCert = (argc > 2) ? argv[2] : "mtc_data/landmark_mtc.pem",
-        .mtcKey = (argc > 3) ? argv[3] : "mtc_data/mtc_server.key",
-        .x509Cert = (argc > 4) ? argv[4] : "mtc_data/x509.crt",
-        .x509Key = (argc > 5) ? argv[5] : "mtc_data/x509.key",
-    };
-
     setvbuf(stdout, NULL, _IONBF, 0);
     signal(SIGPIPE, SIG_IGN);
     if (CRYPT_EAL_Init(CRYPT_EAL_INIT_ALL) != 0 || HITLS_CertMethodInit() != HITLS_SUCCESS) {
@@ -414,7 +400,7 @@ int main(int argc, char *argv[])
 
     int failed = 0;
     for (size_t i = 0; i < sizeof(scenarios) / sizeof(scenarios[0]); i++) {
-        if (RunScenario(&scenarios[i], &cp) != 0) {
+        if (RunScenario(&scenarios[i]) != 0) {
             failed++;
         }
     }

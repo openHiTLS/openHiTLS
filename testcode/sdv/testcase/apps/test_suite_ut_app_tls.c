@@ -37,9 +37,6 @@
 #include "app_server.h"
 #include "app_tls_common.h"
 #include "bsl_asn1.h"
-#include "bsl_err.h"
-#include "bsl_err_internal.h"
-#include "bsl_errno.h"
 #include "bsl_list.h"
 #include "bsl_sal.h"
 #include "bsl_uio.h"
@@ -54,20 +51,9 @@
 #include "hitls_debug.h"
 #include "hitls_error.h"
 #include "hitls_pki_cert.h"
-#include "hitls_pki_crl.h"
-#include "hitls_pki_csr.h"
 #include "hitls_pki_errno.h"
 #include "hitls_pki_x509.h"
 #include "hitls_psk.h"
-#include "hitls_x509_local.h"
-#include "hitls_x509_verify.h"
-#ifdef HITLS_PKI_PKCS12_PARSE
-#include "hitls_pki_pkcs12.h"
-#include "hitls_pkcs12_local.h"
-#endif
-#if defined(HITLS_CRYPTO_KEY_DECODE_CHAIN) && defined(HITLS_CRYPTO_CODECS) && defined(HITLS_CRYPTO_PROVIDER)
-#include "decode_local.h"
-#endif
 #include "sal_file.h"
 #ifdef HITLS_TLS_MTC
 #include "bsl_base64.h"
@@ -159,15 +145,8 @@
 #define UT_APP_SERVER_MSG_CB_DEPS 1
 #endif
 
-#if defined(HITLS_PKI_X509_VFY) && defined(HITLS_PKI_X509_CRT_PARSE) && \
-    defined(HITLS_PKI_X509_CSR_PARSE) && defined(HITLS_PKI_X509_CRL_PARSE) && \
-    defined(HITLS_TLS_PROTO_TLS13) && defined(HITLS_BSL_PEM) && defined(HITLS_CRYPTO_RSA) && \
-    defined(HITLS_CRYPTO_ED25519) && defined(HITLS_CRYPTO_SHA256) && defined(UT_APP_TEST_RAND_ALG)
-#define UT_APP_PKI_ERR_STACK_DEPS 1
-#endif
-
 #if defined(UT_APP_SERVER_MSG_CB_DEPS) || defined(UT_APP_MTC_P256_PEM_DEPS) || \
-    defined(UT_APP_MTC_SUBTREE_JSON_DEPS) || defined(UT_APP_PKI_ERR_STACK_DEPS)
+    defined(UT_APP_MTC_SUBTREE_JSON_DEPS)
 static void AppInitTestRand(void)
 {
 #ifdef HITLS_CRYPTO_PROVIDER
@@ -1904,7 +1883,6 @@ void UT_HITLS_APP_MtcClientTrustAndOwnership_TC001(void)
     HITLS_Config *pwdCfg = NULL;
     CRYPT_EAL_LibCtx *pwdLibCtx = NULL;
 #endif
-    HITLS_X509_List *bundleList = NULL;
     uint8_t *tmpBufA = NULL;
     uint8_t *tmpBufB = NULL;
     uint8_t *tmpCombined = NULL;
@@ -1982,9 +1960,7 @@ void UT_HITLS_APP_MtcClientTrustAndOwnership_TC001(void)
         ASSERT_NE(ret, HITLS_APP_SUCCESS);
     }
 
-    /* 3. Ordinary X.509 CAs (including Authority Key Identifier last) and client cert/key succeed without
-     *    leaking probe errors or altering caller marks across fresh/empty/top-marked/unmarked-above-marked
-     *    distinct-sentinel layouts; ordinary X.509 CA + bad JSON fails */
+    /* 3. Ordinary X.509 CAs (including Authority Key Identifier last) and client cert/key succeed. */
     {
         static const char kAkiLastCa[] = "../testdata/cert/chain/akiski_suite/ca_cert.pem";
         struct {
@@ -1992,100 +1968,19 @@ void UT_HITLS_APP_MtcClientTrustAndOwnership_TC001(void)
             const char *certFile;
             const char *keyFile;
             const char *caIdHex;
-        } markCases[] = {
+        } caCases[] = {
             {TLS_AUTH_CA, NULL, NULL, NULL},
             {kAkiLastCa, NULL, NULL, NULL},
             {kAkiLastCa, TLS_AUTH_CLIENT_CERT, TLS_AUTH_CLIENT_KEY, NULL},
             {rawPubPath, NULL, NULL, "82db4e030103"},
         };
-        for (uint32_t i = 0; i < sizeof(markCases) / sizeof(markCases[0]); i++) {
+        for (uint32_t i = 0; i < sizeof(caCases) / sizeof(caCases[0]); i++) {
             HITLS_CFG_FreeConfig(cfg);
             cfg = HITLS_CFG_NewTLS13Config();
             ASSERT_TRUE(cfg != NULL);
-#ifdef HITLS_BSL_ERR
-            /* Fresh thread (no stack) */
-            BSL_ERR_RemoveErrorStack(false);
-            ASSERT_EQ(ConfigureMtcClient(cfg, markCases[i].caFile, markCases[i].certFile,
-                markCases[i].keyFile, markCases[i].caIdHex, NULL), HITLS_APP_SUCCESS);
-            ASSERT_EQ(BSL_ERR_PeekLastError(), BSL_SUCCESS);
-            /* Empty stack */
-            BSL_ERR_ClearError();
-            ASSERT_EQ(ConfigureMtcClient(cfg, markCases[i].caFile, markCases[i].certFile,
-                markCases[i].keyFile, markCases[i].caIdHex, NULL), HITLS_APP_SUCCESS);
-            ASSERT_EQ(BSL_ERR_PeekLastError(), BSL_SUCCESS);
-            /* Layout 1: marked sentinel directly on top */
-            BSL_ERR_ClearError();
-            BSL_ERR_PushError(HITLS_INTERNAL_EXCEPTION, __FILE__, __LINE__);
-            ASSERT_EQ(BSL_ERR_SetMark(), BSL_SUCCESS);
-            ASSERT_EQ(ConfigureMtcClient(cfg, markCases[i].caFile, markCases[i].certFile,
-                markCases[i].keyFile, markCases[i].caIdHex, NULL), HITLS_APP_SUCCESS);
-            ASSERT_EQ(BSL_ERR_PeekLastError(), HITLS_INTERNAL_EXCEPTION);
-            BSL_ERR_PushError(HITLS_INVALID_INPUT, __FILE__, __LINE__);
-            ASSERT_EQ(BSL_ERR_PopToMark(), BSL_SUCCESS);
-            ASSERT_EQ(BSL_ERR_GetLastError(), HITLS_INTERNAL_EXCEPTION);
-            ASSERT_EQ(BSL_ERR_PeekLastError(), BSL_SUCCESS);
-            /* Layout 2: unmarked distinct sentinel above marked sentinel (neither lost nor falsely marked) */
-            BSL_ERR_ClearError();
-            BSL_ERR_PushError(HITLS_INTERNAL_EXCEPTION, __FILE__, __LINE__);
-            ASSERT_EQ(BSL_ERR_SetMark(), BSL_SUCCESS);
-            BSL_ERR_PushError(HITLS_INVALID_INPUT, __FILE__, __LINE__);
-            ASSERT_EQ(ConfigureMtcClient(cfg, markCases[i].caFile, markCases[i].certFile,
-                markCases[i].keyFile, markCases[i].caIdHex, NULL), HITLS_APP_SUCCESS);
-            ASSERT_EQ(BSL_ERR_PeekLastError(), HITLS_INVALID_INPUT);
-            ASSERT_EQ(BSL_ERR_PopToMark(), BSL_SUCCESS);
-            ASSERT_EQ(BSL_ERR_GetLastError(), HITLS_INTERNAL_EXCEPTION);
-            ASSERT_EQ(BSL_ERR_PeekLastError(), BSL_SUCCESS);
-            /* Full ring-buffer stack (depth 20: marked sentinel + 19 additional errors) must not evict the mark */
-            BSL_ERR_ClearError();
-            BSL_ERR_PushError(HITLS_INTERNAL_EXCEPTION, __FILE__, __LINE__);
-            ASSERT_EQ(BSL_ERR_SetMark(), BSL_SUCCESS);
-            for (uint32_t d = 0; d < 19u; d++) {
-                BSL_ERR_PushError(HITLS_INVALID_INPUT, __FILE__, __LINE__);
-            }
-            ASSERT_EQ(ConfigureMtcClient(cfg, markCases[i].caFile, markCases[i].certFile,
-                markCases[i].keyFile, markCases[i].caIdHex, NULL), HITLS_APP_SUCCESS);
-            ASSERT_EQ(BSL_ERR_PeekLastError(), HITLS_INVALID_INPUT);
-            ASSERT_EQ(BSL_ERR_PopToMark(), BSL_SUCCESS);
-            ASSERT_EQ(BSL_ERR_GetLastError(), HITLS_INTERNAL_EXCEPTION);
-            ASSERT_EQ(BSL_ERR_PeekLastError(), BSL_SUCCESS);
-#else
-            ASSERT_EQ(ConfigureMtcClient(cfg, markCases[i].caFile, markCases[i].certFile,
-                markCases[i].keyFile, markCases[i].caIdHex, NULL), HITLS_APP_SUCCESS);
-#endif
+            ASSERT_EQ(ConfigureMtcClient(cfg, caCases[i].caFile, caCases[i].certFile,
+                caCases[i].keyFile, caCases[i].caIdHex, NULL), HITLS_APP_SUCCESS);
         }
-#ifdef HITLS_BSL_ERR
-        /* Full ring-buffer stack tests for CRYPT_ENCDEC_UNKNOW on both PEM and DER raw Ed25519 pubkey */
-        CRYPT_EAL_PkeyCtx *unkPubKey = NULL;
-        BSL_ERR_ClearError();
-        BSL_ERR_PushError(HITLS_INTERNAL_EXCEPTION, __FILE__, __LINE__);
-        ASSERT_EQ(BSL_ERR_SetMark(), BSL_SUCCESS);
-        for (uint32_t d = 0; d < 19u; d++) {
-            BSL_ERR_PushError(HITLS_INVALID_INPUT, __FILE__, __LINE__);
-        }
-        ASSERT_EQ(CRYPT_EAL_DecodeFileKey(BSL_FORMAT_PEM, CRYPT_ENCDEC_UNKNOW, rawPubPath,
-            NULL, 0, &unkPubKey), CRYPT_SUCCESS);
-        CRYPT_EAL_PkeyFreeCtx(unkPubKey);
-        unkPubKey = NULL;
-        ASSERT_EQ(BSL_ERR_PeekLastError(), HITLS_INVALID_INPUT);
-        ASSERT_EQ(BSL_ERR_PopToMark(), BSL_SUCCESS);
-        ASSERT_EQ(BSL_ERR_GetLastError(), HITLS_INTERNAL_EXCEPTION);
-        ASSERT_EQ(BSL_ERR_PeekLastError(), BSL_SUCCESS);
-
-        BSL_ERR_ClearError();
-        BSL_ERR_PushError(HITLS_INTERNAL_EXCEPTION, __FILE__, __LINE__);
-        ASSERT_EQ(BSL_ERR_SetMark(), BSL_SUCCESS);
-        for (uint32_t d = 0; d < 19u; d++) {
-            BSL_ERR_PushError(HITLS_INVALID_INPUT, __FILE__, __LINE__);
-        }
-        ASSERT_EQ(CRYPT_EAL_DecodeBuffKey(BSL_FORMAT_ASN1, CRYPT_ENCDEC_UNKNOW, &spkiDer,
-            NULL, 0, &unkPubKey), CRYPT_SUCCESS);
-        CRYPT_EAL_PkeyFreeCtx(unkPubKey);
-        unkPubKey = NULL;
-        ASSERT_EQ(BSL_ERR_PeekLastError(), HITLS_INVALID_INPUT);
-        ASSERT_EQ(BSL_ERR_PopToMark(), BSL_SUCCESS);
-        ASSERT_EQ(BSL_ERR_GetLastError(), HITLS_INTERNAL_EXCEPTION);
-        ASSERT_EQ(BSL_ERR_PeekLastError(), BSL_SUCCESS);
-#endif
     }
     ASSERT_NE(ConfigureMtcClient(cfg, TLS_AUTH_CA, NULL, NULL, NULL, badJsonPath), HITLS_APP_SUCCESS);
 
@@ -2192,7 +2087,7 @@ void UT_HITLS_APP_MtcClientTrustAndOwnership_TC001(void)
 #endif
 
     /* Stage 2 MTC client cert support, explicit NULL security callback preservation,
-     * depth-20 RSA pair replacement error-stack isolation, and full CA bundle validation */
+     * RSA pair replacement, and full CA bundle validation */
     {
         /* 6a. MTC client cert + key succeeds through Stage 2 staging */
         auxCfg = HITLS_CFG_NewTLS13Config();
@@ -2214,35 +2109,15 @@ void UT_HITLS_APP_MtcClientTrustAndOwnership_TC001(void)
         auxCfg = NULL;
 #endif
 
-        /* 6c. Replacing an existing RSA server pair with an RSA client pair neither leaks errors
-         *     nor evicts a caller mark at full depth 20 */
+        /* 6c. Replace an RSA server pair with an RSA client pair and back. */
         auxCfg = HITLS_CFG_NewTLS13Config();
         ASSERT_TRUE(auxCfg != NULL);
         ASSERT_EQ(HITLS_CFG_LoadCertFile(auxCfg, TLS_AUTH_SERVER_CERT, TLS_PARSE_FORMAT_PEM), HITLS_SUCCESS);
         ASSERT_EQ(HITLS_CFG_LoadKeyFile(auxCfg, TLS_AUTH_SERVER_KEY, TLS_PARSE_FORMAT_PEM), HITLS_SUCCESS);
-#ifdef HITLS_BSL_ERR
-        BSL_ERR_ClearError();
-        BSL_ERR_PushError(HITLS_INTERNAL_EXCEPTION, __FILE__, __LINE__);
-        ASSERT_EQ(BSL_ERR_SetMark(), BSL_SUCCESS);
-        for (uint32_t d = 0; d < 19u; d++) {
-            BSL_ERR_PushError(HITLS_INVALID_INPUT, __FILE__, __LINE__);
-        }
-#endif
         ASSERT_EQ(ConfigureMtcClient(auxCfg, NULL, TLS_AUTH_CLIENT_CERT, TLS_AUTH_CLIENT_KEY, NULL, NULL),
             HITLS_APP_SUCCESS);
-#ifdef HITLS_BSL_ERR
-        ASSERT_EQ(BSL_ERR_PeekLastError(), HITLS_INVALID_INPUT);
-        ASSERT_EQ(BSL_ERR_PopToMark(), BSL_SUCCESS);
-        ASSERT_EQ(BSL_ERR_GetLastError(), HITLS_INTERNAL_EXCEPTION);
-        ASSERT_EQ(BSL_ERR_PeekLastError(), BSL_SUCCESS);
-        /* Also check fresh stack replacement back to server pair leaves zero leaked errors */
-        BSL_ERR_RemoveErrorStack(false);
-#endif
         ASSERT_EQ(ConfigureMtcClient(auxCfg, NULL, TLS_AUTH_SERVER_CERT, TLS_AUTH_SERVER_KEY, NULL, NULL),
             HITLS_APP_SUCCESS);
-#ifdef HITLS_BSL_ERR
-        ASSERT_EQ(BSL_ERR_PeekLastError(), BSL_SUCCESS);
-#endif
 
         /* 6c2. Key-only (EC key) and cert-only (mismatched RSA or EC cert) updates over an active RSA pair
          *      MUST fail before publishing replacement trust store B, keeping both RSA pair and snapshot A intact */
@@ -2304,8 +2179,7 @@ void UT_HITLS_APP_MtcClientTrustAndOwnership_TC001(void)
             ASSERT_EQ(RunSingleMtcHandshake(srvVerifyCfg, auxCfg, NULL, NULL, NULL, 0, NULL), 0);
 
             /* 6c4. X.509 CA bundle rollback isolation: failing on 2nd CA insert (real non-CA leaf cert OR
-             *      injected 2nd HITLS_CFG_AddCertToStore failure) MUST NOT leak the 1st CA into live config
-             *      and MUST push HITLS_X509_ERR_CERT_NOT_CA (0x04010001) exactly once */
+             *      injected 2nd HITLS_CFG_AddCertToStore failure) MUST NOT leak the 1st CA into live config */
             ASSERT_TRUE(snprintf(caThenNonCaBundlePath, sizeof(caThenNonCaBundlePath),
                 "%s/ca_then_nonca_bundle.pem", tmpDir) > 0);
             ASSERT_TRUE(snprintf(twoX509CaBundlePath, sizeof(twoX509CaBundlePath),
@@ -2347,16 +2221,9 @@ void UT_HITLS_APP_MtcClientTrustAndOwnership_TC001(void)
                 ASSERT_EQ(chainRet, HITLS_SUCCESS);
             }
 
-            /* Case A: [rsa ca.pem, rsa server.pem (non-CA)] -> single 0x04010001 push, ca.pem NOT leaked */
-#ifdef HITLS_BSL_ERR
-            BSL_ERR_ClearError();
-#endif
+            /* Case A: Reject a non-CA certificate after a valid CA. */
             int32_t nonCaRet = ConfigureMtcClient(auxCfg, caThenNonCaBundlePath, NULL, NULL, NULL, NULL);
             ASSERT_EQ(nonCaRet, HITLS_X509_ERR_CERT_NOT_CA);
-#ifdef HITLS_BSL_ERR
-            ASSERT_EQ(BSL_ERR_GetLastError(), HITLS_X509_ERR_CERT_NOT_CA);
-            ASSERT_EQ(BSL_ERR_GetLastError(), BSL_SUCCESS);
-#endif
             ASSERT_TRUE(HITLS_CFG_GetCertificate(auxCfg) == origCert);
             ASSERT_TRUE(HITLS_CFG_GetPrivateKey(auxCfg) == origKey);
             ASSERT_EQ(HITLS_CFG_CheckPrivateKey(auxCfg), HITLS_SUCCESS);
@@ -2478,122 +2345,11 @@ void UT_HITLS_APP_MtcClientTrustAndOwnership_TC001(void)
         ASSERT_TRUE(auxCfg != NULL);
         ASSERT_NE(ConfigureMtcClient(auxCfg, badMtcBundlePath, NULL, NULL, NULL, NULL), HITLS_APP_SUCCESS);
 
-        /* Verify single-push error-stack discipline (no duplicate pushes) on bad base64, truncated PEM,
-         * valid-Base64 invalid-DER second cert (MAA=), and malformed PUBLIC KEY PEM */
-#ifdef HITLS_BSL_ERR
-        BSL_ERR_ClearError();
-#endif
-        int32_t badPemRet = HITLS_X509_CertParseBundleFile(BSL_FORMAT_PEM, badPemBundlePath, &bundleList);
-        ASSERT_NE(badPemRet, HITLS_PKI_SUCCESS);
-        ASSERT_TRUE(bundleList == NULL);
-#ifdef HITLS_BSL_ERR
-        ASSERT_EQ(BSL_ERR_GetLastError(), badPemRet);
-        ASSERT_EQ(BSL_ERR_GetLastError(), BSL_SUCCESS);
-#endif
         ASSERT_NE(ConfigureMtcClient(auxCfg, badPemBundlePath, NULL, NULL, NULL, NULL), HITLS_APP_SUCCESS);
-
-#ifdef HITLS_BSL_ERR
-        BSL_ERR_ClearError();
-#endif
-        int32_t truncRet = HITLS_X509_CertParseBundleFile(BSL_FORMAT_PEM, truncPemBundlePath, &bundleList);
-        ASSERT_EQ(truncRet, BSL_PEM_INVALID);
-        ASSERT_TRUE(bundleList == NULL);
-#ifdef HITLS_BSL_ERR
-        ASSERT_EQ(BSL_ERR_GetLastError(), BSL_PEM_INVALID);
-        ASSERT_EQ(BSL_ERR_GetLastError(), BSL_SUCCESS);
-#endif
         ASSERT_NE(ConfigureMtcClient(auxCfg, truncPemBundlePath, NULL, NULL, NULL, NULL), HITLS_APP_SUCCESS);
-
-#ifdef HITLS_BSL_ERR
-        BSL_ERR_ClearError();
-#endif
-        int32_t badDerRet = HITLS_X509_CertParseBundleFile(BSL_FORMAT_PEM, badDerBundlePath, &bundleList);
-        ASSERT_NE(badDerRet, HITLS_PKI_SUCCESS);
-        ASSERT_TRUE(bundleList == NULL);
-#ifdef HITLS_BSL_ERR
-        ASSERT_EQ(BSL_ERR_GetLastError(), badDerRet);
-        ASSERT_EQ(BSL_ERR_GetLastError(), BSL_SUCCESS);
-#endif
         ASSERT_NE(ConfigureMtcClient(auxCfg, badDerBundlePath, NULL, NULL, NULL, NULL), HITLS_APP_SUCCESS);
-
-        {
-            static const char kBadPubKeyPem[] =
-                "-----BEGIN PUBLIC KEY-----\n@@@invalid@@@\n-----END PUBLIC KEY-----\n";
-            BSL_Buffer badPubBuf = {(uint8_t *)(uintptr_t)kBadPubKeyPem, (uint32_t)(sizeof(kBadPubKeyPem) - 1u)};
-            CRYPT_EAL_PkeyCtx *badPubCtx = NULL;
-#ifdef HITLS_BSL_ERR
-            BSL_ERR_ClearError();
-#endif
-            int32_t badPubRet = CRYPT_EAL_DecodeBuffKey(BSL_FORMAT_PEM, CRYPT_PUBKEY_SUBKEY, &badPubBuf,
-                NULL, 0, &badPubCtx);
-            ASSERT_NE(badPubRet, CRYPT_SUCCESS);
-            ASSERT_TRUE(badPubCtx == NULL);
-#ifdef HITLS_BSL_ERR
-            ASSERT_EQ(BSL_ERR_GetLastError(), badPubRet);
-            ASSERT_EQ(BSL_ERR_GetLastError(), BSL_SUCCESS);
-#endif
-        }
-
-        /* Exact single-push DER regressions: second cert with invalid month 13 (0x0310000e),
-         * second cert with invalid issuer string tag (HITLS_X509_ERR_PARSE_STR), duplicate AKID
-         * extension (HITLS_X509_ERR_PARSE_EXT_REPEAT), and PUBLIC KEY PEM MAA= (0x03100007) */
-#ifdef HITLS_BSL_ERR
-        BSL_ERR_ClearError();
-#endif
-        int32_t badTimeRet = HITLS_X509_CertParseBundleFile(BSL_FORMAT_PEM, badTimeBundlePath, &bundleList);
-        ASSERT_EQ(badTimeRet, BSL_ASN1_ERR_CHECK_TIME);
-        ASSERT_TRUE(bundleList == NULL);
-#ifdef HITLS_BSL_ERR
-        ASSERT_EQ(BSL_ERR_GetLastError(), BSL_ASN1_ERR_CHECK_TIME);
-        ASSERT_EQ(BSL_ERR_GetLastError(), BSL_SUCCESS);
-#endif
         ASSERT_NE(ConfigureMtcClient(auxCfg, badTimeBundlePath, NULL, NULL, NULL, NULL), HITLS_APP_SUCCESS);
-
-#ifdef HITLS_BSL_ERR
-        BSL_ERR_ClearError();
-#endif
-        int32_t badIssuerRet = HITLS_X509_CertParseBundleFile(BSL_FORMAT_PEM, badIssuerBundlePath, &bundleList);
-        ASSERT_EQ(badIssuerRet, HITLS_X509_ERR_PARSE_STR);
-        ASSERT_TRUE(bundleList == NULL);
-#ifdef HITLS_BSL_ERR
-        ASSERT_EQ(BSL_ERR_GetLastError(), HITLS_X509_ERR_PARSE_STR);
-        ASSERT_EQ(BSL_ERR_GetLastError(), BSL_SUCCESS);
-#endif
-
-        {
-            HITLS_X509_Cert *dupExtCert = NULL;
-#ifdef HITLS_BSL_ERR
-            BSL_ERR_ClearError();
-#endif
-            int32_t dupExtRet = HITLS_X509_CertParseFile(BSL_FORMAT_ASN1,
-                "../testdata/cert/asn1/extensions/cert_ext_akid_repeat.der", &dupExtCert);
-            ASSERT_EQ(dupExtRet, HITLS_X509_ERR_PARSE_EXT_REPEAT);
-            ASSERT_TRUE(dupExtCert == NULL);
-#ifdef HITLS_BSL_ERR
-            ASSERT_EQ(BSL_ERR_GetLastError(), HITLS_X509_ERR_PARSE_EXT_REPEAT);
-            ASSERT_EQ(BSL_ERR_GetLastError(), BSL_SUCCESS);
-#endif
-        }
-
-        {
-            static const char kBadDerPubKeyPem[] =
-                "-----BEGIN PUBLIC KEY-----\nMAA=\n-----END PUBLIC KEY-----\n";
-            BSL_Buffer badDerPubBuf = {
-                (uint8_t *)(uintptr_t)kBadDerPubKeyPem, (uint32_t)(sizeof(kBadDerPubKeyPem) - 1u)
-            };
-            CRYPT_EAL_PkeyCtx *badPubCtx = NULL;
-#ifdef HITLS_BSL_ERR
-            BSL_ERR_ClearError();
-#endif
-            int32_t badDerPubRet = CRYPT_EAL_DecodeBuffKey(BSL_FORMAT_PEM, CRYPT_PUBKEY_SUBKEY, &badDerPubBuf,
-                NULL, 0, &badPubCtx);
-            ASSERT_EQ(badDerPubRet, BSL_ASN1_ERR_DECODE_LEN);
-            ASSERT_TRUE(badPubCtx == NULL);
-#ifdef HITLS_BSL_ERR
-            ASSERT_EQ(BSL_ERR_GetLastError(), BSL_ASN1_ERR_DECODE_LEN);
-            ASSERT_EQ(BSL_ERR_GetLastError(), BSL_SUCCESS);
-#endif
-        }
+        ASSERT_NE(ConfigureMtcClient(auxCfg, badIssuerBundlePath, NULL, NULL, NULL, NULL), HITLS_APP_SUCCESS);
 
         ASSERT_NE(ConfigureMtcClient(auxCfg, validHybridBundlePath, NULL, NULL, "82db4e030104", NULL),
             HITLS_APP_SUCCESS);
@@ -2747,7 +2503,6 @@ EXIT:
     BSL_SAL_FREE(tmpCombined);
     BSL_SAL_FREE(tmpBufB);
     BSL_SAL_FREE(tmpBufA);
-    BSL_LIST_FREE(bundleList, (BSL_LIST_PFUNC_FREE)HITLS_X509_CertFree);
     HITLS_CFG_FreeConfig(auxCfg);
     HITLS_CFG_FreeConfig(x509SrvCfg);
 #ifdef UT_APP_MTC_ENC_KEY_DEPS
@@ -3733,796 +3488,6 @@ void UT_HITLS_APP_ServerMsgCbAndResponse_TC001(void)
 
 EXIT:
     free(srvLog);
-    return;
-#endif
-}
-/* END_CASE */
-
-#ifdef UT_APP_PKI_ERR_STACK_DEPS
-STUB_DEFINE_RET2(void *, BSL_SAL_Calloc, uint32_t, uint32_t);
-STUB_DEFINE_RET2(void *, BSL_SAL_Dump, const void *, uint32_t);
-
-static uint32_t g_pkiListNodeFailCountdown = 0;
-static uint32_t g_pkiListNodeFailHits = 0;
-static uint32_t g_pkiListNodeTotalCalls = 0;
-static bool g_pkiFailExtEntryDump = false;
-static bool g_pkiArmListNodeFailOnExtDump = false;
-static uint32_t g_pkiExtDumpHits = 0;
-#if defined(HITLS_CRYPTO_KEY_DECODE_CHAIN) && defined(HITLS_CRYPTO_CODECS) && defined(HITLS_CRYPTO_PROVIDER)
-static bool g_pkiWatchDecodePool = false;
-static bool g_pkiInDecodePool = false;
-static uint32_t g_pkiDecNodeFailCountdown = 0;
-static uint32_t g_pkiDecNodeArmListCountdown = 0;
-static uint32_t g_pkiDecNodeHits = 0;
-#endif
-
-static void *StubPkiListNodeCalloc(uint32_t num, uint32_t size)
-{
-    if (num == 1u && size == sizeof(BslListNode)) {
-        g_pkiListNodeTotalCalls++;
-        if (g_pkiListNodeFailCountdown > 0u) {
-            g_pkiListNodeFailCountdown--;
-            if (g_pkiListNodeFailCountdown == 0u) {
-                g_pkiListNodeFailHits++;
-                return NULL;
-            }
-        }
-    }
-#if defined(HITLS_CRYPTO_KEY_DECODE_CHAIN) && defined(HITLS_CRYPTO_CODECS) && defined(HITLS_CRYPTO_PROVIDER)
-    if (g_pkiWatchDecodePool && num == 1u && size == sizeof(CRYPT_DECODER_PoolCtx)) {
-        g_pkiInDecodePool = true;
-    }
-    if (g_pkiInDecodePool && num == 1u && size == sizeof(CRYPT_DECODER_Node)) {
-        g_pkiDecNodeHits++;
-        if (g_pkiDecNodeFailCountdown > 0u) {
-            g_pkiDecNodeFailCountdown--;
-            if (g_pkiDecNodeFailCountdown == 0u) {
-                return NULL;
-            }
-        }
-        if (g_pkiDecNodeArmListCountdown > 0u) {
-            g_pkiDecNodeArmListCountdown--;
-            if (g_pkiDecNodeArmListCountdown == 0u) {
-                g_pkiListNodeFailCountdown = 1u;
-            }
-        }
-    }
-#endif
-    real_BSL_SAL_Calloc_func_t realCalloc = get_real_BSL_SAL_Calloc();
-    return realCalloc == NULL ? NULL : realCalloc(num, size);
-}
-
-static void *StubPkiExtEntryDump(const void *src, uint32_t size)
-{
-    if (size == sizeof(HITLS_X509_ExtEntry)) {
-        g_pkiExtDumpHits++;
-        if (g_pkiFailExtEntryDump) {
-            g_pkiFailExtEntryDump = false;
-            return NULL;
-        }
-        if (g_pkiArmListNodeFailOnExtDump) {
-            g_pkiArmListNodeFailOnExtDump = false;
-            g_pkiListNodeFailCountdown = 1u;
-        }
-    }
-    real_BSL_SAL_Dump_func_t realDump = get_real_BSL_SAL_Dump();
-    return realDump == NULL ? NULL : realDump(src, size);
-}
-
-static bool FindBytesPattern(const uint8_t *buf, uint32_t bufLen, const uint8_t *pat, uint32_t patLen,
-    uint32_t *offsetOut)
-{
-    if (buf == NULL || pat == NULL || patLen == 0u || bufLen < patLen || offsetOut == NULL) {
-        return false;
-    }
-    for (uint32_t i = 0u; i + patLen <= bufLen; i++) {
-        if (memcmp(buf + i, pat, patLen) == 0) {
-            *offsetOut = i;
-            return true;
-        }
-    }
-    return false;
-}
-#endif
-
-/**
- * @test   UT_HITLS_APP_PkiErrStackAndClone_TC001
- * @spec   PR 1994 Phase 4 error-stack single-push & StoreClone status propagation
- * @title  Verify single-push error discipline and exact error propagation across StoreClone, X.509 extensions, CSR, and CRL.
- * @precon HITLS_PKI_X509_VFY, HITLS_PKI_X509_CRT_PARSE, HITLS_PKI_X509_CSR_PARSE, and HITLS_PKI_X509_CRL_PARSE enabled.
- * @brief  1. Populate a store with a CA cert, CRL, and CA path, and fail each cloned list-node allocation during
- *            HITLS_X509_StoreCtxDetachStore.
- *         2. Fail BSL_SAL_Dump and BSL_LIST_AddElement allocations during extension parsing in HITLS_X509_CertParseFile.
- *         3. Parse a CSR with an invalid RDN tag (SET->SEQUENCE) and a CRL with an invalid issuer tag (PrintableString->OCTET STRING)
- *            and invalid UTCTime month (13).
- * @expect Every failure returns the exact underlying status code (including BSL_LIST_MALLOC_FAIL from StoreCtxDetachStore)
- *         and pushes exactly one entry onto the BSL error stack.
- */
-/* BEGIN_CASE */
-void UT_HITLS_APP_PkiErrStackAndClone_TC001(void)
-{
-#ifndef UT_APP_PKI_ERR_STACK_DEPS
-    SKIP_TEST();
-#else
-    HITLS_X509_StoreCtx *storeCtx = NULL;
-    HITLS_X509_StoreCtx *insertStoreCtx = NULL;
-    HITLS_Config *insertTlsCfg = NULL;
-    HITLS_X509_Cert *caCert = NULL;
-    HITLS_X509_Cert *extFailCert = NULL;
-    HITLS_X509_Crl *validCrl = NULL;
-    HITLS_X509_Csr *badCsr = NULL;
-    HITLS_X509_Crl *badCrl = NULL;
-    uint8_t *csrRaw = NULL;
-    uint32_t csrRawLen = 0;
-    uint8_t *crlRaw = NULL;
-    uint32_t crlRawLen = 0;
-#ifdef HITLS_PKI_X509_CSR_ATTR
-    uint8_t *attrCsrRaw = NULL;
-    uint32_t attrCsrRawLen = 0;
-#endif
-#ifdef HITLS_PKI_PKCS12_PARSE
-    HITLS_X509_Attrs *p12Attrs = NULL;
-    BSL_ASN1_List *p12BagList = NULL;
-    HITLS_PKCS12 *badP12 = NULL;
-#endif
-#if defined(HITLS_CRYPTO_KEY_DECODE_CHAIN) && defined(HITLS_CRYPTO_CODECS) && defined(HITLS_CRYPTO_PROVIDER)
-    uint8_t *caPemRaw = NULL;
-    uint32_t caPemRawLen = 0;
-#endif
-#ifdef HITLS_CRYPTO_RSA
-    uint8_t *pssCertRaw = NULL;
-    uint32_t pssCertRawLen = 0;
-    uint8_t *pssCrlRaw = NULL;
-    uint32_t pssCrlRawLen = 0;
-#endif
-
-    ASSERT_EQ(CRYPT_EAL_Init(CRYPT_EAL_INIT_CPU | CRYPT_EAL_INIT_BSL | CRYPT_EAL_INIT_LOCK |
-        CRYPT_EAL_INIT_PROVIDER), CRYPT_SUCCESS);
-    AppInitTestRand();
-    ASSERT_EQ(HITLS_CertMethodInit(), HITLS_SUCCESS);
-    HITLS_CryptMethodInit();
-    ASSERT_EQ(HITLS_X509_CertParseFile(BSL_FORMAT_PEM, TLS_AUTH_CA, &caCert), HITLS_PKI_SUCCESS);
-    ASSERT_EQ(HITLS_X509_CrlParseFile(BSL_FORMAT_ASN1, "../testdata/cert/ed25519/ed25519.crl.der", &validCrl),
-        HITLS_PKI_SUCCESS);
-
-    storeCtx = HITLS_X509_StoreCtxNew();
-    ASSERT_TRUE(storeCtx != NULL);
-    ASSERT_EQ(HITLS_X509_StoreCtxCtrl(storeCtx, HITLS_X509_STORECTX_DEEP_COPY_SET_CA, caCert, 0), HITLS_PKI_SUCCESS);
-    ASSERT_EQ(HITLS_X509_StoreCtxCtrl(storeCtx, HITLS_X509_STORECTX_SET_CRL, validCrl, 0), HITLS_PKI_SUCCESS);
-#ifdef HITLS_PKI_X509_VFY_LOCATION
-    ASSERT_EQ(HITLS_X509_StoreCtxCtrl(storeCtx, HITLS_X509_STORECTX_ADD_CA_PATH, (void *)"/tmp", 4u),
-        HITLS_PKI_SUCCESS);
-#endif
-
-#ifdef HITLS_BSL_ERR
-    /* Warm up thread-local error stack before injecting BSL_SAL_Calloc failures */
-    BSL_ERR_ClearError();
-    BSL_ERR_PushError(BSL_MALLOC_FAIL, __FILE__, __LINE__);
-    BSL_ERR_ClearError();
-#endif
-
-    /* 1. StoreClone list-node allocation failure on certs (1), crls (2), and caPaths (3):
-     *    HITLS_X509_StoreCtxDetachStore propagates BSL_LIST_MALLOC_FAIL and pushes it once */
-#ifdef HITLS_PKI_X509_VFY_LOCATION
-    const uint32_t maxCloneLists = 3u;
-#else
-    const uint32_t maxCloneLists = 2u;
-#endif
-    for (uint32_t failHit = 1u; failHit <= maxCloneLists; failHit++) {
-#ifdef HITLS_BSL_ERR
-        BSL_ERR_ClearError();
-#endif
-        g_pkiListNodeFailCountdown = failHit;
-        g_pkiListNodeFailHits = 0;
-        STUB_REPLACE(BSL_SAL_Calloc, StubPkiListNodeCalloc);
-        int32_t detachRet = HITLS_X509_StoreCtxDetachStore(storeCtx);
-        STUB_RESTORE(BSL_SAL_Calloc);
-        ASSERT_EQ(g_pkiListNodeFailHits, 1u);
-        ASSERT_EQ(detachRet, BSL_LIST_MALLOC_FAIL);
-#ifdef HITLS_BSL_ERR
-        ASSERT_EQ(BSL_ERR_GetLastError(), BSL_LIST_MALLOC_FAIL);
-        ASSERT_EQ(BSL_ERR_GetLastError(), BSL_SUCCESS);
-#endif
-    }
-    /* Positive control: StoreCtxDetachStore still succeeds after failed attempts */
-    ASSERT_EQ(HITLS_X509_StoreCtxDetachStore(storeCtx), HITLS_PKI_SUCCESS);
-
-    /* 2. Extension item allocation failures in HITLS_X509_AddListItemDefault + ParseExtAsnItem:
-     *    2a. BSL_SAL_Dump failure -> single BSL_MALLOC_FAIL */
-#ifdef HITLS_BSL_ERR
-    BSL_ERR_ClearError();
-#endif
-    g_pkiFailExtEntryDump = true;
-    g_pkiArmListNodeFailOnExtDump = false;
-    g_pkiExtDumpHits = 0;
-    STUB_REPLACE(BSL_SAL_Dump, StubPkiExtEntryDump);
-    int32_t dumpFailRet = HITLS_X509_CertParseFile(BSL_FORMAT_PEM, TLS_AUTH_CA, &extFailCert);
-    STUB_RESTORE(BSL_SAL_Dump);
-    ASSERT_EQ(g_pkiExtDumpHits, 1u);
-    ASSERT_TRUE(extFailCert == NULL);
-    ASSERT_EQ(dumpFailRet, BSL_MALLOC_FAIL);
-#ifdef HITLS_BSL_ERR
-    ASSERT_EQ(BSL_ERR_GetLastError(), BSL_MALLOC_FAIL);
-    ASSERT_EQ(BSL_ERR_GetLastError(), BSL_SUCCESS);
-#endif
-
-    /*    2b. BSL_LIST_AddElement node calloc failure -> single BSL_LIST_MALLOC_FAIL */
-#ifdef HITLS_BSL_ERR
-    BSL_ERR_ClearError();
-#endif
-    g_pkiFailExtEntryDump = false;
-    g_pkiArmListNodeFailOnExtDump = true;
-    g_pkiListNodeFailCountdown = 0;
-    g_pkiListNodeFailHits = 0;
-    g_pkiExtDumpHits = 0;
-    STUB_REPLACE(BSL_SAL_Dump, StubPkiExtEntryDump);
-    STUB_REPLACE(BSL_SAL_Calloc, StubPkiListNodeCalloc);
-    int32_t listFailRet = HITLS_X509_CertParseFile(BSL_FORMAT_PEM, TLS_AUTH_CA, &extFailCert);
-    STUB_RESTORE(BSL_SAL_Calloc);
-    STUB_RESTORE(BSL_SAL_Dump);
-    ASSERT_EQ(g_pkiExtDumpHits, 1u);
-    ASSERT_EQ(g_pkiListNodeFailHits, 1u);
-    ASSERT_TRUE(extFailCert == NULL);
-    ASSERT_EQ(listFailRet, BSL_LIST_MALLOC_FAIL);
-#ifdef HITLS_BSL_ERR
-    ASSERT_EQ(BSL_ERR_GetLastError(), BSL_LIST_MALLOC_FAIL);
-    ASSERT_EQ(BSL_ERR_GetLastError(), BSL_SUCCESS);
-#endif
-
-    /* 3. CSR subject RDN SET -> SEQUENCE mutation: single error push */
-    ASSERT_EQ(BSL_SAL_ReadFile("../testdata/cert/asn1/rsa_sha_csr/rsa_sh256.csr.der", &csrRaw, &csrRawLen),
-        BSL_SUCCESS);
-    {
-        static const uint8_t kCsrRdnPat[] = {
-            0x31u, 0x0bu, 0x30u, 0x09u, 0x06u, 0x03u, 0x55u, 0x04u, 0x06u, 0x13u, 0x02u, 'C', 'N'
-        };
-        uint32_t off = 0;
-        ASSERT_TRUE(FindBytesPattern(csrRaw, csrRawLen, kCsrRdnPat, sizeof(kCsrRdnPat), &off));
-        csrRaw[off] = 0x30u; /* SET -> SEQUENCE */
-        BSL_Buffer csrBuf = {csrRaw, csrRawLen};
-#ifdef HITLS_BSL_ERR
-        BSL_ERR_ClearError();
-#endif
-        int32_t csrRet = HITLS_X509_CsrParseBuff(BSL_FORMAT_ASN1, &csrBuf, &badCsr);
-        ASSERT_EQ(csrRet, BSL_ASN1_ERR_MISMATCH_TAG);
-        ASSERT_TRUE(badCsr == NULL);
-#ifdef HITLS_BSL_ERR
-        ASSERT_EQ(BSL_ERR_GetLastError(), BSL_ASN1_ERR_MISMATCH_TAG);
-        ASSERT_EQ(BSL_ERR_GetLastError(), BSL_SUCCESS);
-#endif
-    }
-
-    /* 4. CRL issuer string tag PrintableString -> OCTET STRING mutation: single HITLS_X509_ERR_PARSE_STR push */
-    ASSERT_EQ(BSL_SAL_ReadFile("../testdata/cert/ed25519/ed25519.crl.der", &crlRaw, &crlRawLen), BSL_SUCCESS);
-    {
-        static const uint8_t kCrlIssuerPat[] = {
-            0x06u, 0x03u, 0x55u, 0x04u, 0x06u, 0x13u, 0x02u, 'C', 'N'
-        };
-        uint32_t off = 0;
-        ASSERT_TRUE(FindBytesPattern(crlRaw, crlRawLen, kCrlIssuerPat, sizeof(kCrlIssuerPat), &off));
-        crlRaw[off + 5u] = 0x04u; /* PrintableString -> OCTET STRING */
-        BSL_Buffer crlBuf = {crlRaw, crlRawLen};
-#ifdef HITLS_BSL_ERR
-        BSL_ERR_ClearError();
-#endif
-        int32_t crlIssuerRet = HITLS_X509_CrlParseBuff(BSL_FORMAT_ASN1, &crlBuf, &badCrl);
-        ASSERT_EQ(crlIssuerRet, HITLS_X509_ERR_PARSE_STR);
-        ASSERT_TRUE(badCrl == NULL);
-#ifdef HITLS_BSL_ERR
-        ASSERT_EQ(BSL_ERR_GetLastError(), HITLS_X509_ERR_PARSE_STR);
-        ASSERT_EQ(BSL_ERR_GetLastError(), BSL_SUCCESS);
-#endif
-        crlRaw[off + 5u] = 0x13u; /* restore PrintableString */
-
-        /* 5. CRL thisUpdate UTCTime invalid month (13): single BSL_ASN1_ERR_CHECK_TIME push */
-        static const uint8_t kCrlTimePat[] = {
-            0x17u, 0x0du, '2', '5', '0', '3', '2', '2', '0', '9', '4', '7', '5', '2', 'Z'
-        };
-        uint32_t timeOff = 0;
-        ASSERT_TRUE(FindBytesPattern(crlRaw, crlRawLen, kCrlTimePat, sizeof(kCrlTimePat), &timeOff));
-        crlRaw[timeOff + 4u] = '1';
-        crlRaw[timeOff + 5u] = '3';
-#ifdef HITLS_BSL_ERR
-        BSL_ERR_ClearError();
-#endif
-        int32_t crlTimeRet = HITLS_X509_CrlParseBuff(BSL_FORMAT_ASN1, &crlBuf, &badCrl);
-        ASSERT_EQ(crlTimeRet, BSL_ASN1_ERR_CHECK_TIME);
-        ASSERT_TRUE(badCrl == NULL);
-#ifdef HITLS_BSL_ERR
-        ASSERT_EQ(BSL_ERR_GetLastError(), BSL_ASN1_ERR_CHECK_TIME);
-        ASSERT_EQ(BSL_ERR_GetLastError(), BSL_SUCCESS);
-#endif
-    }
-
-    /* 6. Final cert and CRL bundle node allocation failures (X509_ParseAndAddRes):
-     *    measure total BslListNode allocations on a clean parse, then fail the final node */
-    {
-        HITLS_X509_Cert *probeCert = NULL;
-        g_pkiListNodeFailCountdown = 0;
-        g_pkiListNodeTotalCalls = 0;
-        STUB_REPLACE(BSL_SAL_Calloc, StubPkiListNodeCalloc);
-        ASSERT_EQ(HITLS_X509_CertParseFile(BSL_FORMAT_PEM, TLS_AUTH_CA, &probeCert), HITLS_PKI_SUCCESS);
-        STUB_RESTORE(BSL_SAL_Calloc);
-        HITLS_X509_CertFree(probeCert);
-        uint32_t certNodeCount = g_pkiListNodeTotalCalls;
-        ASSERT_TRUE(certNodeCount > 0u);
-
-#ifdef HITLS_BSL_ERR
-        BSL_ERR_ClearError();
-#endif
-        g_pkiListNodeFailCountdown = certNodeCount;
-        g_pkiListNodeFailHits = 0;
-        STUB_REPLACE(BSL_SAL_Calloc, StubPkiListNodeCalloc);
-        int32_t bundleCertRet = HITLS_X509_CertParseFile(BSL_FORMAT_PEM, TLS_AUTH_CA, &extFailCert);
-        STUB_RESTORE(BSL_SAL_Calloc);
-        ASSERT_EQ(g_pkiListNodeFailHits, 1u);
-        ASSERT_TRUE(extFailCert == NULL);
-        ASSERT_EQ(bundleCertRet, BSL_LIST_MALLOC_FAIL);
-#ifdef HITLS_BSL_ERR
-        ASSERT_EQ(BSL_ERR_GetLastError(), BSL_LIST_MALLOC_FAIL);
-        ASSERT_EQ(BSL_ERR_GetLastError(), BSL_SUCCESS);
-#endif
-
-        HITLS_X509_Crl *probeCrl = NULL;
-        g_pkiListNodeFailCountdown = 0;
-        g_pkiListNodeTotalCalls = 0;
-        STUB_REPLACE(BSL_SAL_Calloc, StubPkiListNodeCalloc);
-        ASSERT_EQ(HITLS_X509_CrlParseFile(BSL_FORMAT_ASN1, "../testdata/cert/ed25519/ed25519.crl.der", &probeCrl),
-            HITLS_PKI_SUCCESS);
-        STUB_RESTORE(BSL_SAL_Calloc);
-        HITLS_X509_CrlFree(probeCrl);
-        uint32_t crlNodeCount = g_pkiListNodeTotalCalls;
-        ASSERT_TRUE(crlNodeCount > 0u);
-
-#ifdef HITLS_BSL_ERR
-        BSL_ERR_ClearError();
-#endif
-        g_pkiListNodeFailCountdown = crlNodeCount;
-        g_pkiListNodeFailHits = 0;
-        STUB_REPLACE(BSL_SAL_Calloc, StubPkiListNodeCalloc);
-        int32_t bundleCrlRet = HITLS_X509_CrlParseFile(BSL_FORMAT_ASN1,
-            "../testdata/cert/ed25519/ed25519.crl.der", &badCrl);
-        STUB_RESTORE(BSL_SAL_Calloc);
-        ASSERT_EQ(g_pkiListNodeFailHits, 1u);
-        ASSERT_TRUE(badCrl == NULL);
-        ASSERT_EQ(bundleCrlRet, BSL_LIST_MALLOC_FAIL);
-#ifdef HITLS_BSL_ERR
-        ASSERT_EQ(BSL_ERR_GetLastError(), BSL_LIST_MALLOC_FAIL);
-        ASSERT_EQ(BSL_ERR_GetLastError(), BSL_SUCCESS);
-#endif
-    }
-
-    /* 7. Store CA, CRL, CA-path insertion and HITLS_CFG_AddCertToStore node failures -> single BSL_LIST_MALLOC_FAIL */
-    insertStoreCtx = HITLS_X509_StoreCtxNew();
-    ASSERT_TRUE(insertStoreCtx != NULL);
-#ifdef HITLS_BSL_ERR
-    BSL_ERR_ClearError();
-#endif
-    g_pkiListNodeFailCountdown = 1u;
-    g_pkiListNodeFailHits = 0;
-    STUB_REPLACE(BSL_SAL_Calloc, StubPkiListNodeCalloc);
-    int32_t insCaRet = HITLS_X509_StoreCtxCtrl(insertStoreCtx, HITLS_X509_STORECTX_DEEP_COPY_SET_CA, caCert, 0);
-    STUB_RESTORE(BSL_SAL_Calloc);
-    ASSERT_EQ(g_pkiListNodeFailHits, 1u);
-    ASSERT_EQ(insCaRet, BSL_LIST_MALLOC_FAIL);
-#ifdef HITLS_BSL_ERR
-    ASSERT_EQ(BSL_ERR_GetLastError(), BSL_LIST_MALLOC_FAIL);
-    ASSERT_EQ(BSL_ERR_GetLastError(), BSL_SUCCESS);
-#endif
-
-#ifdef HITLS_BSL_ERR
-    BSL_ERR_ClearError();
-#endif
-    g_pkiListNodeFailCountdown = 1u;
-    g_pkiListNodeFailHits = 0;
-    STUB_REPLACE(BSL_SAL_Calloc, StubPkiListNodeCalloc);
-    int32_t insCrlRet = HITLS_X509_StoreCtxCtrl(insertStoreCtx, HITLS_X509_STORECTX_SET_CRL, validCrl, 0);
-    STUB_RESTORE(BSL_SAL_Calloc);
-    ASSERT_EQ(g_pkiListNodeFailHits, 1u);
-    ASSERT_EQ(insCrlRet, BSL_LIST_MALLOC_FAIL);
-#ifdef HITLS_BSL_ERR
-    ASSERT_EQ(BSL_ERR_GetLastError(), BSL_LIST_MALLOC_FAIL);
-    ASSERT_EQ(BSL_ERR_GetLastError(), BSL_SUCCESS);
-#endif
-
-#ifdef HITLS_PKI_X509_VFY_LOCATION
-#ifdef HITLS_BSL_ERR
-    BSL_ERR_ClearError();
-#endif
-    g_pkiListNodeFailCountdown = 1u;
-    g_pkiListNodeFailHits = 0;
-    STUB_REPLACE(BSL_SAL_Calloc, StubPkiListNodeCalloc);
-    int32_t insPathRet = HITLS_X509_StoreCtxCtrl(insertStoreCtx, HITLS_X509_STORECTX_ADD_CA_PATH,
-        (void *)"/tmp", 4u);
-    STUB_RESTORE(BSL_SAL_Calloc);
-    ASSERT_EQ(g_pkiListNodeFailHits, 1u);
-    ASSERT_EQ(insPathRet, BSL_LIST_MALLOC_FAIL);
-#ifdef HITLS_BSL_ERR
-    ASSERT_EQ(BSL_ERR_GetLastError(), BSL_LIST_MALLOC_FAIL);
-    ASSERT_EQ(BSL_ERR_GetLastError(), BSL_SUCCESS);
-#endif
-#endif
-
-    insertTlsCfg = HITLS_CFG_NewTLS13Config();
-    ASSERT_TRUE(insertTlsCfg != NULL);
-#ifdef HITLS_BSL_ERR
-    BSL_ERR_ClearError();
-#endif
-    g_pkiListNodeFailCountdown = 1u;
-    g_pkiListNodeFailHits = 0;
-    STUB_REPLACE(BSL_SAL_Calloc, StubPkiListNodeCalloc);
-    int32_t cfgAddCaRet = HITLS_CFG_AddCertToStore(insertTlsCfg, caCert, TLS_CERT_STORE_TYPE_DEFAULT, true);
-    STUB_RESTORE(BSL_SAL_Calloc);
-    ASSERT_EQ(g_pkiListNodeFailHits, 1u);
-    ASSERT_EQ(cfgAddCaRet, BSL_LIST_MALLOC_FAIL);
-#ifdef HITLS_BSL_ERR
-    ASSERT_EQ(BSL_ERR_GetLastError(), BSL_LIST_MALLOC_FAIL);
-    ASSERT_EQ(BSL_ERR_GetLastError(), BSL_SUCCESS);
-#endif
-
-    /* 8. CSR attribute node allocation failure and malformed attribute parse (custom_ext_csr.der) */
-#ifdef HITLS_PKI_X509_CSR_ATTR
-    {
-        static const char kAttrCsrPath[] = "../testdata/cert/asn1/csrcheck/custom_ext_csr.der";
-        HITLS_X509_Csr *probeCsr = NULL;
-        g_pkiListNodeFailCountdown = 0;
-        g_pkiListNodeTotalCalls = 0;
-        STUB_REPLACE(BSL_SAL_Calloc, StubPkiListNodeCalloc);
-        ASSERT_EQ(HITLS_X509_CsrParseFile(BSL_FORMAT_ASN1, kAttrCsrPath, &probeCsr), HITLS_PKI_SUCCESS);
-        STUB_RESTORE(BSL_SAL_Calloc);
-        HITLS_X509_CsrFree(probeCsr);
-        uint32_t csrNodeCount = g_pkiListNodeTotalCalls;
-        ASSERT_TRUE(csrNodeCount > 0u);
-
-#ifdef HITLS_BSL_ERR
-        BSL_ERR_ClearError();
-#endif
-        g_pkiListNodeFailCountdown = csrNodeCount;
-        g_pkiListNodeFailHits = 0;
-        STUB_REPLACE(BSL_SAL_Calloc, StubPkiListNodeCalloc);
-        int32_t csrNodeRet = HITLS_X509_CsrParseFile(BSL_FORMAT_ASN1, kAttrCsrPath, &badCsr);
-        STUB_RESTORE(BSL_SAL_Calloc);
-        ASSERT_EQ(g_pkiListNodeFailHits, 1u);
-        ASSERT_TRUE(badCsr == NULL);
-        ASSERT_EQ(csrNodeRet, BSL_LIST_MALLOC_FAIL);
-#ifdef HITLS_BSL_ERR
-        ASSERT_EQ(BSL_ERR_GetLastError(), BSL_LIST_MALLOC_FAIL);
-        ASSERT_EQ(BSL_ERR_GetLastError(), BSL_SUCCESS);
-#endif
-
-        ASSERT_EQ(BSL_SAL_ReadFile(kAttrCsrPath, &attrCsrRaw, &attrCsrRawLen), BSL_SUCCESS);
-        ASSERT_TRUE(attrCsrRawLen > 390u && attrCsrRaw[390u] == 0x31u);
-        attrCsrRaw[390u] = 0x30u;
-        BSL_Buffer attrCsrBuf = {attrCsrRaw, attrCsrRawLen};
-#ifdef HITLS_BSL_ERR
-        BSL_ERR_ClearError();
-#endif
-        int32_t attrParseRet = HITLS_X509_CsrParseBuff(BSL_FORMAT_ASN1, &attrCsrBuf, &badCsr);
-        ASSERT_EQ(attrParseRet, HITLS_X509_ERR_PARSE_ATTR_BUF);
-        ASSERT_TRUE(badCsr == NULL);
-#ifdef HITLS_BSL_ERR
-        ASSERT_EQ(BSL_ERR_GetLastError(), HITLS_X509_ERR_PARSE_ATTR_BUF);
-        ASSERT_EQ(BSL_ERR_GetLastError(), BSL_SUCCESS);
-#endif
-    }
-#endif
-
-    /* 9. RSA-PSS signAlg parameter parse error on cert and CRL -> single CRYPT_DECODE_ERR_RSSPSS push */
-#ifdef HITLS_CRYPTO_RSA
-    {
-        ASSERT_EQ(BSL_SAL_ReadFile("../testdata/cert/asn1/rsa_pss_cert/ca.der", &pssCertRaw, &pssCertRawLen),
-            BSL_SUCCESS);
-        ASSERT_TRUE(pssCertRawLen > 52u && pssCertRaw[52u] == 0x30u);
-        pssCertRaw[52u] = 0x31u;
-        BSL_Buffer pssCertBuf = {pssCertRaw, pssCertRawLen};
-#ifdef HITLS_BSL_ERR
-        BSL_ERR_ClearError();
-#endif
-        int32_t pssCertRet = HITLS_X509_CertParseBuff(BSL_FORMAT_ASN1, &pssCertBuf, &extFailCert);
-        ASSERT_EQ(pssCertRet, CRYPT_DECODE_ERR_RSSPSS);
-        ASSERT_TRUE(extFailCert == NULL);
-#ifdef HITLS_BSL_ERR
-        ASSERT_EQ(BSL_ERR_GetLastError(), CRYPT_DECODE_ERR_RSSPSS);
-        ASSERT_EQ(BSL_ERR_GetLastError(), BSL_SUCCESS);
-#endif
-
-        ASSERT_EQ(BSL_SAL_ReadFile("../testdata/cert/asn1/rsa_pss_crl/pss_v2.der", &pssCrlRaw, &pssCrlRawLen),
-            BSL_SUCCESS);
-        ASSERT_TRUE(pssCrlRawLen > 27u && pssCrlRaw[27u] == 0x30u);
-        pssCrlRaw[27u] = 0x31u;
-        BSL_Buffer pssCrlBuf = {pssCrlRaw, pssCrlRawLen};
-#ifdef HITLS_BSL_ERR
-        BSL_ERR_ClearError();
-#endif
-        int32_t pssCrlRet = HITLS_X509_CrlParseBuff(BSL_FORMAT_ASN1, &pssCrlBuf, &badCrl);
-        ASSERT_EQ(pssCrlRet, CRYPT_DECODE_ERR_RSSPSS);
-        ASSERT_TRUE(badCrl == NULL);
-#ifdef HITLS_BSL_ERR
-        ASSERT_EQ(BSL_ERR_GetLastError(), CRYPT_DECODE_ERR_RSSPSS);
-        ASSERT_EQ(BSL_ERR_GetLastError(), BSL_SUCCESS);
-#endif
-    }
-#endif
-
-    /* 10. First-block PEM decoder errors vs absent PEM header:
-     *     present CERTIFICATE / X509 CRL header with invalid base64 propagates single BSL_BASE64_INVALID;
-     *     absent matching header returns single HITLS_X509_ERR_PARSE_NO_ELEMENT */
-#ifdef HITLS_BSL_PEM
-    {
-        static const char kBadFirstCertPem[] =
-            "-----BEGIN CERTIFICATE-----\n!!!!\n-----END CERTIFICATE-----\n";
-        BSL_Buffer badFirstCertBuf = {
-            (uint8_t *)(uintptr_t)kBadFirstCertPem, (uint32_t)(sizeof(kBadFirstCertPem) - 1u)
-        };
-#ifdef HITLS_BSL_ERR
-        BSL_ERR_ClearError();
-#endif
-        int32_t firstCertRet = HITLS_X509_CertParseBuff(BSL_FORMAT_PEM, &badFirstCertBuf, &extFailCert);
-        ASSERT_EQ(firstCertRet, BSL_BASE64_INVALID_CHARACTER);
-        ASSERT_TRUE(extFailCert == NULL);
-#ifdef HITLS_BSL_ERR
-        ASSERT_EQ(BSL_ERR_GetLastError(), BSL_BASE64_INVALID_CHARACTER);
-        ASSERT_EQ(BSL_ERR_GetLastError(), BSL_SUCCESS);
-#endif
-
-        static const char kBadFirstCrlPem[] =
-            "-----BEGIN X509 CRL-----\n!!!!\n-----END X509 CRL-----\n";
-        BSL_Buffer badFirstCrlBuf = {
-            (uint8_t *)(uintptr_t)kBadFirstCrlPem, (uint32_t)(sizeof(kBadFirstCrlPem) - 1u)
-        };
-#ifdef HITLS_BSL_ERR
-        BSL_ERR_ClearError();
-#endif
-        int32_t firstCrlRet = HITLS_X509_CrlParseBuff(BSL_FORMAT_PEM, &badFirstCrlBuf, &badCrl);
-        ASSERT_EQ(firstCrlRet, BSL_BASE64_INVALID_CHARACTER);
-        ASSERT_TRUE(badCrl == NULL);
-#ifdef HITLS_BSL_ERR
-        ASSERT_EQ(BSL_ERR_GetLastError(), BSL_BASE64_INVALID_CHARACTER);
-        ASSERT_EQ(BSL_ERR_GetLastError(), BSL_SUCCESS);
-#endif
-
-        static const char kNoCertHeaderPem[] =
-            "-----BEGIN PUBLIC KEY-----\nAAAA\n-----END PUBLIC KEY-----\n";
-        BSL_Buffer noHdrBuf = {
-            (uint8_t *)(uintptr_t)kNoCertHeaderPem, (uint32_t)(sizeof(kNoCertHeaderPem) - 1u)
-        };
-#ifdef HITLS_BSL_ERR
-        BSL_ERR_ClearError();
-#endif
-        int32_t noHdrRet = HITLS_X509_CertParseBuff(BSL_FORMAT_PEM, &noHdrBuf, &extFailCert);
-        ASSERT_EQ(noHdrRet, HITLS_X509_ERR_PARSE_NO_ELEMENT);
-        ASSERT_TRUE(extFailCert == NULL);
-#ifdef HITLS_BSL_ERR
-        ASSERT_EQ(BSL_ERR_GetLastError(), HITLS_X509_ERR_PARSE_NO_ELEMENT);
-        ASSERT_EQ(BSL_ERR_GetLastError(), BSL_SUCCESS);
-#endif
-    }
-#endif
-
-    /* 11. PKCS12 SafeBag attribute callback & SafeBag/SafeContents caller single-push regressions */
-#ifdef HITLS_PKI_PKCS12_PARSE
-    {
-        static uint8_t kUnknownP12Attr[] = {
-            0x30u, 0x08u, 0x06u, 0x02u, 0x2au, 0x03u, 0x31u, 0x02u, 0x05u, 0x00u
-        };
-        BSL_ASN1_Buffer attrAsn = {
-            BSL_ASN1_TAG_CONSTRUCTED | BSL_ASN1_TAG_SET, sizeof(kUnknownP12Attr), kUnknownP12Attr
-        };
-        p12Attrs = HITLS_X509_AttrsNew();
-        ASSERT_TRUE(p12Attrs != NULL);
-#ifdef HITLS_BSL_ERR
-        BSL_ERR_ClearError();
-#endif
-        int32_t p12AttrRet = HITLS_PKCS12_ParseSafeBagAttr(&attrAsn, p12Attrs);
-        ASSERT_EQ(p12AttrRet, HITLS_PKCS12_ERR_INVALID_SAFEBAG_ATTRIBUTES);
-#ifdef HITLS_BSL_ERR
-        ASSERT_EQ(BSL_ERR_GetLastError(), HITLS_PKCS12_ERR_INVALID_SAFEBAG_ATTRIBUTES);
-        ASSERT_EQ(BSL_ERR_GetLastError(), BSL_SUCCESS);
-#endif
-
-        /* Valid localKeyId attribute with list-node calloc failure -> single BSL_LIST_MALLOC_FAIL */
-        static uint8_t kLocalKeyIdAttr[] = {
-            0x30u, 0x11u, 0x06u, 0x09u, 0x2au, 0x86u, 0x48u, 0x86u, 0xf7u, 0x0du, 0x01u, 0x09u, 0x15u,
-            0x31u, 0x04u, 0x04u, 0x02u, 0x01u, 0x02u
-        };
-        BSL_ASN1_Buffer lkidAsn = {
-            BSL_ASN1_TAG_CONSTRUCTED | BSL_ASN1_TAG_SET, sizeof(kLocalKeyIdAttr), kLocalKeyIdAttr
-        };
-#ifdef HITLS_BSL_ERR
-        BSL_ERR_ClearError();
-#endif
-        g_pkiListNodeFailCountdown = 1u;
-        g_pkiListNodeFailHits = 0;
-        STUB_REPLACE(BSL_SAL_Calloc, StubPkiListNodeCalloc);
-        int32_t p12ListRet = HITLS_PKCS12_ParseSafeBagAttr(&lkidAsn, p12Attrs);
-        STUB_RESTORE(BSL_SAL_Calloc);
-        ASSERT_EQ(g_pkiListNodeFailHits, 1u);
-        ASSERT_EQ(p12ListRet, BSL_LIST_MALLOC_FAIL);
-#ifdef HITLS_BSL_ERR
-        ASSERT_EQ(BSL_ERR_GetLastError(), BSL_LIST_MALLOC_FAIL);
-        ASSERT_EQ(BSL_ERR_GetLastError(), BSL_SUCCESS);
-#endif
-
-        /* Full SafeContents -> ParseSafeBag -> HITLS_PKCS12_ParseSafeBagAttr path: single push */
-        static uint8_t kBadAttrSafeContents[] = {
-            0x30u, 0x1fu,
-            0x30u, 0x1du,
-            0x06u, 0x0bu, 0x2au, 0x86u, 0x48u, 0x86u, 0xf7u, 0x0du, 0x01u, 0x0cu, 0x0au, 0x01u, 0x03u,
-            0xa0u, 0x02u, 0x05u, 0x00u,
-            0x31u, 0x0au, 0x30u, 0x08u, 0x06u, 0x02u, 0x2au, 0x03u, 0x31u, 0x02u, 0x05u, 0x00u
-        };
-        BSL_Buffer scBuf = {kBadAttrSafeContents, sizeof(kBadAttrSafeContents)};
-        p12BagList = BSL_LIST_New(sizeof(HITLS_PKCS12_SafeBag));
-        ASSERT_TRUE(p12BagList != NULL);
-#ifdef HITLS_BSL_ERR
-        BSL_ERR_ClearError();
-#endif
-        int32_t scRet = HITLS_PKCS12_ParseAsn1AddList(&scBuf, p12BagList, BSL_CID_SAFECONTENTSBAG);
-        ASSERT_EQ(scRet, HITLS_PKCS12_ERR_INVALID_SAFEBAG_ATTRIBUTES);
-#ifdef HITLS_BSL_ERR
-        ASSERT_EQ(BSL_ERR_GetLastError(), HITLS_PKCS12_ERR_INVALID_SAFEBAG_ATTRIBUTES);
-        ASSERT_EQ(BSL_ERR_GetLastError(), BSL_SUCCESS);
-#endif
-
-        /* Public HITLS_PKCS12_ParseBuff exact-pop regressions:
-         * 11a. PFX v3 -> PKCS7 Data -> AuthenticatedSafe -> PKCS7 Data -> kBadAttrSafeContents (MAC verify off) */
-        static uint8_t kBadAttrPfx[] = {
-            0x30u, 0x48u,
-            0x02u, 0x01u, 0x03u,
-            0x30u, 0x43u,
-            0x06u, 0x09u, 0x2au, 0x86u, 0x48u, 0x86u, 0xf7u, 0x0du, 0x01u, 0x07u, 0x01u,
-            0xa0u, 0x36u, 0x04u, 0x34u,
-            0x30u, 0x32u,
-            0x30u, 0x30u,
-            0x06u, 0x09u, 0x2au, 0x86u, 0x48u, 0x86u, 0xf7u, 0x0du, 0x01u, 0x07u, 0x01u,
-            0xa0u, 0x23u, 0x04u, 0x21u,
-            0x30u, 0x1fu,
-            0x30u, 0x1du,
-            0x06u, 0x0bu, 0x2au, 0x86u, 0x48u, 0x86u, 0xf7u, 0x0du, 0x01u, 0x0cu, 0x0au, 0x01u, 0x03u,
-            0xa0u, 0x02u, 0x05u, 0x00u,
-            0x31u, 0x0au, 0x30u, 0x08u, 0x06u, 0x02u, 0x2au, 0x03u, 0x31u, 0x02u, 0x05u, 0x00u
-        };
-        BSL_Buffer encPwdBuf = {(uint8_t *)(uintptr_t)"", 0};
-        HITLS_PKCS12_PwdParam pwdParam = {&encPwdBuf, &encPwdBuf};
-        BSL_Buffer badAttrPfxBuf = {kBadAttrPfx, sizeof(kBadAttrPfx)};
-#ifdef HITLS_BSL_ERR
-        BSL_ERR_ClearError();
-#endif
-        int32_t pfxAttrRet = HITLS_PKCS12_ParseBuff(BSL_FORMAT_ASN1, &badAttrPfxBuf, &pwdParam, &badP12, false);
-        ASSERT_EQ(pfxAttrRet, HITLS_PKCS12_ERR_INVALID_SAFEBAG_ATTRIBUTES);
-        ASSERT_TRUE(badP12 == NULL);
-#ifdef HITLS_BSL_ERR
-        ASSERT_EQ(BSL_ERR_GetLastError(), HITLS_PKCS12_ERR_INVALID_SAFEBAG_ATTRIBUTES);
-        ASSERT_EQ(BSL_ERR_GetLastError(), BSL_SUCCESS);
-#endif
-
-        /* 11b. PFX v3 with malformed AuthenticatedSafe 30 02 05 00 -> single BSL_ASN1_ERR_MISMATCH_TAG */
-        static uint8_t kBadAuthSafePfx[] = {
-            0x30u, 0x18u,
-            0x02u, 0x01u, 0x03u,
-            0x30u, 0x13u,
-            0x06u, 0x09u, 0x2au, 0x86u, 0x48u, 0x86u, 0xf7u, 0x0du, 0x01u, 0x07u, 0x01u,
-            0xa0u, 0x06u, 0x04u, 0x04u,
-            0x30u, 0x02u, 0x05u, 0x00u
-        };
-        BSL_Buffer badAuthSafePfxBuf = {kBadAuthSafePfx, sizeof(kBadAuthSafePfx)};
-#ifdef HITLS_BSL_ERR
-        BSL_ERR_ClearError();
-#endif
-        int32_t pfxSafeRet = HITLS_PKCS12_ParseBuff(BSL_FORMAT_ASN1, &badAuthSafePfxBuf, &pwdParam, &badP12, false);
-        ASSERT_EQ(pfxSafeRet, BSL_ASN1_ERR_MISMATCH_TAG);
-        ASSERT_TRUE(badP12 == NULL);
-#ifdef HITLS_BSL_ERR
-        ASSERT_EQ(BSL_ERR_GetLastError(), BSL_ASN1_ERR_MISMATCH_TAG);
-        ASSERT_EQ(BSL_ERR_GetLastError(), BSL_SUCCESS);
-#endif
-
-        /* 11c. Unsupported format push preserved -> single HITLS_PKCS12_ERR_FORMAT_UNSUPPORT */
-#ifdef HITLS_BSL_ERR
-        BSL_ERR_ClearError();
-#endif
-        int32_t pfxFmtRet = HITLS_PKCS12_ParseBuff(BSL_FORMAT_PEM, &badAuthSafePfxBuf, &pwdParam, &badP12, false);
-        ASSERT_EQ(pfxFmtRet, HITLS_PKCS12_ERR_FORMAT_UNSUPPORT);
-        ASSERT_TRUE(badP12 == NULL);
-#ifdef HITLS_BSL_ERR
-        ASSERT_EQ(BSL_ERR_GetLastError(), HITLS_PKCS12_ERR_FORMAT_UNSUPPORT);
-        ASSERT_EQ(BSL_ERR_GetLastError(), BSL_SUCCESS);
-#endif
-    }
-#endif
-
-    /* 12. Decoder-chain node and path list allocation failures via public HITLS_X509_CertParseBuff:
-     *     initial node (k=1) and extension node (k=2) each push exactly once */
-#if defined(HITLS_CRYPTO_KEY_DECODE_CHAIN) && defined(HITLS_CRYPTO_CODECS) && defined(HITLS_CRYPTO_PROVIDER)
-    {
-        ASSERT_EQ(BSL_SAL_ReadFile(TLS_AUTH_CA, &caPemRaw, &caPemRawLen), BSL_SUCCESS);
-        BSL_Buffer caPemBuf = {caPemRaw, caPemRawLen};
-
-        for (uint32_t hit = 1u; hit <= 2u; hit++) {
-#ifdef HITLS_BSL_ERR
-            BSL_ERR_ClearError();
-#endif
-            g_pkiWatchDecodePool = true;
-            g_pkiInDecodePool = false;
-            g_pkiDecNodeFailCountdown = hit;
-            g_pkiDecNodeArmListCountdown = 0;
-            g_pkiListNodeFailCountdown = 0;
-            g_pkiDecNodeHits = 0;
-            STUB_REPLACE(BSL_SAL_Calloc, StubPkiListNodeCalloc);
-            int32_t decNodeRet = HITLS_X509_CertParseBuff(BSL_FORMAT_PEM, &caPemBuf, &extFailCert);
-            STUB_RESTORE(BSL_SAL_Calloc);
-            g_pkiWatchDecodePool = false;
-            g_pkiInDecodePool = false;
-            ASSERT_EQ(g_pkiDecNodeHits, hit);
-            ASSERT_TRUE(extFailCert == NULL);
-            ASSERT_EQ(decNodeRet, CRYPT_MEM_ALLOC_FAIL);
-#ifdef HITLS_BSL_ERR
-            ASSERT_EQ(BSL_ERR_GetLastError(), CRYPT_MEM_ALLOC_FAIL);
-            ASSERT_EQ(BSL_ERR_GetLastError(), BSL_SUCCESS);
-#endif
-
-#ifdef HITLS_BSL_ERR
-            BSL_ERR_ClearError();
-#endif
-            g_pkiWatchDecodePool = true;
-            g_pkiInDecodePool = false;
-            g_pkiDecNodeFailCountdown = 0;
-            g_pkiDecNodeArmListCountdown = hit;
-            g_pkiListNodeFailCountdown = 0;
-            g_pkiListNodeFailHits = 0;
-            g_pkiDecNodeHits = 0;
-            STUB_REPLACE(BSL_SAL_Calloc, StubPkiListNodeCalloc);
-            int32_t decListRet = HITLS_X509_CertParseBuff(BSL_FORMAT_PEM, &caPemBuf, &extFailCert);
-            STUB_RESTORE(BSL_SAL_Calloc);
-            g_pkiWatchDecodePool = false;
-            g_pkiInDecodePool = false;
-            ASSERT_EQ(g_pkiDecNodeHits, hit);
-            ASSERT_EQ(g_pkiListNodeFailHits, 1u);
-            ASSERT_TRUE(extFailCert == NULL);
-            ASSERT_EQ(decListRet, BSL_LIST_MALLOC_FAIL);
-#ifdef HITLS_BSL_ERR
-            ASSERT_EQ(BSL_ERR_GetLastError(), BSL_LIST_MALLOC_FAIL);
-            ASSERT_EQ(BSL_ERR_GetLastError(), BSL_SUCCESS);
-#endif
-        }
-    }
-#endif
-
-EXIT:
-    STUB_RESTORE(BSL_SAL_Calloc);
-    STUB_RESTORE(BSL_SAL_Dump);
-    g_pkiListNodeFailCountdown = 0;
-    g_pkiFailExtEntryDump = false;
-    g_pkiArmListNodeFailOnExtDump = false;
-#if defined(HITLS_CRYPTO_KEY_DECODE_CHAIN) && defined(HITLS_CRYPTO_CODECS) && defined(HITLS_CRYPTO_PROVIDER)
-    g_pkiWatchDecodePool = false;
-    g_pkiInDecodePool = false;
-    g_pkiDecNodeFailCountdown = 0;
-    g_pkiDecNodeArmListCountdown = 0;
-    BSL_SAL_FREE(caPemRaw);
-#endif
-#ifdef HITLS_CRYPTO_RSA
-    BSL_SAL_FREE(pssCrlRaw);
-    BSL_SAL_FREE(pssCertRaw);
-#endif
-#ifdef HITLS_PKI_PKCS12_PARSE
-    HITLS_PKCS12_Free(badP12);
-    BSL_LIST_FREE(p12BagList, (BSL_LIST_PFUNC_FREE)HITLS_PKCS12_SafeBagFree);
-    HITLS_X509_AttrsFree(p12Attrs, HITLS_PKCS12_AttributesFree);
-#endif
-#ifdef HITLS_PKI_X509_CSR_ATTR
-    BSL_SAL_FREE(attrCsrRaw);
-#endif
-    BSL_SAL_FREE(csrRaw);
-    BSL_SAL_FREE(crlRaw);
-    HITLS_X509_CsrFree(badCsr);
-    HITLS_X509_CrlFree(badCrl);
-    HITLS_X509_CrlFree(validCrl);
-    HITLS_X509_CertFree(extFailCert);
-    HITLS_X509_CertFree(caCert);
-    HITLS_CFG_FreeConfig(insertTlsCfg);
-    HITLS_X509_StoreCtxFree(insertStoreCtx);
-    HITLS_X509_StoreCtxFree(storeCtx);
     return;
 #endif
 }

@@ -24,8 +24,16 @@
 #ifdef HITLS_TLS_MTC
 HITLS_MTC_LOCAL bool SAL_CERT_IsMtcCertificate(HITLS_Config *config, HITLS_CERT_X509 *cert)
 {
+    if (config == NULL || config->certMgrCtx == NULL || cert == NULL) {
+        return false;
+    }
+#ifndef HITLS_TLS_FEATURE_PROVIDER
+    if (config->certMgrCtx->method.certCtrl == NULL) {
+        return false;
+    }
+#endif
     HITLS_SignHashAlgo signAlg = CERT_SIG_SCHEME_UNKNOWN;
-    int32_t ret = SAL_CERT_X509CtrlSilent(config, cert, CERT_CTRL_GET_SIGN_ALGO, NULL, (void *)&signAlg);
+    int32_t ret = SAL_CERT_X509Ctrl(config, cert, CERT_CTRL_GET_SIGN_ALGO, NULL, (void *)&signAlg);
     return (ret == HITLS_SUCCESS && signAlg == CERT_SIG_SCHEME_MTC);
 }
 #endif

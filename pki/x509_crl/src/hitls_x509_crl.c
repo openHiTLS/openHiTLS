@@ -190,6 +190,7 @@ int32_t HITLS_CRL_ParseExtAsnItem(uint32_t layer, BSL_ASN1_Buffer *asn, void *pa
     }
     int32_t ret = HITLS_X509_ParseExtItem(asn, &extEntry);
     if (ret != HITLS_PKI_SUCCESS) {
+        BSL_ERR_PUSH_ERROR(ret);
         return ret;
     }
 
@@ -218,20 +219,10 @@ int32_t HITLS_X509_ParseCrlExt(BSL_ASN1_Buffer *ext, HITLS_X509_Crl *crl)
     uint8_t expTag[] = {BSL_ASN1_TAG_CONSTRUCTED | BSL_ASN1_TAG_SEQUENCE,
         BSL_ASN1_TAG_CONSTRUCTED | BSL_ASN1_TAG_SEQUENCE};
     BSL_ASN1_DecodeListParam listParam = {2, expTag};
-#ifdef HITLS_BSL_ERR
-    uint64_t beforeErrId = 0;
-    (void)BSL_ERR_PeekLastErrorWithId(&beforeErrId);
-#endif
     int32_t ret = BSL_ASN1_DecodeListItem(&listParam, ext, &HITLS_CRL_ParseExtSeqof, crl, crl->tbs.crlExt.extList);
     if (ret != BSL_SUCCESS) {
         BSL_LIST_DeleteAll(crl->tbs.crlExt.extList, NULL);
-#ifdef HITLS_BSL_ERR
-        uint64_t afterErrId = 0;
-        (void)BSL_ERR_PeekLastErrorWithId(&afterErrId);
-        if (afterErrId == beforeErrId) {
-            BSL_ERR_PUSH_ERROR(ret);
-        }
-#endif
+        BSL_ERR_PUSH_ERROR(ret);
         return ret;
     }
     crl->tbs.crlExt.flag |= HITLS_X509_EXT_FLAG_PARSE;
@@ -279,21 +270,10 @@ static int32_t DecodeCrlRevokeExt(BSL_ASN1_Buffer *asnArr, HITLS_X509_CrlEntry *
     }
     uint8_t expTag = (BSL_ASN1_TAG_CONSTRUCTED | BSL_ASN1_TAG_SEQUENCE);
     BSL_ASN1_DecodeListParam listParam = {1, &expTag};
-#ifdef HITLS_BSL_ERR
-    uint64_t beforeErrId = 0;
-    (void)BSL_ERR_PeekLastErrorWithId(&beforeErrId);
-#endif
     int32_t ret = BSL_ASN1_DecodeListItem(&listParam, asnArr, (BSL_ASN1_ParseListAsnItem)HITLS_CRL_ParseExtAsnItem,
         NULL, list);
     if (ret != BSL_SUCCESS) {
         BSL_LIST_FREE(list, NULL);
-#ifdef HITLS_BSL_ERR
-        uint64_t afterErrId = 0;
-        (void)BSL_ERR_PeekLastErrorWithId(&afterErrId);
-        if (afterErrId == beforeErrId) {
-            BSL_ERR_PUSH_ERROR(ret);
-        }
-#endif
         return ret;
     }
 
@@ -327,6 +307,9 @@ int32_t HITLS_CRL_ParseCrlEntry(BSL_ASN1_Buffer *extItem, HITLS_X509_CrlEntry *c
         crlEntry->flag |= BSL_TIME_REVOKE_TIME_IS_GMT;
     }
     ret = DecodeCrlRevokeExt(&asnArr[HITLS_X509_CRLENTRY_EXT_IDX], crlEntry);
+    if (ret != HITLS_PKI_SUCCESS) {
+        BSL_ERR_PUSH_ERROR(ret);
+    }
 
     return ret;
 }
@@ -338,12 +321,14 @@ int32_t HITLS_CRL_ParseCrlAsnItem(uint32_t layer, BSL_ASN1_Buffer *asn, void *pa
     HITLS_X509_CrlEntry crlEntry = {0};
     int32_t ret = HITLS_CRL_ParseCrlEntry(asn, &crlEntry);
     if (ret != HITLS_PKI_SUCCESS) {
+        BSL_ERR_PUSH_ERROR(ret);
         return ret;
     }
     crlEntry.flag |= HITLS_X509_CRL_PARSE_FLAG;
     ret = HITLS_X509_AddListItemDefault(&crlEntry, sizeof(HITLS_X509_CrlEntry), list);
     if (ret != HITLS_PKI_SUCCESS) {
         BSL_LIST_FREE(crlEntry.extList, NULL);
+        BSL_ERR_PUSH_ERROR(ret);
     }
     return ret;
 }
@@ -367,20 +352,9 @@ int32_t HITLS_X509_ParseCrlList(BSL_ASN1_Buffer *crl, BSL_ASN1_List *list)
 
     uint8_t expTag = (BSL_ASN1_TAG_CONSTRUCTED | BSL_ASN1_TAG_SEQUENCE);
     BSL_ASN1_DecodeListParam listParam = {1, &expTag};
-#ifdef HITLS_BSL_ERR
-    uint64_t beforeErrId = 0;
-    (void)BSL_ERR_PeekLastErrorWithId(&beforeErrId);
-#endif
     int32_t ret = BSL_ASN1_DecodeListItem(&listParam, crl, &HITLS_CRL_ParseCrlAsnItem, NULL, list);
     if (ret != BSL_SUCCESS) {
         BSL_LIST_DeleteAll(list, FreeEntryList);
-#ifdef HITLS_BSL_ERR
-        uint64_t afterErrId = 0;
-        (void)BSL_ERR_PeekLastErrorWithId(&afterErrId);
-        if (afterErrId == beforeErrId) {
-            BSL_ERR_PUSH_ERROR(ret);
-        }
-#endif
     }
     return ret;
 }
@@ -402,12 +376,14 @@ int32_t HITLS_X509_ParseCrlTbs(BSL_ASN1_Buffer *asnArr, HITLS_X509_Crl *crl)
     ret = HITLS_X509_ParseSignAlgInfo(&asnArr[HITLS_X509_CRL_TBS_SIGNALG_OID_IDX],
         &asnArr[HITLS_X509_CRL_TBS_SIGNALG_ANY_IDX], &crl->tbs.signAlgId);
     if (ret != HITLS_PKI_SUCCESS) {
+        BSL_ERR_PUSH_ERROR(ret);
         return ret;
     }
 
     // issuer name
     ret = HITLS_X509_ParseNameList(&asnArr[HITLS_X509_CRL_ISSUER_IDX], crl->tbs.issuerName);
     if (ret != HITLS_PKI_SUCCESS) {
+        BSL_ERR_PUSH_ERROR(ret);
         return ret;
     }
 
@@ -415,17 +391,20 @@ int32_t HITLS_X509_ParseCrlTbs(BSL_ASN1_Buffer *asnArr, HITLS_X509_Crl *crl)
     ret = HITLS_X509_ParseTime(&asnArr[HITLS_X509_CRL_BEFORE_VALID_IDX], &asnArr[HITLS_X509_CRL_AFTER_VALID_IDX],
         &crl->tbs.validTime);
     if (ret != BSL_SUCCESS) {
+        BSL_ERR_PUSH_ERROR(ret);
         goto ERR;
     }
 
     // crl list
     ret = HITLS_X509_ParseCrlList(&asnArr[HITLS_X509_CRL_CRL_LIST_IDX], crl->tbs.revokedCerts);
     if (ret != HITLS_PKI_SUCCESS) {
+        BSL_ERR_PUSH_ERROR(ret);
         goto ERR;
     }
     // ext
     ret = HITLS_X509_ParseCrlExt(&asnArr[HITLS_X509_CRL_EXT_IDX], crl);
     if (ret != BSL_SUCCESS) {
+        BSL_ERR_PUSH_ERROR(ret);
         goto ERR;
     }
 
@@ -838,6 +817,7 @@ int32_t HITLS_X509_ParseAsn1Crl(uint8_t *encode, uint32_t encodeLen, HITLS_X509_
     // parse tbs raw data
     ret = HITLS_X509_ParseTbsRawData(encode, encodeLen, &crl->tbs.tbsRawData, &crl->tbs.tbsRawDataLen);
     if (ret != HITLS_PKI_SUCCESS) {
+        BSL_ERR_PUSH_ERROR(ret);
         return ret;
     }
     // parse tbs
@@ -849,6 +829,7 @@ int32_t HITLS_X509_ParseAsn1Crl(uint8_t *encode, uint32_t encodeLen, HITLS_X509_
     ret = HITLS_X509_ParseSignAlgInfo(&asnArr[HITLS_X509_CRL_SIGNALG_IDX],
         &asnArr[HITLS_X509_CRL_SIGNALG_ANY_IDX], &crl->signAlgId);
     if (ret != HITLS_PKI_SUCCESS) {
+        BSL_ERR_PUSH_ERROR(ret);
         goto ERR;
     }
     // parse signature
@@ -886,6 +867,7 @@ int32_t HITLS_X509_CrlParseBuff(int32_t format, const BSL_Buffer *encode, HITLS_
     }
     int32_t ret = HITLS_X509_CrlParseBundleBuff(format, encode, &list);
     if (ret != HITLS_PKI_SUCCESS) {
+        BSL_ERR_PUSH_ERROR(ret);
         return ret;
     }
     HITLS_X509_Crl *tmp = (HITLS_X509_Crl *)BSL_LIST_FirstNodeData(list);
@@ -1149,6 +1131,7 @@ int32_t HITLS_X509_CrlAddRevokedCert(HITLS_X509_Crl *crl, void *val)
         BSL_SAL_Free(newEntry->serialNumber.buff);
         BSL_LIST_FREE(newEntry->extList, (BSL_LIST_PFUNC_FREE)HITLS_X509_ExtEntryFree);
         BSL_SAL_Free(newEntry);
+        BSL_ERR_PUSH_ERROR(ret);
         return ret;
     }
 

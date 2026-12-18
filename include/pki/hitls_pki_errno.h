@@ -32,14 +32,6 @@
 #ifndef HITLS_PKI_ERRNO_H
 #define HITLS_PKI_ERRNO_H
 
-#if defined(__has_include)
-#if __has_include("hitls_feature_config.h")
-#include "hitls_feature_config.h"
-#elif __has_include("../bsl/hitls_feature_config.h")
-#include "../bsl/hitls_feature_config.h"
-#endif
-#endif
-
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -342,7 +334,6 @@ typedef enum {
     HITLS_OCSP_ERR_NAME_LEN_EXCEEDED, /**< The DER encoding of responderID byName (Name) or
                                           requestorName (GeneralName) exceeds 4096 bytes. */
 
-#ifdef HITLS_PKI_MTC
     /* MTC Certificate errors (pki/merkle_cert) */
     HITLS_MTC_ERR_INVALID_PARAM = 0x040a0001,
     HITLS_MTC_ERR_PARSE_FAIL,
@@ -372,7 +363,6 @@ typedef enum {
     HITLS_MTC_ERR_PROPS_ID_MISMATCH,  /* properties anchor ID missing, or not matching/derived from cert issuer arc */
     HITLS_MTC_ERR_LOG_ENTRY_TOO_LARGE, /* MTCLogEntry exceeds maximum 65535-byte limit */
     HITLS_MTC_ERR_CA_CERT_INVALID,    /* invalid MTC CA certificate representation */
-#endif
 } HITLS_X509_ERRNO;
 
 #ifdef __cplusplus

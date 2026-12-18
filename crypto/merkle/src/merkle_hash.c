@@ -24,22 +24,6 @@
 #include "crypt_merkle.h"
 #include "merkle_local.h"
 
-static int32_t MerkleMdNewCtxError(void *libCtx, const char *attrName, uint64_t previousId)
-{
-#ifdef HITLS_BSL_ERR
-    uint64_t currentId = 0;
-    int32_t err = BSL_ERR_PeekLastErrorWithId(&currentId);
-    if (currentId != 0 && currentId != previousId) {
-        return err;
-    }
-#else
-    (void)previousId;
-#endif
-    int32_t errRet = (libCtx != NULL || attrName != NULL) ? CRYPT_PROVIDER_NOT_FOUND : CRYPT_MEM_ALLOC_FAIL;
-    BSL_ERR_PUSH_ERROR(errRet);
-    return errRet;
-}
-
 /**
  * @brief Internal helper: compute a hash with a domain-separation prefix byte.
  *
@@ -67,11 +51,6 @@ static int32_t MerkleHashWithPrefix(CRYPT_MD_AlgId mdAlgId, void *libCtx, const 
         return CRYPT_EAL_ERR_ALGID;
     }
 
-    uint64_t previousId = 0;
-#ifdef HITLS_BSL_ERR
-    (void)BSL_ERR_PeekLastErrorWithId(&previousId);
-#endif
-
     CRYPT_EAL_MdCtx *mdCtx = NULL;
 #ifdef HITLS_CRYPTO_PROVIDER
     if (libCtx != NULL || attrName != NULL) {
@@ -83,7 +62,7 @@ static int32_t MerkleHashWithPrefix(CRYPT_MD_AlgId mdAlgId, void *libCtx, const 
     mdCtx = CRYPT_EAL_MdNewCtx(mdAlgId);
 #endif
     if (mdCtx == NULL) {
-        return MerkleMdNewCtxError(libCtx, attrName, previousId);
+        return CRYPT_MD_ERR_NEWCTX;
     }
 
     int32_t ret;
@@ -99,14 +78,6 @@ static int32_t MerkleHashWithPrefix(CRYPT_MD_AlgId mdAlgId, void *libCtx, const 
     GOTO_ERR_IF_EX(CRYPT_EAL_MdFinal(mdCtx, out, &finalLen), ret);
 
 ERR:
-#if defined(HITLS_BSL_ERR) && !defined(HITLS_CRYPTO_EAL_REPORT)
-    if (ret != CRYPT_SUCCESS) {
-        uint64_t currentId = 0;
-        if (BSL_ERR_PeekLastErrorWithId(&currentId) != ret || currentId == previousId) {
-            BSL_ERR_PUSH_ERROR(ret);
-        }
-    }
-#endif
     CRYPT_EAL_MdFreeCtx(mdCtx);
     return ret;
 }

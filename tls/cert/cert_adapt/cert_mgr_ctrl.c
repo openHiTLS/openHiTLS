@@ -81,88 +81,9 @@ static int32_t GetOrInsertCertPair(CERT_MgrCtx *mgrCtx, HITLS_CERT_KeyType keyTy
     return HITLS_SUCCESS;
 }
 
-typedef struct {
-    uint64_t entryId;
-    bool valid;
-} CertMgrErrSnapshot;
-
-static void CertMgrErrSave(CertMgrErrSnapshot *snap)
-{
-    snap->entryId = 0;
-    snap->valid = false;
-#ifdef HITLS_BSL_ERR
-    int32_t err = BSL_ERR_PeekLastErrorWithId(&snap->entryId);
-    snap->valid = (err == BSL_SUCCESS || snap->entryId != 0u);
-#endif
-}
-
-static void CertMgrErrRestore(const CertMgrErrSnapshot *snap)
-{
-    if (!snap->valid) {
-        return;
-    }
-#ifdef HITLS_BSL_ERR
-    uint64_t prevId = UINT64_MAX;
-    for (;;) {
-        uint64_t curId = 0;
-        int32_t curErr = BSL_ERR_PeekLastErrorWithId(&curId);
-        if (curErr == BSL_SUCCESS || curId == 0u || curId <= snap->entryId || curId >= prevId) {
-            break;
-        }
-        prevId = curId;
-        (void)BSL_ERR_GetLastError();
-    }
-#endif
-}
-
-/* Store a device certificate into the CERT_Pair identified by keyType. The keyType is
- * provided by the caller so that MTC certs can be stored under synthetic hash keys
- * (see HITLS_CERT_KeyType) instead of their key-derived type. */
-static int32_t StoreCertUnderKeyType(HITLS_Config *config, HITLS_CERT_X509 *cert, bool isTlcpEncCert,
-    uint32_t keyType)
-{
-    CERT_MgrCtx *mgrCtx = config->certMgrCtx;
-    CERT_Pair *certPair = NULL;
-    int32_t ret = GetOrInsertCertPair(mgrCtx, keyType, &certPair);
-    if (ret != HITLS_SUCCESS || certPair == NULL) {
-        return HITLS_MEMALLOC_FAIL;
-    }
-
-    HITLS_CERT_Key **privateKey = &certPair->privateKey;
-    HITLS_CERT_X509 **certPairCert = &certPair->cert;
-#ifdef HITLS_TLS_PROTO_TLCP11
-    if (isTlcpEncCert) {
-        privateKey = &certPair->encPrivateKey;
-        certPairCert = &certPair->encCert;
-    }
-#else
-    (void)isTlcpEncCert;
-#endif
-    if (*privateKey != NULL) {
-        CertMgrErrSnapshot errSnap;
-        CertMgrErrSave(&errSnap);
-#ifdef HITLS_BSL_ERR
-        bool suppressed = BSL_ERR_PushSuppressBegin();
-#endif
-        ret = SAL_CERT_CheckPrivateKey(config, cert, *privateKey);
-#ifdef HITLS_BSL_ERR
-        BSL_ERR_PushSuppressEnd(suppressed);
-#endif
-        if (ret != HITLS_SUCCESS) {
-            CertMgrErrRestore(&errSnap);
-            /* If the certificate does not match the private key, release the private key. */
-            SAL_CERT_KeyFree(mgrCtx, *privateKey);
-            *privateKey = NULL;
-        }
-    }
-    SAL_CERT_X509Free(*certPairCert);
-    *certPairCert = cert;
-    mgrCtx->currentCertKeyType = keyType;
-    return HITLS_SUCCESS;
-}
-
 int32_t SAL_CERT_SetCurrentCert(HITLS_Config *config, HITLS_CERT_X509 *cert, bool isTlcpEncCert)
 {
+    (void)isTlcpEncCert;
     if (cert == NULL || config == NULL) {
         BSL_ERR_PUSH_ERROR(HITLS_NULL_INPUT);
         return HITLS_NULL_INPUT;
@@ -186,7 +107,33 @@ int32_t SAL_CERT_SetCurrentCert(HITLS_Config *config, HITLS_CERT_X509 *cert, boo
     if (keyType == TLS_CERT_KEY_TYPE_UNKNOWN) {
         return HITLS_CERT_ERR_INVALID_KEY_TYPE;
     }
-    return StoreCertUnderKeyType(config, cert, isTlcpEncCert, keyType);
+
+    CERT_Pair *certPair = NULL;
+    ret = GetOrInsertCertPair(mgrCtx, keyType, &certPair);
+    if (ret != HITLS_SUCCESS || certPair == NULL) {
+        return HITLS_MEMALLOC_FAIL;
+    }
+
+    HITLS_CERT_Key **privateKey = &certPair->privateKey;
+    HITLS_CERT_X509 **certPairCert = &certPair->cert;
+#ifdef HITLS_TLS_PROTO_TLCP11
+    if (isTlcpEncCert) {
+        privateKey = &certPair->encPrivateKey;
+        certPairCert = &certPair->encCert;
+    }
+#endif
+    if (*privateKey != NULL) {
+        ret = SAL_CERT_CheckPrivateKey(config, cert, *privateKey);
+        if (ret != HITLS_SUCCESS) {
+            /* If the certificate does not match the private key, release the private key. */
+            SAL_CERT_KeyFree(mgrCtx, *privateKey);
+            *privateKey = NULL;
+        }
+    }
+    SAL_CERT_X509Free(*certPairCert);
+    *certPairCert = cert;
+    mgrCtx->currentCertKeyType = keyType;
+    return HITLS_SUCCESS;
 }
 
 #ifdef HITLS_TLS_MTC
@@ -517,48 +464,9 @@ HITLS_CERT_X509 *SAL_CERT_GetCert(CERT_MgrCtx *mgrCtx, HITLS_CERT_KeyType keyTyp
     return certPair->cert;
 }
 
-/* Store a private key into the CERT_Pair identified by keyType (caller-provided so MTC
- * keys land in the same synthetic slot as their MTC cert). */
-static int32_t StoreKeyUnderKeyType(HITLS_Config *config, HITLS_CERT_Key *key, bool isTlcpEncCertPriKey,
-    uint32_t keyType)
-{
-    CERT_MgrCtx *mgrCtx = config->certMgrCtx;
-    CERT_Pair *certPair = NULL;
-    int32_t ret = GetOrInsertCertPair(mgrCtx, keyType, &certPair);
-    if (ret != HITLS_SUCCESS || certPair == NULL) {
-        return HITLS_MEMALLOC_FAIL;
-    }
-
-    HITLS_CERT_Key **certPairPrivateKey = NULL;
-    HITLS_CERT_X509 **cert = NULL;
-#ifdef HITLS_TLS_PROTO_TLCP11
-    if (isTlcpEncCertPriKey) {
-        certPairPrivateKey = &certPair->encPrivateKey;
-        cert = &certPair->encCert;
-    } else
-#endif
-    {
-        (void)isTlcpEncCertPriKey;
-        certPairPrivateKey = &certPair->privateKey;
-        cert = &certPair->cert;
-    }
-    if (*cert != NULL) {
-        ret = SAL_CERT_CheckPrivateKey(config, *cert, key);
-        if (ret != HITLS_SUCCESS) {
-            BSL_LOG_BINLOG_FIXLEN(BINLOG_ID16107, BSL_LOG_LEVEL_ERR, BSL_LOG_BINLOG_TYPE_RUN,
-                "set private key error: cert and key mismatch, key type = %u.", keyType, 0, 0, 0);
-            /* The certificate does not match the private key. */
-            return ret;
-        }
-    }
-    SAL_CERT_KeyFree(mgrCtx, *certPairPrivateKey);
-    *certPairPrivateKey = key;
-    mgrCtx->currentCertKeyType = keyType;
-    return HITLS_SUCCESS;
-}
-
 int32_t SAL_CERT_SetCurrentPrivateKey(HITLS_Config *config, HITLS_CERT_Key *key, bool isTlcpEncCertPriKey)
 {
+    (void)isTlcpEncCertPriKey;
     if (key == NULL || config == NULL) {
         BSL_ERR_PUSH_ERROR(HITLS_NULL_INPUT);
         return HITLS_NULL_INPUT;
@@ -575,7 +483,38 @@ int32_t SAL_CERT_SetCurrentPrivateKey(HITLS_Config *config, HITLS_CERT_Key *key,
     if (keyType == TLS_CERT_KEY_TYPE_UNKNOWN) {
         return HITLS_CERT_ERR_INVALID_KEY_TYPE;
     }
-    return StoreKeyUnderKeyType(config, key, isTlcpEncCertPriKey, keyType);
+
+    CERT_Pair *certPair = NULL;
+    int32_t ret = GetOrInsertCertPair(mgrCtx, keyType, &certPair);
+    if (ret != HITLS_SUCCESS || certPair == NULL) {
+        return HITLS_MEMALLOC_FAIL;
+    }
+
+    HITLS_CERT_Key **certPairPrivateKey = NULL;
+    HITLS_CERT_X509 **cert = NULL;
+#ifdef HITLS_TLS_PROTO_TLCP11
+    if (isTlcpEncCertPriKey) {
+        certPairPrivateKey = &certPair->encPrivateKey;
+        cert = &certPair->encCert;
+    } else
+#endif
+    {
+        certPairPrivateKey = &certPair->privateKey;
+        cert = &certPair->cert;
+    }
+    if (*cert != NULL) {
+        ret = SAL_CERT_CheckPrivateKey(config, *cert, key);
+        if (ret != HITLS_SUCCESS) {
+            BSL_LOG_BINLOG_FIXLEN(BINLOG_ID16107, BSL_LOG_LEVEL_ERR, BSL_LOG_BINLOG_TYPE_RUN,
+                "set private key error: cert and key mismatch, key type = %u.", keyType, 0, 0, 0);
+            /* The certificate does not match the private key. */
+            return ret;
+        }
+    }
+    SAL_CERT_KeyFree(mgrCtx, *certPairPrivateKey);
+    *certPairPrivateKey = key;
+    mgrCtx->currentCertKeyType = keyType;
+    return HITLS_SUCCESS;
 }
 
 HITLS_CERT_Key *SAL_CERT_GetCurrentPrivateKey(CERT_MgrCtx *mgrCtx, bool isTlcpEncCert)

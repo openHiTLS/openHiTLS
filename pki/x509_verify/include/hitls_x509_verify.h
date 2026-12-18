@@ -96,7 +96,9 @@ int32_t HITLS_X509_CertCmp(HITLS_X509_Cert *certOri, HITLS_X509_Cert *cert);
 
 int32_t HITLS_X509_CrlCmp(HITLS_X509_Crl *crlOri, HITLS_X509_Crl *crl);
 
+#ifdef HITLS_PKI_MTC
 int32_t HITLS_X509_StoreCtxDetachStore(HITLS_X509_StoreCtx *storeCtx);
+#endif
 
 #ifdef __cplusplus
 }

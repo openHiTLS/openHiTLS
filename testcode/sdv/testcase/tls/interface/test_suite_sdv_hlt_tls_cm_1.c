@@ -30,7 +30,6 @@
 #include "simulate_io.h"
 #include "rec_header.h"
 #include "rec_wrapper.h"
-#include "recv_client_hello.c"
 #include "record.h"
 
 #define READ_BUF_SIZE 18432

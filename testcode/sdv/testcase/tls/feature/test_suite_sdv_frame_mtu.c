@@ -92,14 +92,13 @@
 #include "hitls_session.h"
 #include "bsl_log.h"
 #include "bsl_err.h"
+#include "bsl_log_internal.h"
+#include "bsl_err_internal.h"
+#include "tls_binlog_id.h"
 #include "hitls_crypt_reg.h"
 #include "crypt_errno.h"
 #include "bsl_list.h"
 #include "hitls_cert.h"
-#include "parse_extensions_client.c"
-#include "parse_extensions_server.c"
-#include "parse_server_hello.c"
-#include "parse_client_hello.c"
 /* END_HEADER */
 
 /* @

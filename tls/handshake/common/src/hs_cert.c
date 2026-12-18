@@ -249,11 +249,7 @@ static int32_t CheckCertKeySecbits(HITLS_Ctx *ctx, HITLS_CERT_X509 *cert, HITLS_
     }
     int32_t secBits = 0;
     HITLS_Config *config = &ctx->config.tlsConfig;
-#ifdef HITLS_TLS_MTC
-    int32_t ret = SAL_CERT_KeyCtrlSilent(config, key, CERT_KEY_CTRL_GET_SECBITS, NULL, (void *)&secBits);
-#else
     int32_t ret = SAL_CERT_KeyCtrl(config, key, CERT_KEY_CTRL_GET_SECBITS, NULL, (void *)&secBits);
-#endif
     if (ret != HITLS_SUCCESS) {
         return ret;
     }
@@ -271,20 +267,9 @@ static int32_t CheckCertInfoInternal(HITLS_Ctx *ctx, const CERT_ExpectInfo *expe
     HITLS_Config *config = &ctx->config.tlsConfig;
     CERT_MgrCtx *mgrCtx = config->certMgrCtx;
     HITLS_CERT_Key *pubkey = NULL;
-    int32_t ret;
-#ifdef HITLS_TLS_MTC
-    if (!sendSecAlert) {
-        ret = SAL_CERT_X509CtrlSilent(config, cert, CERT_CTRL_GET_PUB_KEY, NULL, (void *)&pubkey);
-        if (ret != HITLS_SUCCESS) {
-            return ret;
-        }
-    } else
-#endif
-    {
-        ret = SAL_CERT_X509Ctrl(config, cert, CERT_CTRL_GET_PUB_KEY, NULL, (void *)&pubkey);
-        if (ret != HITLS_SUCCESS) {
-            return RETURN_ERROR_NUMBER_PROCESS(ret, BINLOG_ID15040, "get pubkey fail");
-        }
+    int32_t ret = SAL_CERT_X509Ctrl(config, cert, CERT_CTRL_GET_PUB_KEY, NULL, (void *)&pubkey);
+    if (ret != HITLS_SUCCESS) {
+        return RETURN_ERROR_NUMBER_PROCESS(ret, BINLOG_ID15040, "get pubkey fail");
     }
 
     do {
@@ -546,6 +531,11 @@ HITLS_MTC_LOCAL bool HS_IsMtcTrustAnchorMatched(const HITLS_Ctx *ctx)
 
 static uint32_t ProbeUsableMtcSlots(HITLS_Ctx *ctx, CERT_MgrCtx *mgrCtx, const CERT_ExpectInfo *info)
 {
+#ifndef HITLS_TLS_FEATURE_PROVIDER
+    if (mgrCtx->method.certCtrl == NULL || mgrCtx->method.keyCtrl == NULL) {
+        return 0;
+    }
+#endif
     static const struct {
         uint32_t keyType;
         uint32_t slotBit;
@@ -560,18 +550,14 @@ static uint32_t ProbeUsableMtcSlots(HITLS_Ctx *ctx, CERT_MgrCtx *mgrCtx, const C
             pair == NULL || pair->cert == NULL || pair->privateKey == NULL) {
             continue;
         }
-        SAL_CERT_ErrSnapshot errSnap;
-        SAL_CERT_ErrStackSave(&errSnap);
 #ifdef HITLS_TLS_FEATURE_SECURITY
         if (CheckCertKeySecbits(ctx, pair->cert, pair->privateKey, false) != HITLS_SUCCESS) {
-            SAL_CERT_ErrStackRestore(&errSnap);
             continue;
         }
 #endif
         if (CheckCertInfoInternal(ctx, info, pair->cert, false, true, false) == HITLS_SUCCESS) {
             mask |= kSlots[i].slotBit;
         }
-        SAL_CERT_ErrStackRestore(&errSnap);
     }
     return mask;
 }
@@ -596,10 +582,7 @@ static int32_t SelectMtcCert(HITLS_Ctx *ctx, CERT_MgrCtx *mgrCtx, CERT_ExpectInf
         CERT_Pair *certPair = NULL;
         int32_t ret = BSL_HASH_At(mgrCtx->certPairs, (uintptr_t)want, (uintptr_t *)&certPair);
         if (ret == HITLS_SUCCESS && certPair != NULL && certPair->cert != NULL && certPair->privateKey != NULL) {
-            SAL_CERT_ErrSnapshot errSnap;
-            SAL_CERT_ErrStackSave(&errSnap);
             ret = CheckCertInfoInternal(ctx, info, certPair->cert, true, true, false);
-            SAL_CERT_ErrStackRestore(&errSnap);
             if (ret == HITLS_SUCCESS) {
                 mgrCtx->currentCertKeyType = want;
                 ctx->negotiatedInfo.useMtc = true;

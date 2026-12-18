@@ -43,6 +43,7 @@
 #include "hitls_config.h"
 #include "hitls_crypt_init.h"
 #include "hitls_error.h"
+#include "hitls_feature_config.h"
 #include "hitls_session.h"
 #include "hitls_sni.h"
 #ifdef HITLS_TLS_MTC

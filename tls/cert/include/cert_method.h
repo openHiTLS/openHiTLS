@@ -19,9 +19,6 @@
 #include <stdint.h>
 #include "hitls_cert_type.h"
 #include "tls_config.h"
-#ifdef HITLS_TLS_MTC
-#include "cert_mtc_props.h"
-#endif
 
 #ifdef __cplusplus
 extern "C" {
@@ -237,20 +234,6 @@ int32_t SAL_CERT_X509Ctrl(HITLS_Config *config, HITLS_CERT_X509 *cert, HITLS_CER
  * @retval HITLS_SUCCESS                succeeded.
  */
 int32_t SAL_CERT_KeyCtrl(HITLS_Config *config, HITLS_CERT_Key *key, HITLS_CERT_CtrlCmd cmd, void *in, void *out);
-
-#ifdef HITLS_TLS_MTC
-typedef struct {
-    uint64_t entryId;
-    bool valid;
-} SAL_CERT_ErrSnapshot;
-
-HITLS_MTC_LOCAL void SAL_CERT_ErrStackSave(SAL_CERT_ErrSnapshot *snap);
-HITLS_MTC_LOCAL void SAL_CERT_ErrStackRestore(const SAL_CERT_ErrSnapshot *snap);
-HITLS_MTC_LOCAL int32_t SAL_CERT_X509CtrlSilent(HITLS_Config *config, HITLS_CERT_X509 *cert,
-    HITLS_CERT_CtrlCmd cmd, void *in, void *out);
-HITLS_MTC_LOCAL int32_t SAL_CERT_KeyCtrlSilent(HITLS_Config *config, HITLS_CERT_Key *key,
-    HITLS_CERT_CtrlCmd cmd, void *in, void *out);
-#endif /* HITLS_TLS_MTC */
 
 /**
  * @brief Verify the certificate private key pair.

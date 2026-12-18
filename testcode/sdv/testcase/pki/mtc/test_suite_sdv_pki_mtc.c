@@ -53,8 +53,6 @@
 #include <stdlib.h>
 #include <sys/socket.h>
 #include <unistd.h>
-#include "bsl_err.h"
-#include "bsl_err_internal.h"
 #include "bsl_list.h"
 #include "bsl_uio.h"
 #include "cert.h"
@@ -2670,6 +2668,22 @@ EXIT:
  * ════════════════════════════════════════════════════════════════════ */
 
 #if defined(HITLS_TLS_MTC)
+static int32_t InitMtcTls(void)
+{
+    int32_t ret = CRYPT_EAL_ProviderRandInitCtx(NULL, CRYPT_RAND_SHA256, "provider=default", NULL, 0, NULL);
+    if (ret != CRYPT_SUCCESS && ret != CRYPT_EAL_ERR_DRBG_REPEAT_INIT) {
+        return ret;
+    }
+#if defined(HITLS_TLS_CALLBACK_CRYPT) && defined(HITLS_CRYPTO_PROVIDER)
+    ret = CRYPT_EAL_RandInit(CRYPT_RAND_SHA256, NULL, NULL, NULL, 0);
+    if (ret != CRYPT_SUCCESS && ret != CRYPT_EAL_ERR_DRBG_REPEAT_INIT) {
+        return ret;
+    }
+#endif
+    HITLS_CryptMethodInit();
+    return HITLS_CertMethodInit();
+}
+
 typedef struct {
     bool sawCertMsg;
     bool certEntry0HasTrustAnchors;
@@ -3069,9 +3083,7 @@ void UT_PKI_MTC_TLS_SLOT_AND_ANCHOR_LIST_001(void)
     HITLS_Config *cfg = NULL;
     HITLS_Ctx *ctx = NULL;
     CERT_MgrCtx *savedMgr = NULL;
-    (void)CRYPT_EAL_ProviderRandInitCtx(NULL, CRYPT_RAND_SHA256, "provider=default", NULL, 0, NULL);
-    ASSERT_EQ(HITLS_CertMethodInit(), HITLS_SUCCESS);
-    HITLS_CryptMethodInit();
+    ASSERT_EQ(InitMtcTls(), HITLS_SUCCESS);
 
     cfg = HITLS_CFG_NewTLS13Config();
     ASSERT_TRUE(cfg != NULL);
@@ -3147,9 +3159,7 @@ void UT_PKI_MTC_TLS_HANDSHAKE_001(void)
 #ifndef HITLS_TLS_MTC
     SKIP_TEST();
 #else
-    (void)CRYPT_EAL_ProviderRandInitCtx(NULL, CRYPT_RAND_SHA256, "provider=default", NULL, 0, NULL);
-    ASSERT_EQ(HITLS_CertMethodInit(), HITLS_SUCCESS);
-    HITLS_CryptMethodInit();
+    ASSERT_EQ(InitMtcTls(), HITLS_SUCCESS);
 
     bool sMtc = false, sLm = false, cMtc = false, cSawEe = false;
     uint32_t eeLen = 0;
@@ -3245,9 +3255,7 @@ void UT_PKI_MTC_TLS_CERT_EXT_NEG_001(void)
     HS_Ctx hsCtx = {0};
     HS_Msg hsMsg = {0};
 
-    (void)CRYPT_EAL_ProviderRandInitCtx(NULL, CRYPT_RAND_SHA256, "provider=default", NULL, 0, NULL);
-    ASSERT_EQ(HITLS_CertMethodInit(), HITLS_SUCCESS);
-    HITLS_CryptMethodInit();
+    ASSERT_EQ(InitMtcTls(), HITLS_SUCCESS);
     cfg = HITLS_CFG_NewTLS13Config();
     ASSERT_TRUE(cfg != NULL);
     ctx = HITLS_New(cfg);
@@ -8087,159 +8095,6 @@ static int32_t RunLocalTlsPair(HITLS_Config *sCfg, HITLS_Config *cCfg, LocalTlsR
 {
     return RunLocalTlsPairEx(sCfg, cCfg, res, false, NULL, 0);
 }
-
-static bool CheckServerCertSelectionOuterMark(HITLS_Config *sCfg, HITLS_Config *cCfg,
-    bool expectUseMtc, bool expectUseLandmark, uint16_t expectSignScheme)
-{
-    int fds[2] = {-1, -1};
-    HITLS_Ctx *server = NULL;
-    HITLS_Ctx *client = NULL;
-    BSL_UIO *sUio = NULL;
-    BSL_UIO *cUio = NULL;
-    bool ok = false;
-
-    if (socketpair(AF_UNIX, SOCK_STREAM, 0, fds) != 0) {
-        return false;
-    }
-    (void)fcntl(fds[0], F_SETFL, fcntl(fds[0], F_GETFL, 0) | O_NONBLOCK);
-    (void)fcntl(fds[1], F_SETFL, fcntl(fds[1], F_GETFL, 0) | O_NONBLOCK);
-
-    server = HITLS_New(sCfg);
-    client = HITLS_New(cCfg);
-    sUio = BSL_UIO_New(BSL_UIO_TcpMethod());
-    cUio = BSL_UIO_New(BSL_UIO_TcpMethod());
-    if (server == NULL || client == NULL || sUio == NULL || cUio == NULL) {
-        goto EXIT;
-    }
-#ifdef HITLS_TLS_FEATURE_INDICATOR
-    (void)HITLS_SetMsgCb(client, NULL);
-    (void)HITLS_SetMsgCbArg(client, NULL);
-#endif
-    (void)BSL_UIO_Ctrl(sUio, BSL_UIO_SET_FD, (int32_t)sizeof(fds[0]), &fds[0]);
-    (void)BSL_UIO_Ctrl(cUio, BSL_UIO_SET_FD, (int32_t)sizeof(fds[1]), &fds[1]);
-    if (HITLS_SetUio(server, sUio) != HITLS_SUCCESS || HITLS_SetUio(client, cUio) != HITLS_SUCCESS) {
-        goto EXIT;
-    }
-
-    /* Advance server past HS_Init (where UIO_Init -> BSL_UIO_Append uses BSL_ERR_SET_MARK/POP_TO_MARK)
-     * so we isolate ClientHello receipt + HS_SelectCertByInfo -> ProbeUsableMtcSlots -> SelectMtcCert
-     * -> ServerFlight under caller's outer error mark. */
-    int32_t preRet = HITLS_Accept(server);
-    if (preRet != HITLS_REC_NORMAL_RECV_BUF_EMPTY && preRet != HITLS_REC_NORMAL_IO_BUSY) {
-        goto EXIT;
-    }
-    if (server->hsCtx == NULL || server->hsCtx->state != TRY_RECV_CLIENT_HELLO) {
-        goto EXIT;
-    }
-
-    int32_t cStepRet = HITLS_Connect(client);
-    if (cStepRet != HITLS_REC_NORMAL_RECV_BUF_EMPTY && cStepRet != HITLS_REC_NORMAL_IO_BUSY) {
-        goto EXIT;
-    }
-
-    BSL_ERR_ClearError();
-    BSL_ERR_PUSH_ERROR(HITLS_INVALID_INPUT);
-    if (BSL_ERR_SetMark() != BSL_SUCCESS) {
-        goto EXIT;
-    }
-    int32_t sStepRet = HITLS_Accept(server);
-    if (sStepRet != HITLS_SUCCESS && sStepRet != HITLS_REC_NORMAL_RECV_BUF_EMPTY &&
-        sStepRet != HITLS_REC_NORMAL_IO_BUSY) {
-        goto EXIT;
-    }
-    if (server->negotiatedInfo.useMtc != expectUseMtc ||
-        server->negotiatedInfo.useLandmark != expectUseLandmark ||
-        server->negotiatedInfo.signScheme != expectSignScheme ||
-        server->hsCtx == NULL || server->hsCtx->state == TRY_RECV_CLIENT_HELLO) {
-        goto EXIT;
-    }
-    if (BSL_ERR_PeekLastError() != HITLS_INVALID_INPUT) {
-        goto EXIT;
-    }
-    BSL_ERR_PUSH_ERROR(HITLS_CERT_ERR_SELECT_CERTIFICATE);
-    if (BSL_ERR_PopToMark() != BSL_SUCCESS ||
-        BSL_ERR_GetLastError() != HITLS_INVALID_INPUT ||
-        BSL_ERR_PeekLastError() != BSL_SUCCESS) {
-        goto EXIT;
-    }
-    ok = true;
-
-EXIT:
-    BSL_UIO_Free(sUio);
-    BSL_UIO_Free(cUio);
-    HITLS_Free(client);
-    HITLS_Free(server);
-    if (fds[0] >= 0) {
-        (void)close(fds[0]);
-    }
-    if (fds[1] >= 0) {
-        (void)close(fds[1]);
-    }
-    return ok;
-}
-
-static bool CheckSelectCertByInfoOuterMark(HITLS_Config *sCfg,
-    const uint8_t *peerAnchorIds, uint32_t peerAnchorIdsLen,
-    uint16_t *sigAlgs, uint32_t sigAlgsSize,
-    bool expectUseMtc, bool expectUseLandmark,
-    uint32_t expectCertKeyType, uint16_t expectSignScheme)
-{
-    HITLS_Ctx *server = HITLS_New(sCfg);
-    HS_Ctx dummyHs = {0};
-    bool ok = false;
-    if (server == NULL) {
-        return false;
-    }
-    server->isClient = false;
-    server->negotiatedInfo.version = HITLS_VERSION_TLS13;
-    server->negotiatedInfo.peerTrustAnchors = true;
-    if (peerAnchorIds != NULL && peerAnchorIdsLen > 0u) {
-        server->negotiatedInfo.peerTrustAnchorIds = (uint8_t *)BSL_SAL_Dump(peerAnchorIds, peerAnchorIdsLen);
-        if (server->negotiatedInfo.peerTrustAnchorIds == NULL) {
-            goto EXIT;
-        }
-        server->negotiatedInfo.peerTrustAnchorIdsLen = peerAnchorIdsLen;
-    }
-    server->hsCtx = &dummyHs;
-
-    CERT_ExpectInfo expectInfo = {0};
-    expectInfo.certType = CERT_TYPE_UNKNOWN;
-    expectInfo.signSchemeList = sigAlgs;
-    expectInfo.signSchemeNum = sigAlgsSize;
-
-    BSL_ERR_ClearError();
-    BSL_ERR_PUSH_ERROR(HITLS_INVALID_INPUT);
-    if (BSL_ERR_SetMark() != BSL_SUCCESS) {
-        goto EXIT;
-    }
-    if (HS_SelectCertByInfo(server, &expectInfo) != HITLS_SUCCESS) {
-        goto EXIT;
-    }
-    if (server->negotiatedInfo.useMtc != expectUseMtc ||
-        server->negotiatedInfo.useLandmark != expectUseLandmark ||
-        dummyHs.mtcTrustAnchorMatched != expectUseMtc ||
-        (!expectUseMtc && dummyHs.mtcUsableSlotMask != 0u) ||
-        server->config.tlsConfig.certMgrCtx == NULL ||
-        server->config.tlsConfig.certMgrCtx->currentCertKeyType != expectCertKeyType ||
-        server->negotiatedInfo.signScheme != expectSignScheme) {
-        goto EXIT;
-    }
-    if (BSL_ERR_PeekLastError() != HITLS_INVALID_INPUT) {
-        goto EXIT;
-    }
-    BSL_ERR_PUSH_ERROR(HITLS_CERT_ERR_SELECT_CERTIFICATE);
-    if (BSL_ERR_PopToMark() != BSL_SUCCESS ||
-        BSL_ERR_GetLastError() != HITLS_INVALID_INPUT ||
-        BSL_ERR_PeekLastError() != BSL_SUCCESS) {
-        goto EXIT;
-    }
-    ok = true;
-
-EXIT:
-    server->hsCtx = NULL;
-    HITLS_Free(server);
-    return ok;
-}
 #endif
 
 /**
@@ -8299,9 +8154,7 @@ void UT_PKI_MTC_TLS_SELECTION_AND_MATCH_T31_001(void)
     int tmpSaFd = -1;
     bool createdTmpSaFile = false;
 
-    (void)CRYPT_EAL_ProviderRandInitCtx(NULL, CRYPT_RAND_SHA256, "provider=default", NULL, 0, NULL);
-    ASSERT_EQ(HITLS_CertMethodInit(), HITLS_SUCCESS);
-    HITLS_CryptMethodInit();
+    ASSERT_EQ(InitMtcTls(), HITLS_SUCCESS);
 
     edX509Key = CRYPT_EAL_PkeyNewCtx(CRYPT_PKEY_ED25519);
     caKey = CRYPT_EAL_PkeyNewCtx(CRYPT_PKEY_ED25519);
@@ -8759,9 +8612,7 @@ void UT_PKI_MTC_TLS_USABILITY_PRIORITY_AND_SCOPE_T32_001(void)
 #endif
     LocalTlsResult res = {0};
 
-    (void)CRYPT_EAL_ProviderRandInitCtx(NULL, CRYPT_RAND_SHA256, "provider=default", NULL, 0, NULL);
-    ASSERT_EQ(HITLS_CertMethodInit(), HITLS_SUCCESS);
-    HITLS_CryptMethodInit();
+    ASSERT_EQ(InitMtcTls(), HITLS_SUCCESS);
 
     caKey = CRYPT_EAL_PkeyNewCtx(CRYPT_PKEY_ED25519);
     edKey = CRYPT_EAL_PkeyNewCtx(CRYPT_PKEY_ED25519);
@@ -8819,9 +8670,7 @@ void UT_PKI_MTC_TLS_USABILITY_PRIORITY_AND_SCOPE_T32_001(void)
      *     EE advertises ONLY standalone CA ID (excludes unusable landmark ID). */
     uint16_t onlyP256[] = { CERT_SIG_SCHEME_ECDSA_SECP256R1_SHA256 };
     ASSERT_EQ(HITLS_CFG_SetSignature(cCfg, onlyP256, 1u), HITLS_SUCCESS);
-    BSL_ERR_ClearError();
     ASSERT_EQ(RunLocalTlsPair(sCfg, cCfg, &res), HITLS_SUCCESS);
-    ASSERT_EQ(BSL_ERR_PeekLastError(), BSL_SUCCESS);
     ASSERT_TRUE(res.serverUseMtc && !res.serverUseLandmark && res.clientUseMtc);
     ASSERT_EQ(res.serverSignScheme, CERT_SIG_SCHEME_ECDSA_SECP256R1_SHA256);
     ASSERT_TRUE(CheckLocalTlsLeafDer(&res, &p256SaDer));
@@ -8830,8 +8679,6 @@ void UT_PKI_MTC_TLS_USABILITY_PRIORITY_AND_SCOPE_T32_001(void)
 #endif
     ASSERT_EQ(res.clientEeIdsLen, sizeof(reqCaOnly));
     ASSERT_EQ(memcmp(res.clientEeIds, reqCaOnly, sizeof(reqCaOnly)), 0);
-    ASSERT_TRUE(CheckServerCertSelectionOuterMark(sCfg, cCfg, true, false,
-        CERT_SIG_SCHEME_ECDSA_SECP256R1_SHA256));
 
     /* 1b. Client accepts P-256 and Ed25519 (P-256 listed first) -> prefers Ed25519 landmark,
      *     EE advertises BOTH IDs in preference order (landmark first, standalone second). */
@@ -8955,22 +8802,17 @@ void UT_PKI_MTC_TLS_USABILITY_PRIORITY_AND_SCOPE_T32_001(void)
     ASSERT_EQ(HITLS_CFG_SetMtcTrustStore(cCfg, mtcStore384), HITLS_SUCCESS);
     ASSERT_EQ(HITLS_CFG_SetRequestedTrustAnchorIds(cCfg, reqLmAndCa384, sizeof(reqLmAndCa384)), HITLS_SUCCESS);
 
-    BSL_ERR_ClearError();
     ASSERT_EQ(RunLocalTlsPair(sCfg, cCfg, &res), HITLS_SUCCESS);
-    ASSERT_EQ(BSL_ERR_PeekLastError(), BSL_SUCCESS);
     ASSERT_TRUE(res.serverUseMtc && !res.serverUseLandmark && res.clientUseMtc);
     ASSERT_EQ(res.serverSignScheme, CERT_SIG_SCHEME_ECDSA_SECP384R1_SHA384);
     ASSERT_TRUE(CheckLocalTlsLeafDer(&res, &p384SaDer));
     ASSERT_EQ(res.clientEeIdsLen, sizeof(expCa384));
     ASSERT_EQ(memcmp(res.clientEeIds, expCa384, sizeof(expCa384)), 0);
 
-    /* Verify caller's prior error and outer BSL_ERR_SetMark survive server-side secbits-4 candidate probe */
-    ASSERT_TRUE(CheckServerCertSelectionOuterMark(sCfg, cCfg, true, false,
-        CERT_SIG_SCHEME_ECDSA_SECP384R1_SHA384));
     HITLS_CFG_FreeConfig(sCfg);
     sCfg = NULL;
 
-    /* 2b. Only P-256 landmark + P-384 X.509 at level 4 -> no fatal alert, zero error noise, X.509 fallback & no EE */
+    /* 2b. Only P-256 landmark + P-384 X.509 at level 4 -> no fatal alert, X.509 fallback & no EE */
     sCfg = HITLS_CFG_NewTLS13Config();
     ASSERT_TRUE(sCfg != NULL);
     ASSERT_EQ(HITLS_CFG_SetMtcSupport(sCfg, true), HITLS_SUCCESS);
@@ -8983,20 +8825,13 @@ void UT_PKI_MTC_TLS_USABILITY_PRIORITY_AND_SCOPE_T32_001(void)
     ASSERT_EQ(HITLS_CFG_SetSecurityLevel(sCfg, HITLS_SECURITY_LEVEL_FOUR), HITLS_SUCCESS);
     ASSERT_EQ(HITLS_CFG_SetRequestedTrustAnchorIds(cCfg, reqLmGrp, sizeof(reqLmGrp)), HITLS_SUCCESS);
 
-    BSL_ERR_ClearError();
     ASSERT_EQ(RunLocalTlsPair(sCfg, cCfg, &res), HITLS_SUCCESS);
-    ASSERT_EQ(BSL_ERR_PeekLastError(), BSL_SUCCESS);
     ASSERT_TRUE(!res.serverUseMtc && !res.clientUseMtc && !res.clientHasEeIds);
     ASSERT_EQ(res.serverSignScheme, CERT_SIG_SCHEME_ECDSA_SECP384R1_SHA384);
     ASSERT_TRUE(CheckLocalTlsLeafDer(&res, &p384X509Der));
 #ifdef HITLS_TLS_FEATURE_INDICATOR
     ASSERT_TRUE(!res.probe.sawEeTrustAnchors && !res.probe.certEntry0HasTrustAnchors);
 #endif
-    /* Isolate HS_SelectCertByInfo for X.509 fallback (X.509 chain-build in ServerFlight uses its own
-     * PKI BSL_ERR_SET_MARK/POP_TO_MARK) to verify ProbeUsableMtcSlots + X.509 selection preserve outer mark. */
-    uint16_t p384SigAlgs[] = { CERT_SIG_SCHEME_ECDSA_SECP384R1_SHA384 };
-    ASSERT_TRUE(CheckSelectCertByInfoOuterMark(sCfg, reqLmGrp, sizeof(reqLmGrp), p384SigAlgs, 1u,
-        false, false, (uint32_t)TLS_CERT_KEY_TYPE_ECDSA, CERT_SIG_SCHEME_ECDSA_SECP384R1_SHA384));
 
     HITLS_CFG_FreeConfig(sCfg);
     HITLS_CFG_FreeConfig(cCfg);
@@ -9453,9 +9288,7 @@ void UT_PKI_MTC_TLS_STRICT_VERIFY_T51_001(void)
     uint32_t expectedBothEeIdsLen = 0;
     LocalTlsResult res = {0};
 
-    (void)CRYPT_EAL_ProviderRandInitCtx(NULL, CRYPT_RAND_SHA256, "provider=default", NULL, 0, NULL);
-    ASSERT_EQ(HITLS_CertMethodInit(), HITLS_SUCCESS);
-    HITLS_CryptMethodInit();
+    ASSERT_EQ(InitMtcTls(), HITLS_SUCCESS);
 
     x509CaKey = TestGenEcKeyForTls(CRYPT_ECC_NISTP256);
     x509InterKey = TestGenEcKeyForTls(CRYPT_ECC_NISTP256);

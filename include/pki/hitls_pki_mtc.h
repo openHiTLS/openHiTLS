@@ -25,16 +25,6 @@
 #ifndef HITLS_PKI_MTC_H
 #define HITLS_PKI_MTC_H
 
-#if defined(__has_include)
-#if __has_include("hitls_feature_config.h")
-#include "hitls_feature_config.h"
-#elif __has_include("../bsl/hitls_feature_config.h")
-#include "../bsl/hitls_feature_config.h"
-#endif
-#endif
-
-#ifdef HITLS_PKI_MTC
-
 #include <stdint.h>
 #include <stdbool.h>
 #include "bsl_types.h"
@@ -211,5 +201,4 @@ int32_t HITLS_MTC_StoreCtxSetTrustStore(HITLS_X509_StoreCtx *storeCtx,
 }
 #endif
 
-#endif /* HITLS_PKI_MTC */
 #endif /* HITLS_PKI_MTC_H */

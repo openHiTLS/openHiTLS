@@ -251,10 +251,12 @@ static int32_t X509_ParseP12AttrItem(BslList *attrList, HITLS_X509_AttrEntry *at
     attr.attrId = attrEntry->cid;
     int32_t ret = ConvertAttributes(attrEntry->cid, &attrEntry->attrValue, &attr.attrValue);
     if (ret != HITLS_PKI_SUCCESS) {
+        BSL_ERR_PUSH_ERROR(ret);
         return ret;
     }
     ret = HITLS_X509_AddListItemDefault(&attr, sizeof(HITLS_PKCS12_SafeBagAttr), attrList);
     if (ret != BSL_SUCCESS) {
+        BSL_ERR_PUSH_ERROR(ret);
         BSL_SAL_Free(attr.attrValue.data);
     }
     return ret;
@@ -310,6 +312,7 @@ static int32_t ParseSafeBag(BSL_Buffer *buffer, HITLS_PKCS12_SafeBag *safeBag)
     }
     ret = HITLS_PKCS12_ParseSafeBagAttr(asnArr + HITLS_PKCS12_SAFEBAG_BAGATTRIBUTES_IDX, attributes);
     if (ret != HITLS_PKI_SUCCESS) {
+        BSL_ERR_PUSH_ERROR(ret);
         goto ERR;
     }
     safeBag->attributes = attributes;
@@ -589,10 +592,14 @@ static int32_t ParseSafeBagList(HITLS_PKI_LibCtx *libCtx, const char *attrName, 
     BSL_Buffer safeContent = {0};
     int32_t ret = HITLS_PKCS12_ParseContentInfo(libCtx, attrName, node, password, passLen, &safeContent);
     if (ret != HITLS_PKI_SUCCESS) {
+        BSL_ERR_PUSH_ERROR(ret);
         return ret;
     }
     ret = HITLS_PKCS12_ParseAsn1AddList(&safeContent, bagLists, BSL_CID_SAFECONTENTSBAG);
     BSL_SAL_ClearFree(safeContent.data, safeContent.dataLen);
+    if (ret != HITLS_PKI_SUCCESS) {
+        BSL_ERR_PUSH_ERROR(ret);
+    }
     return ret;
 }
 
@@ -609,6 +616,7 @@ int32_t HITLS_PKCS12_ParseAuthSafeData(BSL_Buffer *encode, const uint8_t *passwo
     }
     int32_t ret = HITLS_PKCS12_ParseAsn1AddList(encode, contentList, BSL_CID_PKCS7_CONTENTINFO);
     if (ret != HITLS_PKI_SUCCESS) {
+        BSL_ERR_PUSH_ERROR(ret);
         goto ERR;
     }
 
@@ -665,11 +673,13 @@ static int32_t ParseSafeContentAsnItem(uint32_t layer, BSL_ASN1_Buffer *asn, voi
     int32_t ret = ParseSafeBag(&buffer, safeBag);
     if (ret != HITLS_PKI_SUCCESS) {
         BSL_SAL_Free(safeBag);
+        BSL_ERR_PUSH_ERROR(ret);
         return ret;
     }
     ret = HITLS_X509_AddListItemDefault(safeBag, sizeof(HITLS_PKCS12_SafeBag), list);
     if (ret != HITLS_PKI_SUCCESS) {
         HITLS_PKCS12_SafeBagFree(safeBag);
+        BSL_ERR_PUSH_ERROR(ret);
         return ret;
     }
     BSL_SAL_Free(safeBag);
@@ -693,40 +703,19 @@ int32_t HITLS_PKCS12_ParseAsn1AddList(BSL_Buffer *encode, BSL_ASN1_List *list, u
     };
     int32_t ret;
     switch (parseType) {
-        case BSL_CID_PKCS7_CONTENTINFO: {
-#ifdef HITLS_BSL_ERR
-            uint64_t beforeErrId = 0;
-            (void)BSL_ERR_PeekLastErrorWithId(&beforeErrId);
-#endif
+        case BSL_CID_PKCS7_CONTENTINFO:
             ret = BSL_ASN1_DecodeListItem(&listParam, &asn, &ParseContentInfoAsnItem, NULL, list);
             if (ret != BSL_SUCCESS) {
-#ifdef HITLS_BSL_ERR
-                uint64_t afterErrId = 0;
-                (void)BSL_ERR_PeekLastErrorWithId(&afterErrId);
-                if (afterErrId == beforeErrId) {
-                    BSL_ERR_PUSH_ERROR(ret); // Resources are released by the caller.
-                }
-#endif
+                BSL_ERR_PUSH_ERROR(ret); // Resources are released by the caller.
             }
             return ret;
-        }
-        case BSL_CID_SAFECONTENTSBAG: {
-#ifdef HITLS_BSL_ERR
-            uint64_t beforeErrId = 0;
-            (void)BSL_ERR_PeekLastErrorWithId(&beforeErrId);
-#endif
+
+        case BSL_CID_SAFECONTENTSBAG:
             ret = BSL_ASN1_DecodeListItem(&listParam, &asn, &ParseSafeContentAsnItem, NULL, list);
             if (ret != BSL_SUCCESS) {
-#ifdef HITLS_BSL_ERR
-                uint64_t afterErrId = 0;
-                (void)BSL_ERR_PeekLastErrorWithId(&afterErrId);
-                if (afterErrId == beforeErrId) {
-                    BSL_ERR_PUSH_ERROR(ret); // Resources are released by the caller.
-                }
-#endif
+                BSL_ERR_PUSH_ERROR(ret); // Resources are released by the caller.
             }
             return ret;
-        }
         default:
             BSL_ERR_PUSH_ERROR(HITLS_PKCS12_ERR_INVALID_SAFEBAG_TYPE);
             return HITLS_PKCS12_ERR_INVALID_SAFEBAG_TYPE;
@@ -797,23 +786,14 @@ static int32_t ParseMacDataAndVerify(HITLS_PKCS12 *p12, BSL_Buffer *initData, BS
 {
     int32_t ret = HITLS_PKCS12_ParseMacData(macData, p12->macData);
     if (ret != HITLS_PKI_SUCCESS) {
+        BSL_ERR_PUSH_ERROR(ret);
         return ret;
     }
     BSL_Buffer verify = {0};
-#ifdef HITLS_BSL_ERR
-    uint64_t beforeErrId = 0;
-    (void)BSL_ERR_PeekLastErrorWithId(&beforeErrId);
-#endif
     ret = HITLS_PKCS12_CalMac(p12, pwdParam->macPwd, initData, &verify);
     if (ret != HITLS_PKI_SUCCESS) {
         ClearMacData(p12->macData);
-#ifdef HITLS_BSL_ERR
-        uint64_t afterErrId = 0;
-        (void)BSL_ERR_PeekLastErrorWithId(&afterErrId);
-        if (afterErrId == beforeErrId) {
-            BSL_ERR_PUSH_ERROR(ret);
-        }
-#endif
+        BSL_ERR_PUSH_ERROR(ret);
         return ret;
     }
     if (p12->macData->mac->dataLen != verify.dataLen ||
@@ -899,11 +879,11 @@ static int32_t ProviderParseBuffInternal(HITLS_PKI_LibCtx *libCtx, const char *a
             break;
         default:
             ret = HITLS_PKCS12_ERR_FORMAT_UNSUPPORT;
-            BSL_ERR_PUSH_ERROR(ret);
             break;
     }
     if (ret != HITLS_PKI_SUCCESS) {
         HITLS_PKCS12_Free(temP12);
+        BSL_ERR_PUSH_ERROR(ret);
         return ret;
     }
     *p12 = temP12;

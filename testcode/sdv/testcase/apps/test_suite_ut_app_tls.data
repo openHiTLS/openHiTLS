@@ -78,6 +78,3 @@ UT_HITLS_APP_MtcTrustedSubtreeJson_TC001:
 
 UT_HITLS_APP_ServerMsgCbAndResponse_TC001 verifies s_server registers msgCb only with -msg and never returns embedded demo HTML
 UT_HITLS_APP_ServerMsgCbAndResponse_TC001:
-
-UT_HITLS_APP_PkiErrStackAndClone_TC001 verifies single-push error discipline and exact clone status propagation across StoreClone, X.509 extensions, CSR, and CRL
-UT_HITLS_APP_PkiErrStackAndClone_TC001:

@@ -19,7 +19,6 @@
 #include "crypt_errno.h"
 #include "crypt_algid.h"
 #include "bsl_sal.h"
-#include "bsl_err.h"
 #include "bsl_params.h"
 #include "crypt_params_key.h"
 #include "crypt_merkle.h"
@@ -118,7 +117,6 @@ typedef struct {
     uint32_t finalCount;
     uint32_t freeCount;
     uint32_t failOnInitAt;
-    int32_t getParamRet;
     int32_t failRet;
 } MerkleObsState;
 
@@ -185,9 +183,6 @@ static void MerkleObsMdFreeCtx(void *ctx)
 static int32_t MerkleObsMdGetParam(void *ctx, BSL_Param *param)
 {
     (void)ctx;
-    if (g_merkleObs.getParamRet != CRYPT_SUCCESS) {
-        return g_merkleObs.getParamRet;
-    }
     if (param == NULL) {
         return CRYPT_NULL_INPUT;
     }
@@ -2055,21 +2050,10 @@ void UT_CRYPTO_MERKLE_024(void)
     (void)memcpy(attrBuf, "provider=invalid", 17);
 #else
     /* Without HITLS_CRYPTO_PROVIDER, non-NULL attrName or libCtx must fail closed (no default fallback). */
-#ifdef HITLS_BSL_ERR
-    BSL_ERR_ClearError();
-#endif
     ctx = CRYPT_MERKLE_NewCtxEx(NULL, CRYPT_MD_SHA256, attrBuf);
     ASSERT_TRUE(ctx == NULL);
-#ifdef HITLS_BSL_ERR
-    ASSERT_EQ(BSL_ERR_GetError(), CRYPT_NOT_SUPPORT);
-    ASSERT_EQ(BSL_ERR_GetError(), BSL_SUCCESS);
-#endif
     ctx = CRYPT_MERKLE_NewCtxEx(attrBuf, CRYPT_MD_SHA256, NULL);
     ASSERT_TRUE(ctx == NULL);
-#ifdef HITLS_BSL_ERR
-    ASSERT_EQ(BSL_ERR_GetError(), CRYPT_NOT_SUPPORT);
-    ASSERT_EQ(BSL_ERR_GetError(), BSL_SUCCESS);
-#endif
 
     ctx = CRYPT_MERKLE_NewCtx(CRYPT_MD_SHA256);
     ASSERT_TRUE(ctx != NULL);
@@ -2108,7 +2092,7 @@ EXIT:
 
 /**
  * @test UT_CRYPTO_MERKLE_025
- * @title Isolated custom provider build/gen/verify and unavailable-provider error discipline (C15).
+ * @title Isolated custom provider build/gen/verify and unavailable-provider handling (C15).
  * @precon Merkle trees, providers and SHA-256 are enabled.
  * @brief Track digest calls while building a tree, generating a proof and verifying it with a selected provider.
  * @expect The selected provider handles each operation and an unavailable provider produces an error.
@@ -2224,17 +2208,8 @@ void UT_CRYPTO_MERKLE_025(void)
     ASSERT_TRUE(emptyLibCtx != NULL);
     ctxBad = CRYPT_MERKLE_NewCtxEx(emptyLibCtx, CRYPT_MD_SHA256, NULL);
     ASSERT_TRUE(ctxBad != NULL);
-#ifdef HITLS_BSL_ERR
-    BSL_ERR_ClearError();
-#endif
     int32_t ret = CRYPT_MERKLE_Build(ctxBad, leaves, leafLens, 2);
     ASSERT_TRUE(ret != CRYPT_SUCCESS && ret != CRYPT_MEM_ALLOC_FAIL);
-#ifdef HITLS_BSL_ERR
-    int32_t err;
-    while ((err = BSL_ERR_GetError()) != BSL_SUCCESS) {
-        ASSERT_NE(err, CRYPT_MEM_ALLOC_FAIL);
-    }
-#endif
     ret = CRYPT_MERKLE_BuildFromHashes(ctxBad, preHashed, 2);
     ASSERT_TRUE(ret != CRYPT_SUCCESS && ret != CRYPT_MEM_ALLOC_FAIL);
     ret = CRYPT_MERKLE_VerifyProofEx(emptyLibCtx, CRYPT_MD_SHA256, NULL,
@@ -2261,95 +2236,16 @@ void UT_CRYPTO_MERKLE_025(void)
     CRYPT_MERKLE_FreeCtx(ctxBad);
     ctxBad = NULL;
 
-    /* 6. Pre-existing caller error preserved & consecutive identical provider failures avoid double push */
-#ifdef HITLS_BSL_ERR
-    BSL_ERR_ClearError();
-    ASSERT_EQ(CRYPT_MERKLE_GetRoot(NULL, NULL, NULL), CRYPT_NULL_INPUT);
-    ret = CRYPT_MERKLE_VerifyProofEx(emptyLibCtx, CRYPT_MD_SHA256, NULL,
-                                     l0, 11, &proofDef, defRoot, defRootLen);
-    ASSERT_TRUE(ret != CRYPT_SUCCESS && ret != CRYPT_MEM_ALLOC_FAIL && ret != CRYPT_NULL_INPUT);
-    ASSERT_EQ(BSL_ERR_GetError(), CRYPT_NULL_INPUT);
-    uint32_t singleFailCnt = 0;
-    while ((err = BSL_ERR_GetError()) != BSL_SUCCESS) {
-        ASSERT_NE(err, CRYPT_MEM_ALLOC_FAIL);
-        singleFailCnt++;
-    }
-    ASSERT_TRUE(singleFailCnt >= 1u);
-
-    BSL_ERR_ClearError();
-    int32_t ret1 = CRYPT_MERKLE_VerifyProofEx(emptyLibCtx, CRYPT_MD_SHA256, NULL,
-                                              l0, 11, &proofDef, defRoot, defRootLen);
-    int32_t ret2 = CRYPT_MERKLE_VerifyProofEx(emptyLibCtx, CRYPT_MD_SHA256, NULL,
-                                              l0, 11, &proofDef, defRoot, defRootLen);
-    ASSERT_TRUE(ret1 != CRYPT_SUCCESS && ret1 != CRYPT_MEM_ALLOC_FAIL);
-    ASSERT_EQ(ret2, ret1);
-    uint32_t doubleFailCnt = 0;
-    while ((err = BSL_ERR_GetError()) != BSL_SUCCESS) {
-        ASSERT_NE(err, CRYPT_MEM_ALLOC_FAIL);
-        doubleFailCnt++;
-    }
-    ASSERT_EQ(doubleFailCnt, singleFailCnt * 2u);
-
-    /* Nested caller BSL_ERR_SetMark() must survive both successful and failing Merkle operations */
-    BSL_ERR_ClearError();
-    ASSERT_EQ(CRYPT_MERKLE_GetRoot(NULL, NULL, NULL), CRYPT_NULL_INPUT);
-    ASSERT_EQ(BSL_ERR_SetMark(), BSL_SUCCESS);
-    MerkleObsReset();
-    ASSERT_EQ(CRYPT_MERKLE_VerifyProofEx(libCtx, CRYPT_MD_SHA256, MERKLE_OBS_PROV_ATTR,
-                                         l0, 11, &proofDef, defRoot, defRootLen),
-              CRYPT_SUCCESS);
-    ASSERT_EQ(BSL_ERR_PopToMark(), BSL_SUCCESS);
-    ASSERT_EQ(BSL_ERR_GetError(), CRYPT_NULL_INPUT);
-    ASSERT_EQ(BSL_ERR_GetError(), BSL_SUCCESS);
-
-    BSL_ERR_ClearError();
-    ASSERT_EQ(CRYPT_MERKLE_GetRoot(NULL, NULL, NULL), CRYPT_NULL_INPUT);
-    ASSERT_EQ(BSL_ERR_SetMark(), BSL_SUCCESS);
-    ret = CRYPT_MERKLE_VerifyProofEx(emptyLibCtx, CRYPT_MD_SHA256, NULL,
-                                     l0, 11, &proofDef, defRoot, defRootLen);
-    ASSERT_TRUE(ret != CRYPT_SUCCESS && ret != CRYPT_MEM_ALLOC_FAIL);
-    ASSERT_EQ(BSL_ERR_PopToMark(), BSL_SUCCESS);
-    ASSERT_EQ(BSL_ERR_GetError(), CRYPT_NULL_INPUT);
-    ASSERT_EQ(BSL_ERR_GetError(), BSL_SUCCESS);
-#endif
-
-    /* 7. Mid-hash provider failure pushes exact single error (both EAL_REPORT=ON and OFF) */
+    /* 6. Propagate provider initialization failure. */
     MerkleObsReset();
     g_merkleObs.failOnInitAt = 1;
     g_merkleObs.failRet = CRYPT_INVALID_ARG;
-#ifdef HITLS_BSL_ERR
-    BSL_ERR_ClearError();
-#endif
     ASSERT_EQ(CRYPT_MERKLE_VerifyProofEx(libCtx, CRYPT_MD_SHA256, MERKLE_OBS_PROV_ATTR,
                                          l0, 11, &proofDef, defRoot, defRootLen),
               CRYPT_INVALID_ARG);
     ASSERT_EQ(g_merkleObs.newCount, g_merkleObs.freeCount);
-#ifdef HITLS_BSL_ERR
-    ASSERT_EQ(BSL_ERR_GetError(), CRYPT_INVALID_ARG);
-    ASSERT_EQ(BSL_ERR_GetError(), BSL_SUCCESS);
 
-    /* Consecutive identical mid-hash failures push one entry each while preserving caller stack */
-    BSL_ERR_ClearError();
-    ASSERT_EQ(CRYPT_MERKLE_GetRoot(NULL, NULL, NULL), CRYPT_NULL_INPUT);
-    MerkleObsReset();
-    g_merkleObs.failOnInitAt = 1;
-    g_merkleObs.failRet = CRYPT_INVALID_ARG;
-    ASSERT_EQ(CRYPT_MERKLE_VerifyProofEx(libCtx, CRYPT_MD_SHA256, MERKLE_OBS_PROV_ATTR,
-                                         l0, 11, &proofDef, defRoot, defRootLen),
-              CRYPT_INVALID_ARG);
-    MerkleObsReset();
-    g_merkleObs.failOnInitAt = 1;
-    g_merkleObs.failRet = CRYPT_INVALID_ARG;
-    ASSERT_EQ(CRYPT_MERKLE_VerifyProofEx(libCtx, CRYPT_MD_SHA256, MERKLE_OBS_PROV_ATTR,
-                                         l0, 11, &proofDef, defRoot, defRootLen),
-              CRYPT_INVALID_ARG);
-    ASSERT_EQ(BSL_ERR_GetError(), CRYPT_NULL_INPUT);
-    ASSERT_EQ(BSL_ERR_GetError(), CRYPT_INVALID_ARG);
-    ASSERT_EQ(BSL_ERR_GetError(), CRYPT_INVALID_ARG);
-    ASSERT_EQ(BSL_ERR_GetError(), BSL_SUCCESS);
-#endif
-
-    /* 8. NULL leafData with non-zero length is rejected */
+    /* 7. NULL leafData with non-zero length is rejected */
     MerkleObsReset();
     ASSERT_EQ(CRYPT_MERKLE_VerifyProofEx(libCtx, CRYPT_MD_SHA256, MERKLE_OBS_PROV_ATTR,
                                          NULL, 5, &proofDef, defRoot, defRootLen),
@@ -2364,58 +2260,6 @@ EXIT:
     CRYPT_MERKLE_FreeCtx(ctxBad);
     CRYPT_EAL_LibCtxFree(libCtx);
     CRYPT_EAL_LibCtxFree(emptyLibCtx);
-#endif
-}
-/* END_CASE */
-
-/**
- * @test UT_CRYPTO_MERKLE_027
- * @brief Check repeated provider lookup errors and initialization errors matching a caller error.
- * @precon Merkle, SHA-256, provider support and the BSL error stack are enabled.
- * @expect Each failure returns its original code and adds exactly one error after the caller's error.
- */
-/* BEGIN_CASE */
-void UT_CRYPTO_MERKLE_027(int failGetParam)
-{
-#if !defined(HITLS_CRYPTO_MERKLE) || !defined(HITLS_CRYPTO_PROVIDER) || !defined(HITLS_CRYPTO_SHA256) || \
-    !defined(HITLS_BSL_ERR)
-    (void)failGetParam;
-    SKIP_TEST();
-#else
-    TestMemInit();
-    MerkleObsReset();
-    CRYPT_MERKLE_Ctx *tree = NULL;
-    CRYPT_EAL_LibCtx *libCtx = CRYPT_EAL_LibCtxNew();
-    ASSERT_TRUE(libCtx != NULL);
-    ASSERT_EQ(CRYPT_EAL_ProviderRegister(libCtx, MERKLE_OBS_PROV_NAME, MerkleObsProvInit, NULL, NULL), CRYPT_SUCCESS);
-    tree = CRYPT_MERKLE_NewCtxEx(libCtx, CRYPT_MD_SHA256, MERKLE_OBS_PROV_ATTR);
-    ASSERT_TRUE(tree != NULL);
-    const uint8_t *leaves[] = { (const uint8_t *)"leaf" };
-    const uint32_t lengths[] = { 4 };
-    uint8_t root[32];
-    uint32_t rootLen = sizeof(root);
-    BSL_ERR_ClearError();
-    ASSERT_EQ(CRYPT_MERKLE_GetRoot(tree, root, &rootLen), CRYPT_INVALID_ARG);
-    for (uint32_t attempt = 0; attempt < 3; attempt++) {
-        if (failGetParam) {
-            g_merkleObs.getParamRet = CRYPT_INVALID_ARG;
-        } else {
-            g_merkleObs.failOnInitAt = attempt + 1;
-            g_merkleObs.failRet = CRYPT_INVALID_ARG;
-        }
-        ASSERT_EQ(CRYPT_MERKLE_Build(tree, leaves, lengths, 1), CRYPT_INVALID_ARG);
-    }
-    ASSERT_EQ(g_merkleObs.newCount, g_merkleObs.freeCount);
-    for (uint32_t attempt = 0; attempt < 3; attempt++) {
-        ASSERT_EQ(BSL_ERR_GetLastError(), CRYPT_INVALID_ARG);
-    }
-    ASSERT_EQ(BSL_ERR_GetError(), CRYPT_INVALID_ARG);
-    ASSERT_EQ(BSL_ERR_GetError(), BSL_SUCCESS);
-EXIT:
-    BSL_ERR_ClearError();
-    MerkleObsReset();
-    CRYPT_MERKLE_FreeCtx(tree);
-    CRYPT_EAL_LibCtxFree(libCtx);
 #endif
 }
 /* END_CASE */

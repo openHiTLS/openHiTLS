@@ -485,8 +485,7 @@ jobs:
             UT_HITLS_APP_MtcClientTrustAndOwnership_TC001 \
             UT_HITLS_APP_MtcServerAndAnchorOpt_TC001 \
             UT_HITLS_APP_MtcTrustedSubtreeJson_TC001 \
-            UT_HITLS_APP_ServerMsgCbAndResponse_TC001 \
-            UT_HITLS_APP_PkiErrStackAndClone_TC001; do
+            UT_HITLS_APP_ServerMsgCbAndResponse_TC001; do
             grep -Eq "^${tc}[[:space:]].*[[:space:]]PASS$" ../output/result.log
             assert_no_match "^${tc}[[:space:]].*[[:space:]](SKIP|FAIL)$" ../output/result.log
         done

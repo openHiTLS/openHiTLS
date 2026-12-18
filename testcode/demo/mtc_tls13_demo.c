@@ -15,8 +15,6 @@
 
 /*
  * MTC TLS 1.3 integration demo: server + client loopback via fork().
- *
- * Usage: mtc_tls13_demo <mtc_cert.pem> <server.key> [ca.pem]
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -46,6 +44,7 @@
 #include "hitls_pki_cert.h"
 #include "hitls_pki_x509.h"
 
+#define MTC_CERTS_PATH "../testdata/cert/mtc/"
 #define MTC_DEMO_TA_ID_MAX_LEN 32u
 
 static int GlobalInit(void)
@@ -64,10 +63,9 @@ static int GlobalInit(void)
     return 0;
 }
 
-static HITLS_Config *BuildServerConfig(const char *certFile, const char *keyFile, const char *caFile)
+static HITLS_Config *BuildServerConfig(void)
 {
     int32_t ret;
-    HITLS_X509_Cert *ca = NULL;
     HITLS_Config *config = HITLS_CFG_NewTLS13Config();
     if (config == NULL) {
         printf("[SERVER] NewTLS13Config failed\n");
@@ -81,7 +79,8 @@ static HITLS_Config *BuildServerConfig(const char *certFile, const char *keyFile
     }
 
     ret = HITLS_CFG_LoadMtcCertAndKeyFile(config, HITLS_MTC_CERT_MODE_STANDALONE,
-        certFile, TLS_PARSE_FORMAT_PEM, keyFile, TLS_PARSE_FORMAT_PEM);
+        MTC_CERTS_PATH "standalone_mtc.pem", TLS_PARSE_FORMAT_PEM,
+        MTC_CERTS_PATH "mtc_server.key", TLS_PARSE_FORMAT_PEM);
     printf("[SERVER] LoadMtcCertAndKeyFile: 0x%x (%s)\n", ret,
         (ret == HITLS_SUCCESS) ? "ok" :
         ((ret == HITLS_CFG_ERR_LOAD_KEY_FILE) ? "key_load_fail" :
@@ -95,26 +94,9 @@ static HITLS_Config *BuildServerConfig(const char *certFile, const char *keyFile
         goto ERR;
     }
 
-    if (caFile != NULL) {
-        ret = HITLS_X509_CertParseFile(BSL_FORMAT_PEM, caFile, &ca);
-        if (ret != 0) {
-            printf("[SERVER] Parse CA failed: 0x%x\n", ret);
-            goto ERR;
-        }
-        ret = HITLS_CFG_AddCertToStore(config, ca, TLS_CERT_STORE_TYPE_DEFAULT, true);
-        HITLS_X509_CertFree(ca);
-        ca = NULL;
-        if (ret != HITLS_SUCCESS) {
-            printf("[SERVER] AddCertToStore failed: 0x%x\n", ret);
-            goto ERR;
-        }
-    }
     return config;
 
 ERR:
-    if (ca != NULL) {
-        HITLS_X509_CertFree(ca);
-    }
     HITLS_CFG_FreeConfig(config);
     return NULL;
 }
@@ -248,7 +230,7 @@ static bool ExtractAnchorIdFromCertFile(const char *certFile, uint8_t *out, uint
     return ok;
 }
 
-static int RunClient(uint16_t port, const char *certFile, const char *caFile)
+static int RunClient(uint16_t port)
 {
     printf("[CLIENT] Starting...\n");
 
@@ -258,7 +240,6 @@ static int RunClient(uint16_t port, const char *certFile, const char *caFile)
     bool handshakeOk = false;
     HITLS_Ctx *ctx = NULL;
     BSL_UIO *uio = NULL;
-    HITLS_X509_Cert *ca = NULL;
     HITLS_Config *config = HITLS_CFG_NewTLS13Config();
     if (config == NULL) {
         printf("[CLIENT] NewTLS13Config failed\n");
@@ -273,25 +254,11 @@ static int RunClient(uint16_t port, const char *certFile, const char *caFile)
 
     uint8_t anchorWire[1u + MTC_DEMO_TA_ID_MAX_LEN];
     uint32_t anchorWireLen = 0;
-    if (ExtractAnchorIdFromCertFile(certFile, anchorWire, (uint32_t)sizeof(anchorWire), &anchorWireLen)) {
+    if (ExtractAnchorIdFromCertFile(MTC_CERTS_PATH "standalone_mtc.pem", anchorWire,
+        (uint32_t)sizeof(anchorWire), &anchorWireLen)) {
         ret = HITLS_CFG_SetRequestedTrustAnchorIds(config, anchorWire, anchorWireLen);
         printf("[CLIENT] SetRequestedTrustAnchorIds (%u bytes): 0x%x\n", anchorWireLen, ret);
         if (ret != HITLS_SUCCESS) {
-            goto ERR;
-        }
-    }
-
-    if (caFile != NULL) {
-        ret = HITLS_X509_CertParseFile(BSL_FORMAT_PEM, caFile, &ca);
-        printf("[CLIENT] Parse CA: 0x%x\n", ret);
-        if (ret != 0) {
-            goto ERR;
-        }
-        ret = HITLS_CFG_AddCertToStore(config, ca, TLS_CERT_STORE_TYPE_DEFAULT, true);
-        HITLS_X509_CertFree(ca);
-        ca = NULL;
-        if (ret != HITLS_SUCCESS) {
-            printf("[CLIENT] AddCertToStore failed: 0x%x\n", ret);
             goto ERR;
         }
     }
@@ -395,9 +362,6 @@ static int RunClient(uint16_t port, const char *certFile, const char *caFile)
     rc = 0;
 
 ERR:
-    if (ca != NULL) {
-        HITLS_X509_CertFree(ca);
-    }
     BSL_UIO_Free(uio);
     if (ctx != NULL) {
         if (handshakeOk) {
@@ -432,24 +396,15 @@ static int AcceptWithChildWatch(int listenFd, pid_t childPid, bool *childReaped,
     return -1;
 }
 
-int main(int argc, char *argv[])
+int main(void)
 {
-    if (argc < 3) {
-        printf("Usage: %s <mtc_cert.pem> <server.key> [ca.pem]\n", argv[0]);
-        return 1;
-    }
-
-    const char *certFile = argv[1];
-    const char *keyFile = argv[2];
-    const char *caFile = (argc > 3) ? argv[3] : NULL;
-
     setvbuf(stdout, NULL, _IONBF, 0);
     signal(SIGPIPE, SIG_IGN);
     if (GlobalInit() != 0) {
         return 1;
     }
 
-    HITLS_Config *serverConfig = BuildServerConfig(certFile, keyFile, caFile);
+    HITLS_Config *serverConfig = BuildServerConfig();
     if (serverConfig == NULL) {
         CRYPT_EAL_Cleanup(CRYPT_EAL_INIT_ALL);
         return 1;
@@ -494,7 +449,7 @@ int main(int argc, char *argv[])
     if (pid == 0) {
         close(listenFd);
         HITLS_CFG_FreeConfig(serverConfig);
-        int ret = RunClient(port, certFile, caFile);
+        int ret = RunClient(port);
         CRYPT_EAL_Cleanup(CRYPT_EAL_INIT_ALL);
         exit(ret == 0 ? 0 : 1);
     }
