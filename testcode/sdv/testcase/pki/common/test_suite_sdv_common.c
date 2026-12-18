@@ -18,6 +18,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "bsl_sal.h"
+#include "bsl_err.h"
 #include "bsl_errno.h"
 #include "stub_utils.h"
 #include "hitls_error.h"
@@ -739,6 +740,55 @@ EXIT:
     HITLS_X509_CertFree(cert);
     BSL_SAL_Free(name.buff);
     BSL_GLOBAL_DeInit();
+}
+/* END_CASE */
+
+/* BEGIN_CASE */
+void SDV_X509_EncodeNameList_EMPTY_TC001(void)
+{
+#if defined(HITLS_PKI_X509_CRT_GEN) && defined(HITLS_PKI_X509_CRT_AUTH)
+    HITLS_X509_Cert *cert = NULL;
+    BSL_ASN1_List *emptyList = NULL;
+    BSL_ASN1_Buffer name = {0};
+    BSL_Buffer encoded = {0};
+    const uint8_t expected[] = {BSL_ASN1_TAG_CONSTRUCTED | BSL_ASN1_TAG_SEQUENCE, 0};
+
+    TestMemInit();
+    BSL_GLOBAL_Init();
+
+    ASSERT_EQ(HITLS_X509_EncodeNameList(NULL, &name), BSL_INVALID_ARG);
+    ASSERT_EQ(BSL_ERR_GetLastError(), BSL_INVALID_ARG);
+
+    emptyList = BSL_LIST_New(sizeof(HITLS_X509_NameNode));
+    ASSERT_TRUE(emptyList != NULL);
+    ASSERT_EQ(HITLS_X509_EncodeNameList(emptyList, NULL), BSL_INVALID_ARG);
+    ASSERT_EQ(BSL_ERR_GetLastError(), BSL_INVALID_ARG);
+    ASSERT_EQ(HITLS_X509_EncodeNameList(emptyList, &name), HITLS_PKI_SUCCESS);
+    ASSERT_EQ(name.tag, BSL_ASN1_TAG_CONSTRUCTED | BSL_ASN1_TAG_SEQUENCE);
+    ASSERT_EQ(name.len, 0);
+    ASSERT_TRUE(name.buff == NULL);
+    ASSERT_TRUE(TestIsErrStackEmpty());
+
+    BSL_ASN1_Buffer reused = {BSL_ASN1_TAG_SEQUENCE, 1, (uint8_t *)expected};
+    ASSERT_EQ(HITLS_X509_EncodeNameList(emptyList, &reused), BSL_INVALID_ARG);
+    ASSERT_EQ(BSL_ERR_GetLastError(), BSL_INVALID_ARG);
+
+    cert = HITLS_X509_CertNew();
+    ASSERT_TRUE(cert != NULL);
+    ASSERT_EQ(HITLS_X509_CertCtrl(cert, HITLS_X509_GET_ENCODE_SUBJECT_DN, &encoded, sizeof(BSL_Buffer *)),
+              HITLS_PKI_SUCCESS);
+    ASSERT_EQ(encoded.dataLen, sizeof(expected));
+    ASSERT_COMPARE("empty subject DN", encoded.data, encoded.dataLen, expected, sizeof(expected));
+    ASSERT_TRUE(TestIsErrStackEmpty());
+
+EXIT:
+    BSL_SAL_Free(encoded.data);
+    BSL_LIST_FREE(emptyList, NULL);
+    HITLS_X509_CertFree(cert);
+    BSL_GLOBAL_DeInit();
+#else
+    SKIP_TEST();
+#endif
 }
 /* END_CASE */
 

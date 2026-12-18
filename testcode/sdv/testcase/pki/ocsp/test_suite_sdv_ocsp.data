@@ -138,3 +138,6 @@ SDV_OCSP_STRICT_GENERALNAME_PARSE_TC068
 
 requestorName GeneralName structure: directoryName carries a parseable RDNSequence, other forms stay opaque
 SDV_OCSP_REQ_REQUESTOR_NAME_STRUCT_TC069
+
+Empty Subject DN requestorName/responderID matches certificate encoded as 30 00
+SDV_OCSP_EMPTY_SUBJECT_MATCH_TC070:"../testdata/cert/ocsp/empty-subject.cert.pem":"../testdata/cert/ocsp/empty-subject.key.pem"

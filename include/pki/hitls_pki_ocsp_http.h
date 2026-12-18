@@ -61,12 +61,11 @@ HITLS_HTTP_ReqCtx *HITLS_OCSP_HttpReqCtxNew(BSL_UIO *uio, const char *path, cons
  * @retval HITLS_PKI_SUCCESS = complete (*resp filled).
  * @retval BSL_UIO_IO_BUSY = would block (non-blocking I/O); call again, typically
  *         sleeping between attempts.
- * @retval HITLS_OCSP_ERR_HTTP_STATUS = the responder returned a non-200 HTTP
- *         status (the code is available via HITLS_HTTP_CTRL_GET_RESP_STATUS).
  * @retval other error codes: the transport and HTTP layer errors are passed
- *         through unchanged (e.g. BSL_UIO_IO_EOF when the peer closes the
- *         connection before a complete response); DER decode failures return
- *         the codec error.
+ *         through unchanged (e.g. BSL_HTTP_ERR_RESP_STATUS when the responder
+ *         returned a non-200 HTTP status, BSL_UIO_IO_EOF when the peer closes
+ *         the connection before a complete response); DER decode failures
+ *         return the codec error.
  */
 int32_t HITLS_OCSP_HttpReqCtxExchange(HITLS_HTTP_ReqCtx *ctx, HITLS_OCSP_Resp **resp);
 

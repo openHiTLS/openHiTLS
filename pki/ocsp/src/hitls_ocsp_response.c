@@ -684,8 +684,8 @@ static int32_t OcspCheckBasicRespTbs(const HITLS_OCSP_BasicResp_Internal *intern
         HITLS_OCSP_SingleResp_Internal *sr =
             (HITLS_OCSP_SingleResp_Internal *)BSL_LIST_GetData(node);
         if (sr->certStatus == HITLS_OCSP_CERT_STATUS_REVOKED && !sr->hasRevocationTime) {
-            BSL_ERR_PUSH_ERROR(HITLS_OCSP_ERR_FIELD_NOT_SET);
-            return HITLS_OCSP_ERR_FIELD_NOT_SET;
+            BSL_ERR_PUSH_ERROR(HITLS_OCSP_ERR_NO_REVOCATION_TIME);
+            return HITLS_OCSP_ERR_NO_REVOCATION_TIME;
         }
         node = BSL_LIST_GetNextNode(internal->responses, node);
     }
@@ -1213,24 +1213,16 @@ int32_t HITLS_OCSP_RespCtrl(HITLS_OCSP_Resp *resp, int32_t cmd, void *val, uint3
 
 /* ==================== Resp Verify ==================== */
 
-static bool OcspMatchResponderId(const HITLS_OCSP_BasicResp_Internal *bs, const HITLS_X509_Cert *cert)
+static bool OcspMatchResponderId(const HITLS_X509_Cert *cert, const void *ctx)
 {
+    const HITLS_OCSP_BasicResp_Internal *bs = (const HITLS_OCSP_BasicResp_Internal *)ctx;
     const HITLS_OCSP_ResponderId *rid = bs->responderId;
     if (rid == NULL) {
         /* A fresh (never signed nor parsed) BasicResp has no ResponderID; it cannot match. */
         return false;
     }
     if (rid->type == HITLS_OCSP_RESPONDERID_BY_NAME) {
-        BSL_Buffer dnDer = {0};
-        int32_t ret = HITLS_X509_CertCtrl((HITLS_X509_Cert *)(uintptr_t)cert, HITLS_X509_GET_ENCODE_SUBJECT_DN,
-                                          &dnDer, sizeof(BSL_Buffer *));
-        if (ret != HITLS_PKI_SUCCESS) {
-            return false;
-        }
-        bool match = (dnDer.dataLen == rid->value.byName.dataLen &&
-                      memcmp(dnDer.data, rid->value.byName.data, dnDer.dataLen) == 0);
-        BSL_SAL_Free(dnDer.data);
-        return match;
+        return OcspCertSubjectDnEquals(cert, rid->value.byName.data, rid->value.byName.dataLen);
     }
     if (rid->type == HITLS_OCSP_RESPONDERID_BY_KEY) {
         /* RFC 6960 §4.2.1: byKey is the SHA-1 hash of the responder's public key
@@ -1252,26 +1244,6 @@ static bool OcspMatchResponderId(const HITLS_OCSP_BasicResp_Internal *bs, const 
     return false;
 }
 
-static int32_t OcspFindSignerInList(const HITLS_OCSP_BasicResp_Internal *bs, const BslList *certs,
-                                     HITLS_X509_Cert **signer)
-{
-    if (certs == NULL) {
-        return HITLS_PKI_SUCCESS;
-    }
-    BslListNode *node = BSL_LIST_FirstNode(certs);
-    while (node != NULL) {
-        HITLS_X509_Cert *cert = (HITLS_X509_Cert *)BSL_LIST_GetData(node);
-        if (OcspMatchResponderId(bs, cert)) {
-            /* Borrowed pointer: ownership stays with certs. Callers that hand the pointer
-             * to the API user must take their own reference. */
-            *signer = cert;
-            return HITLS_PKI_SUCCESS;
-        }
-        node = BSL_LIST_GetNextNode(certs, node);
-    }
-    return HITLS_PKI_SUCCESS;
-}
-
 int32_t HITLS_OCSP_BasicRespGetSigner(const HITLS_OCSP_BasicResp *bs, const HITLS_X509_List *certs,
                                        HITLS_X509_Cert **signer)
 {
@@ -1289,16 +1261,9 @@ int32_t HITLS_OCSP_BasicRespGetSigner(const HITLS_OCSP_BasicResp *bs, const HITL
     /* Locate the signer in the external list first, then fall back to the embedded
      * certs. The located pointer is held in a local until every step (find + ref) has
      * succeeded, so *signer is only written on success and left unchanged on failure. */
-    HITLS_X509_Cert *found = NULL;
-    int32_t ret = OcspFindSignerInList(internal, certs, &found);
-    if (ret != HITLS_PKI_SUCCESS) {
-        return ret;
-    }
+    HITLS_X509_Cert *found = OcspFindCertInList(certs, OcspMatchResponderId, internal);
     if (found == NULL) {
-        ret = OcspFindSignerInList(internal, internal->certs, &found);
-        if (ret != HITLS_PKI_SUCCESS) {
-            return ret;
-        }
+        found = OcspFindCertInList(internal->certs, OcspMatchResponderId, internal);
     }
     if (found == NULL) {
         BSL_ERR_PUSH_ERROR(HITLS_OCSP_ERR_SIGNER_NOT_FOUND);
@@ -1308,7 +1273,7 @@ int32_t HITLS_OCSP_BasicRespGetSigner(const HITLS_OCSP_BasicResp *bs, const HITL
     /* Take one reference before handing the pointer to the caller. Only on success
      * is *signer written; a failed ref leaves *signer (and found) untouched. */
     int32_t ref = 0;
-    ret = HITLS_X509_CertCtrl(found, HITLS_X509_REF_UP, &ref, sizeof(int));
+    int32_t ret = HITLS_X509_CertCtrl(found, HITLS_X509_REF_UP, &ref, sizeof(int));
     if (ret != HITLS_PKI_SUCCESS) {
         return ret;
     }
@@ -1677,20 +1642,12 @@ int32_t HITLS_OCSP_BasicRespVerify(const HITLS_OCSP_BasicResp *bs, const HITLS_X
     }
 
     /* Locate signer: prefer external certs first */
-    HITLS_X509_Cert *signer = NULL;
-    int32_t ret = OcspFindSignerInList(internal, certs, &signer);
-    if (ret != HITLS_PKI_SUCCESS) {
-        return ret;
-    }
-
+    HITLS_X509_Cert *signer = OcspFindCertInList(certs, OcspMatchResponderId, internal);
     bool signerFromExternal = (signer != NULL);
 
     /* Fall back to embedded certs unless NOINTERN */
     if (signer == NULL && !(flags & HITLS_OCSP_VFY_NOINTERN)) {
-        ret = OcspFindSignerInList(internal, internal->certs, &signer);
-        if (ret != HITLS_PKI_SUCCESS) {
-            return ret;
-        }
+        signer = OcspFindCertInList(internal->certs, OcspMatchResponderId, internal);
     }
     if (signer == NULL) {
         BSL_ERR_PUSH_ERROR(HITLS_OCSP_ERR_SIGNER_NOT_FOUND);
@@ -1698,7 +1655,7 @@ int32_t HITLS_OCSP_BasicRespVerify(const HITLS_OCSP_BasicResp *bs, const HITLS_X
     }
 
     /* Verify signature (always) */
-    ret = OcspVerifySignature(internal, signer);
+    int32_t ret = OcspVerifySignature(internal, signer);
     if (ret != HITLS_PKI_SUCCESS) {
         return ret;
     }
@@ -1932,8 +1889,8 @@ int32_t HITLS_OCSP_RespGenBuff(int32_t format, const HITLS_OCSP_Resp *resp, BSL_
         BslOidString *oidStr = BSL_OBJ_GetOID(BSL_CID_PKIX_OCSP_BASIC);
         if (oidStr == NULL) {
             BSL_SAL_Free(basicRespDer.buff);
-            BSL_ERR_PUSH_ERROR(HITLS_OCSP_ERR_INVALID_PARAM);
-            return HITLS_OCSP_ERR_INVALID_PARAM;
+            BSL_ERR_PUSH_ERROR(BSL_INTERNAL_EXCEPTION);
+            return BSL_INTERNAL_EXCEPTION;
         }
         BSL_ASN1_Buffer respBytesAsns[2] = {
             {BSL_ASN1_TAG_OBJECT_ID, oidStr->octetLen, (uint8_t *)oidStr->octs},
@@ -2211,7 +2168,12 @@ static int32_t OcspParseResponderID(BSL_ASN1_Buffer *ridAsn, HITLS_OCSP_BasicRes
         uint32_t nameValueLen = 0;
         int32_t ret = BSL_ASN1_DecodeTagLen(BSL_ASN1_TAG_CONSTRUCTED | BSL_ASN1_TAG_SEQUENCE, &nameBuff,
                                             &nameRemain, &nameValueLen);
-        if (ret != BSL_SUCCESS || nameRemain != nameValueLen) {
+        if (ret != BSL_SUCCESS) {
+            BSL_ERR_PUSH_ERROR(ret);
+            BSL_SAL_Free(rid);
+            return ret;
+        }
+        if (nameRemain != nameValueLen) {
             BSL_ERR_PUSH_ERROR(HITLS_OCSP_ERR_INVALID_RESPONSE);
             BSL_SAL_Free(rid);
             return HITLS_OCSP_ERR_INVALID_RESPONSE;
@@ -2225,16 +2187,10 @@ static int32_t OcspParseResponderID(BSL_ASN1_Buffer *ridAsn, HITLS_OCSP_BasicRes
         BSL_ASN1_Buffer nameAsn = {.buff = nameBuff, .len = nameValueLen};
         ret = HITLS_X509_ParseNameList(&nameAsn, nameList);
         BSL_LIST_FREE(nameList, (BSL_LIST_PFUNC_FREE)HITLS_X509_FreeParsedNameNode);
-        if (ret == BSL_MALLOC_FAIL || ret == BSL_LIST_MALLOC_FAIL) {
-            /* Keep allocation failures distinguishable from malformed data;
-             * the name parser has already recorded the error. */
+        if (ret != HITLS_PKI_SUCCESS) {
+            BSL_ERR_PUSH_ERROR(ret);
             BSL_SAL_Free(rid);
             return ret;
-        }
-        if (ret != HITLS_PKI_SUCCESS) {
-            BSL_ERR_PUSH_ERROR(HITLS_OCSP_ERR_INVALID_RESPONSE);
-            BSL_SAL_Free(rid);
-            return HITLS_OCSP_ERR_INVALID_RESPONSE;
         }
         rid->value.byName.data = BSL_SAL_Dump(ridAsn->buff, ridAsn->len);
         if (rid->value.byName.data == NULL) {

@@ -493,8 +493,18 @@ int32_t X509_EncodeRdName(BSL_ASN1_List *list, const BslListNode *rdnNode, BSL_A
 int32_t HITLS_X509_EncodeNameList(BSL_ASN1_List *list, BSL_ASN1_Buffer *name)
 {
     int32_t ret;
+    if (list == NULL || name == NULL || name->buff != NULL) {
+        BSL_ERR_PUSH_ERROR(BSL_INVALID_ARG);
+        return BSL_INVALID_ARG;
+    }
     BSL_ASN1_TemplateItem x509Name[] = {{BSL_ASN1_TAG_CONSTRUCTED | BSL_ASN1_TAG_SET, 0, 0}};
     BSL_ASN1_Template templ = {x509Name, 1};
+    if (BSL_LIST_COUNT(list) == 0) {
+        name->tag = BSL_ASN1_TAG_CONSTRUCTED | BSL_ASN1_TAG_SEQUENCE;
+        name->len = 0;
+        name->buff = NULL;
+        return HITLS_PKI_SUCCESS;
+    }
     // (count + 1) / 2 : round up, the maximum number of set
     uint32_t maxCount = ((uint32_t)BSL_LIST_COUNT(list) + 1) / 2;
     BSL_ASN1_Buffer *asnBuf = BSL_SAL_Calloc(maxCount, sizeof(BSL_ASN1_Buffer));

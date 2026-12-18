@@ -782,7 +782,7 @@ EXIT:
 /**
  * @test SDV_OCSP_HTTP_TC014
  * @brief Map a non-200 HTTP status before invoking the OCSP parser.
- * @expect HTTP_STATUS, NULL output, status 400 and zero parser calls.
+ * @expect BSL_HTTP_ERR_RESP_STATUS, NULL output, status 400 and zero parser calls.
  */
 /* BEGIN_CASE */
 void SDV_OCSP_HTTP_TC014(Hex *response)
@@ -803,7 +803,7 @@ void SDV_OCSP_HTTP_TC014(Hex *response)
     ASSERT_TRUE(ctx != NULL);
     g_parseCalls = 0;
     STUB_REPLACE(HITLS_OCSP_RespParseBuff, CountParse);
-    ASSERT_EQ(Exchange(ctx, &resp), HITLS_OCSP_ERR_HTTP_STATUS);
+    ASSERT_EQ(Exchange(ctx, &resp), BSL_HTTP_ERR_RESP_STATUS);
     ASSERT_TRUE(resp == NULL);
     ASSERT_EQ(g_parseCalls, 0);
     ASSERT_EQ(HITLS_HTTP_ReqCtxCtrl(ctx, HITLS_HTTP_CTRL_GET_RESP_STATUS, &status, sizeof(status)), BSL_SUCCESS);

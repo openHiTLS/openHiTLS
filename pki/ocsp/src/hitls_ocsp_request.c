@@ -806,19 +806,27 @@ static int32_t OcspParseReqFields(BSL_ASN1_Buffer *asns, HITLS_OCSP_Req_Internal
         uint8_t *nameCursor = asns[OCSP_REQ_DEC_REQUESTOR_NAME_IDX].buff;
         uint32_t nameRemain = asns[OCSP_REQ_DEC_REQUESTOR_NAME_IDX].len;
         BSL_ASN1_Buffer nameItem = {0};
-        if (nameCursor == NULL || nameRemain == 0 ||
-            BSL_ASN1_DecodeItem(&nameCursor, &nameRemain, &nameItem) != BSL_SUCCESS || nameRemain != 0) {
+        if (nameCursor == NULL || nameRemain == 0) {
+            BSL_ERR_PUSH_ERROR(HITLS_OCSP_ERR_INVALID_REQUEST);
+            return HITLS_OCSP_ERR_INVALID_REQUEST;
+        }
+        int32_t ret = BSL_ASN1_DecodeItem(&nameCursor, &nameRemain, &nameItem);
+        if (ret != BSL_SUCCESS) {
+            BSL_ERR_PUSH_ERROR(ret);
+            return ret;
+        }
+        if (nameRemain != 0) {
             BSL_ERR_PUSH_ERROR(HITLS_OCSP_ERR_INVALID_REQUEST);
             return HITLS_OCSP_ERR_INVALID_REQUEST;
         }
         (void)nameItem;
         BslList *gnList = NULL;
-        int32_t ret = HITLS_X509_ParseGeneralNames(asns[OCSP_REQ_DEC_REQUESTOR_NAME_IDX].buff,
-                                                   asns[OCSP_REQ_DEC_REQUESTOR_NAME_IDX].len, &gnList);
-        if (ret == BSL_MALLOC_FAIL || ret == BSL_LIST_MALLOC_FAIL) {
+        ret = HITLS_X509_ParseGeneralNames(asns[OCSP_REQ_DEC_REQUESTOR_NAME_IDX].buff,
+                                            asns[OCSP_REQ_DEC_REQUESTOR_NAME_IDX].len, &gnList);
+        if (ret != HITLS_PKI_SUCCESS) {
             return ret;
         }
-        if (ret != HITLS_PKI_SUCCESS || BSL_LIST_COUNT(gnList) != 1) {
+        if (BSL_LIST_COUNT(gnList) != 1) {
             HITLS_X509_FreeGeneralNames(gnList);
             BSL_ERR_PUSH_ERROR(HITLS_OCSP_ERR_INVALID_REQUEST);
             return HITLS_OCSP_ERR_INVALID_REQUEST;
@@ -1124,51 +1132,29 @@ EXIT:
     return ret;
 }
 
-/* Match a certificate against the request's requestorName.
- * requestorName is a GeneralName directoryName TLV (A4 <len> <Name SEQUENCE>);
- * compare the inner Name SEQUENCE with the cert's encoded subject DN. */
-static bool OcspMatchRequestorName(const HITLS_OCSP_Req_Internal *internal, const HITLS_X509_Cert *cert)
+/* Match a certificate against the request's requestorName Name TLV. */
+static bool OcspMatchRequestorName(const HITLS_X509_Cert *cert, const void *ctx)
+{
+    const BSL_ASN1_Buffer *nameTlv = (const BSL_ASN1_Buffer *)ctx;
+    return OcspCertSubjectDnEquals(cert, nameTlv->buff, nameTlv->len);
+}
+
+/* Find the signer cert matching requestorName in a cert list. */
+static int32_t OcspFindSignerByRequestorName(const HITLS_OCSP_Req_Internal *internal,
+                                             const HITLS_X509_List *certs, HITLS_X509_Cert **signer)
 {
     if (internal->requestorName.data == NULL || internal->requestorName.dataLen == 0) {
-        return false;
+        return HITLS_PKI_SUCCESS;
     }
     BSL_ASN1_Buffer gnTlv = {BSL_ASN1_CLASS_CTX_SPECIFIC | BSL_ASN1_TAG_CONSTRUCTED | 4,
                              internal->requestorName.dataLen, internal->requestorName.data};
     BSL_ASN1_Buffer nameTlv = {0};
-    if (OcspStripTlv(&gnTlv, &nameTlv) != HITLS_PKI_SUCCESS) {
-        return false;
-    }
-    if (nameTlv.buff == NULL || nameTlv.len == 0) {
-        return false;
-    }
-
-    BSL_Buffer dnDer = {0};
-    int32_t ret = HITLS_X509_CertCtrl((HITLS_X509_Cert *)(uintptr_t)cert,
-                                      HITLS_X509_GET_ENCODE_SUBJECT_DN, &dnDer, sizeof(BSL_Buffer *));
+    int32_t ret = OcspStripTlv(&gnTlv, &nameTlv);
     if (ret != HITLS_PKI_SUCCESS) {
-        return false;
+        return ret;
     }
-    bool match = (dnDer.dataLen == nameTlv.len && memcmp(dnDer.data, nameTlv.buff, dnDer.dataLen) == 0);
-    BSL_SAL_Free(dnDer.data);
-    return match;
-}
-
-/* Find the signer cert matching requestorName in a cert list. */
-static HITLS_X509_Cert *OcspFindSignerByRequestorName(const HITLS_OCSP_Req_Internal *internal,
-                                                      const HITLS_X509_List *certs)
-{
-    if (certs == NULL) {
-        return NULL;
-    }
-    BslListNode *node = BSL_LIST_FirstNode(certs);
-    while (node != NULL) {
-        HITLS_X509_Cert *cert = (HITLS_X509_Cert *)BSL_LIST_GetData(node);
-        if (cert != NULL && OcspMatchRequestorName(internal, cert)) {
-            return cert;
-        }
-        node = BSL_LIST_GetNextNode(certs, node);
-    }
-    return NULL;
+    *signer = OcspFindCertInList(certs, OcspMatchRequestorName, &nameTlv);
+    return HITLS_PKI_SUCCESS;
 }
 
 int32_t HITLS_OCSP_ReqVerify(const HITLS_OCSP_Req *req, const HITLS_X509_List *certs,
@@ -1208,10 +1194,16 @@ int32_t HITLS_OCSP_ReqVerify(const HITLS_OCSP_Req *req, const HITLS_X509_List *c
      * external certs list first, then in the embedded certs unless NOINTERN. */
     HITLS_X509_Cert *signer = NULL;
     bool signerFromExternal = false;
-    signer = OcspFindSignerByRequestorName(internal, certs);
+    int32_t ret = OcspFindSignerByRequestorName(internal, certs, &signer);
+    if (ret != HITLS_PKI_SUCCESS) {
+        return ret;
+    }
     signerFromExternal = (signer != NULL);
     if (signer == NULL && !(flags & HITLS_OCSP_VFY_NOINTERN)) {
-        signer = OcspFindSignerByRequestorName(internal, internal->certs);
+        ret = OcspFindSignerByRequestorName(internal, internal->certs, &signer);
+        if (ret != HITLS_PKI_SUCCESS) {
+            return ret;
+        }
     }
     if (signer == NULL) {
         BSL_ERR_PUSH_ERROR(HITLS_OCSP_ERR_SIGNER_NOT_FOUND);
@@ -1219,7 +1211,7 @@ int32_t HITLS_OCSP_ReqVerify(const HITLS_OCSP_Req *req, const HITLS_X509_List *c
     }
 
     CRYPT_EAL_PkeyCtx *pubKey = NULL;
-    int32_t ret = HITLS_X509_CertCtrl(signer, HITLS_X509_GET_PUBKEY, &pubKey, 0);
+    ret = HITLS_X509_CertCtrl(signer, HITLS_X509_GET_PUBKEY, &pubKey, 0);
     if (ret != HITLS_PKI_SUCCESS) {
         BSL_ERR_PUSH_ERROR(ret);
         return ret;

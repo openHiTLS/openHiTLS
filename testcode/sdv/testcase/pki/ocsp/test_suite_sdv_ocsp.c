@@ -4827,7 +4827,7 @@ void SDV_OCSP_STRICT_GENERALNAME_PARSE_TC068(void)
     ASSERT_EQ(HITLS_OCSP_ReqGenBuff(BSL_FORMAT_ASN1, req, &reqDer), HITLS_PKI_SUCCESS);
 
     /* OCSP-001: requestorName [1] contains a Name directly (30 ...) instead of a
-     * GeneralName -> INVALID_REQUEST. Locate the A1 wrapper holding the A4 GeneralName. */
+     * GeneralName -> HITLS_X509_ERR_PARSE_SAN_ITEM_UNKNOW. Locate the A1 wrapper holding the A4 GeneralName. */
     ASSERT_TRUE(reqDer.dataLen <= sizeof(bad));
     memset(bad, 0, sizeof(bad));
     memcpy(bad, reqDer.data, reqDer.dataLen);
@@ -4841,7 +4841,8 @@ void SDV_OCSP_STRICT_GENERALNAME_PARSE_TC068(void)
     }
     ASSERT_TRUE(found);
     badBuf = (BSL_Buffer){bad, reqDer.dataLen};
-    ASSERT_EQ(HITLS_OCSP_ReqParseBuff(BSL_FORMAT_ASN1, &badBuf, &parsedReq), HITLS_OCSP_ERR_INVALID_REQUEST);
+    ASSERT_EQ(HITLS_OCSP_ReqParseBuff(BSL_FORMAT_ASN1, &badBuf, &parsedReq),
+              HITLS_X509_ERR_PARSE_SAN_ITEM_UNKNOW);
     ASSERT_TRUE(parsedReq == NULL);
 
     /* OCSP-002: requestorName [1] carries trailing bytes after the GeneralName ->
@@ -4874,7 +4875,7 @@ void SDV_OCSP_STRICT_GENERALNAME_PARSE_TC068(void)
     ASSERT_EQ(HITLS_OCSP_RespGenBuff(BSL_FORMAT_ASN1, resp, &respDer), HITLS_PKI_SUCCESS);
 
     /* OCSP-003: responderID.byName [1] holds an OCTET STRING instead of a Name ->
-     * INVALID_RESPONSE. The byName wrapper is the first A1 whose content starts 30. */
+     * BSL_ASN1_ERR_MISMATCH_TAG. The byName wrapper is the first A1 whose content starts 30. */
     ASSERT_TRUE(respDer.dataLen <= sizeof(bad));
     memset(bad, 0, sizeof(bad));
     memcpy(bad, respDer.data, respDer.dataLen);
@@ -4888,7 +4889,7 @@ void SDV_OCSP_STRICT_GENERALNAME_PARSE_TC068(void)
     }
     ASSERT_TRUE(found);
     badBuf = (BSL_Buffer){bad, respDer.dataLen};
-    ASSERT_EQ(HITLS_OCSP_RespParseBuff(BSL_FORMAT_ASN1, &badBuf, &parsedResp), HITLS_OCSP_ERR_INVALID_RESPONSE);
+    ASSERT_EQ(HITLS_OCSP_RespParseBuff(BSL_FORMAT_ASN1, &badBuf, &parsedResp), BSL_ASN1_ERR_MISMATCH_TAG);
     ASSERT_TRUE(parsedResp == NULL);
 
     /* OCSP-004: responderID.byName [1] carries trailing bytes after the Name ->
@@ -4911,7 +4912,7 @@ void SDV_OCSP_STRICT_GENERALNAME_PARSE_TC068(void)
 
     /* OCSP-005: responderID.byName [1] is one Name SEQUENCE, but its first RDN is
      * an OCTET STRING instead of a SET, so the Name structure is invalid ->
-     * INVALID_RESPONSE. */
+     * BSL_ASN1_ERR_MISMATCH_TAG. */
     memset(bad, 0, sizeof(bad));
     memcpy(bad, respDer.data, respDer.dataLen);
     found = false;
@@ -4925,7 +4926,7 @@ void SDV_OCSP_STRICT_GENERALNAME_PARSE_TC068(void)
     }
     ASSERT_TRUE(found);
     badBuf = (BSL_Buffer){bad, respDer.dataLen};
-    ASSERT_EQ(HITLS_OCSP_RespParseBuff(BSL_FORMAT_ASN1, &badBuf, &parsedResp), HITLS_OCSP_ERR_INVALID_RESPONSE);
+    ASSERT_EQ(HITLS_OCSP_RespParseBuff(BSL_FORMAT_ASN1, &badBuf, &parsedResp), BSL_ASN1_ERR_MISMATCH_TAG);
     ASSERT_TRUE(parsedResp == NULL);
 
 EXIT:
@@ -4999,12 +5000,12 @@ void SDV_OCSP_REQ_REQUESTOR_NAME_STRUCT_TC069(void)
     uint32_t gnTlvLen = (gnValPos - namePos) + gnValLen;
 
     /* directoryName must carry a parseable RDNSequence: turning the first RDN SET into
-     * SEQUENCE makes the Name structure invalid -> INVALID_REQUEST. */
+     * SEQUENCE makes the Name structure invalid -> BSL_ASN1_ERR_MISMATCH_TAG. */
     memset(bad, 0, sizeof(bad));
     memcpy(bad, reqDer.data, reqDer.dataLen);
     bad[rdnPos] = 0x30;
     badBuf = (BSL_Buffer){bad, reqDer.dataLen};
-    ASSERT_EQ(HITLS_OCSP_ReqParseBuff(BSL_FORMAT_ASN1, &badBuf, &parsedReq), HITLS_OCSP_ERR_INVALID_REQUEST);
+    ASSERT_EQ(HITLS_OCSP_ReqParseBuff(BSL_FORMAT_ASN1, &badBuf, &parsedReq), BSL_ASN1_ERR_MISMATCH_TAG);
     ASSERT_TRUE(parsedReq == NULL);
 
     /* requestorName carries exactly one GeneralName: pack an empty directoryName plus a
@@ -5088,6 +5089,89 @@ EXIT:
     HITLS_OCSP_ReqFree(req);
     HITLS_OCSP_ReqFree(parsedReq);
 #else
+    SKIP_TEST();
+#endif
+}
+/* END_CASE */
+
+/* BEGIN_CASE */
+void SDV_OCSP_EMPTY_SUBJECT_MATCH_TC070(char *certFile, char *keyFile)
+{
+#if defined(HITLS_PKI_INFO_OCSP) && defined(HITLS_PKI_OCSP)
+    HITLS_X509_Cert *cert = NULL;
+    HITLS_X509_Cert *found = NULL;
+    CRYPT_EAL_PkeyCtx *key = NULL;
+    HITLS_X509_List *certs = NULL;
+    HITLS_OCSP_Req *req = NULL, *parsedReq = NULL;
+    HITLS_OCSP_Resp *resp = NULL, *parsedResp = NULL;
+    HITLS_OCSP_BasicResp *basic = NULL, *parsedBasic = NULL;
+    HITLS_OCSP_SingleResp *srArr[1] = {NULL};
+    BSL_Buffer der = {0};
+    BSL_Buffer subjectDn = {0};
+    const uint8_t expectedDn[] = {BSL_ASN1_TAG_CONSTRUCTED | BSL_ASN1_TAG_SEQUENCE, 0};
+
+    ASSERT_EQ(OcspTestGlobalSetup(), 0);
+    ASSERT_EQ(CRYPT_EAL_DecodeFileKey(BSL_FORMAT_UNKNOWN, CRYPT_ENCDEC_UNKNOW, keyFile, NULL, 0, &key), 0);
+    ASSERT_EQ(HITLS_X509_CertParseFile(BSL_FORMAT_PEM, certFile, &cert), 0);
+    ASSERT_EQ(HITLS_X509_CertCtrl(cert, HITLS_X509_GET_ENCODE_SUBJECT_DN, &subjectDn, sizeof(BSL_Buffer *)),
+              HITLS_PKI_SUCCESS);
+    ASSERT_EQ(subjectDn.dataLen, sizeof(expectedDn));
+    ASSERT_COMPARE("empty subject DN", subjectDn.data, subjectDn.dataLen, expectedDn, sizeof(expectedDn));
+    certs = BSL_LIST_New(sizeof(HITLS_X509_Cert *));
+    ASSERT_TRUE(certs != NULL);
+    ASSERT_EQ(BSL_LIST_AddElement(certs, cert, BSL_LIST_POS_END), 0);
+
+    req = OcspTestBuildReq(CRYPT_MD_SHA256, g_chain1.ee, g_chain1.intermediate, NULL, NULL, NULL, 0);
+    ASSERT_TRUE(req != NULL);
+    ASSERT_EQ(HITLS_OCSP_ReqSign(CRYPT_MD_SHA256, key, NULL, cert, NULL, req, 0), HITLS_PKI_SUCCESS);
+    ASSERT_EQ(HITLS_OCSP_ReqGenBuff(BSL_FORMAT_ASN1, req, &der), HITLS_PKI_SUCCESS);
+    BSL_Buffer parseBuf = {der.data, der.dataLen};
+    ASSERT_EQ(HITLS_OCSP_ReqParseBuff(BSL_FORMAT_ASN1, &parseBuf, &parsedReq), HITLS_PKI_SUCCESS);
+    ASSERT_EQ(HITLS_OCSP_ReqVerify(parsedReq, certs, NULL, HITLS_OCSP_VFY_TRUSTOTHER), HITLS_PKI_SUCCESS);
+    BSL_SAL_Free(der.data);
+    der = (BSL_Buffer){0};
+
+    srArr[0] = OcspTestCreateSingleResp(g_mdCtx, g_chain1.ee, g_chain1.intermediate, HITLS_OCSP_CERT_STATUS_GOOD);
+    ASSERT_TRUE(srArr[0] != NULL);
+    basic = OcspTestCreateBasicResp(cert, key, NULL, srArr, 1, NULL);
+    ASSERT_TRUE(basic != NULL);
+    ASSERT_EQ(HITLS_OCSP_BasicRespGetSigner(basic, certs, &found), HITLS_PKI_SUCCESS);
+    ASSERT_TRUE(found == cert);
+    HITLS_X509_CertFree(found);
+    found = NULL;
+    ASSERT_EQ(HITLS_OCSP_BasicRespVerify(basic, certs, NULL, HITLS_OCSP_VFY_TRUSTOTHER), HITLS_PKI_SUCCESS);
+
+    resp = HITLS_OCSP_RespNew(HITLS_OCSP_RESP_STATUS_SUCCESSFUL, basic);
+    ASSERT_TRUE(resp != NULL);
+    basic = NULL;
+    ASSERT_EQ(HITLS_OCSP_RespGenBuff(BSL_FORMAT_ASN1, resp, &der), HITLS_PKI_SUCCESS);
+    parseBuf = (BSL_Buffer){der.data, der.dataLen};
+    ASSERT_EQ(HITLS_OCSP_RespParseBuff(BSL_FORMAT_ASN1, &parseBuf, &parsedResp), HITLS_PKI_SUCCESS);
+    ASSERT_EQ(HITLS_OCSP_RespCtrl(parsedResp, HITLS_OCSP_RESP_GET_BASIC, &parsedBasic, sizeof(parsedBasic)),
+              HITLS_PKI_SUCCESS);
+    ASSERT_EQ(HITLS_OCSP_BasicRespGetSigner(parsedBasic, certs, &found), HITLS_PKI_SUCCESS);
+    ASSERT_TRUE(found == cert);
+    HITLS_X509_CertFree(found);
+    found = NULL;
+    ASSERT_EQ(HITLS_OCSP_BasicRespVerify(parsedBasic, certs, NULL, HITLS_OCSP_VFY_TRUSTOTHER), HITLS_PKI_SUCCESS);
+
+EXIT:
+    BSL_SAL_Free(subjectDn.data);
+    BSL_SAL_Free(der.data);
+    HITLS_X509_CertFree(found);
+    HITLS_OCSP_SingleRespFree(srArr[0]);
+    HITLS_OCSP_ReqFree(parsedReq);
+    HITLS_OCSP_ReqFree(req);
+    HITLS_OCSP_BasicRespFree(basic);
+    HITLS_OCSP_RespFree(parsedResp);
+    HITLS_OCSP_RespFree(resp);
+    BSL_LIST_FREE(certs, FreeListData);
+    HITLS_X509_CertFree(cert);
+    CRYPT_EAL_PkeyFreeCtx(key);
+    BSL_ERR_ClearError();
+#else
+    (void)certFile;
+    (void)keyFile;
     SKIP_TEST();
 #endif
 }

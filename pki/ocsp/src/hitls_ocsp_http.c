@@ -47,8 +47,8 @@ static int32_t OcspHttpCheckRespDer(const uint8_t *body, uint32_t bodyLen)
     uint32_t valLen = 0;
     int32_t ret = BSL_ASN1_DecodeTagLen(0x30, &p, &rest, &valLen);
     if (ret != BSL_SUCCESS) {
-        BSL_ERR_PUSH_ERROR(HITLS_OCSP_ERR_INVALID_RESPONSE);
-        return HITLS_OCSP_ERR_INVALID_RESPONSE;
+        BSL_ERR_PUSH_ERROR(ret);
+        return ret;
     }
     uint32_t hdrLen = bodyLen - rest; /* tag + length field consumed */
     if ((uint64_t)hdrLen + valLen != bodyLen) {
@@ -102,14 +102,6 @@ int32_t HITLS_OCSP_HttpReqCtxExchange(HITLS_HTTP_ReqCtx *ctx, HITLS_OCSP_Resp **
      * caller retries on it (typically sleeping between attempts). */
     int32_t ret = HITLS_HTTP_ReqCtxExchange(ctx, &respBody, &respLen);
     if (ret != BSL_SUCCESS) {
-        /* A non-200 status means the responder did not produce an OCSP
-         * response; surface it as an HTTP-status error instead of the raw
-         * BSL_HTTP_ERR_RESP_STATUS (the status code is available via
-         * HITLS_HTTP_CTRL_GET_RESP_STATUS). */
-        if (ret == BSL_HTTP_ERR_RESP_STATUS) {
-            BSL_ERR_PUSH_ERROR(HITLS_OCSP_ERR_HTTP_STATUS);
-            return HITLS_OCSP_ERR_HTTP_STATUS;
-        }
         return ret;
     }
     ret = OcspHttpCheckRespDer(respBody, respLen);

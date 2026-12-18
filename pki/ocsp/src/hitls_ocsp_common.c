@@ -182,8 +182,8 @@ int32_t OcspEncodeCertId(const HITLS_OCSP_CertId *certId, BSL_ASN1_Buffer *out)
     }
     BslOidString *oidStr = BSL_OBJ_GetOID(cid);
     if (oidStr == NULL) {
-        BSL_ERR_PUSH_ERROR(HITLS_OCSP_ERR_MD_UNSUPPORT);
-        return HITLS_OCSP_ERR_MD_UNSUPPORT;
+        BSL_ERR_PUSH_ERROR(BSL_INTERNAL_EXCEPTION);
+        return BSL_INTERNAL_EXCEPTION;
     }
     BSL_ASN1_Buffer asns[CERTID_LEAF_NUM] = {
         {BSL_ASN1_TAG_OBJECT_ID, oidStr->octetLen, (uint8_t *)oidStr->octs},
@@ -212,12 +212,41 @@ int32_t OcspStripTlv(const BSL_ASN1_Buffer *in, BSL_ASN1_Buffer *out)
     out->buff = in->buff;
     out->len = in->len;
     uint32_t valLen = 0;
-    if (BSL_ASN1_DecodeTagLen(in->tag, &out->buff, &out->len, &valLen) != BSL_SUCCESS) {
-        BSL_ERR_PUSH_ERROR(BSL_ASN1_ERR_DECODE_LEN);
-        return BSL_ASN1_ERR_DECODE_LEN;
+    int32_t ret = BSL_ASN1_DecodeTagLen(in->tag, &out->buff, &out->len, &valLen);
+    if (ret != BSL_SUCCESS) {
+        BSL_ERR_PUSH_ERROR(ret);
+        return ret;
     }
     out->len = valLen;
     return HITLS_PKI_SUCCESS;
+}
+
+bool OcspCertSubjectDnEquals(const HITLS_X509_Cert *cert, const uint8_t *name, uint32_t nameLen)
+{
+    BSL_Buffer dnDer = {0};
+    if (HITLS_X509_CertCtrl((HITLS_X509_Cert *)(uintptr_t)cert, HITLS_X509_GET_ENCODE_SUBJECT_DN,
+                            &dnDer, sizeof(BSL_Buffer *)) != HITLS_PKI_SUCCESS) {
+        return false;
+    }
+    bool match = (dnDer.dataLen == nameLen && memcmp(dnDer.data, name, dnDer.dataLen) == 0);
+    BSL_SAL_Free(dnDer.data);
+    return match;
+}
+
+HITLS_X509_Cert *OcspFindCertInList(const BslList *certs, OcspCertMatchFunc matchFunc, const void *ctx)
+{
+    if (certs == NULL) {
+        return NULL;
+    }
+    BslListNode *node = BSL_LIST_FirstNode(certs);
+    while (node != NULL) {
+        HITLS_X509_Cert *cert = (HITLS_X509_Cert *)BSL_LIST_GetData(node);
+        if (cert != NULL && matchFunc(cert, ctx)) {
+            return cert;
+        }
+        node = BSL_LIST_GetNextNode(certs, node);
+    }
+    return NULL;
 }
 
 int32_t OcspTagGetOrCheck(int32_t type, uint32_t idx, void *data, void *expVal)
@@ -818,8 +847,11 @@ int32_t HITLS_OCSP_GetCertOcspUrls(const HITLS_X509_Cert *cert, BslList **urls)
     int32_t ret = HITLS_X509_CertCtrl((HITLS_X509_Cert *)(uintptr_t)cert, HITLS_X509_EXT_GET_AIA,
                                       &aia, sizeof(HITLS_X509_ExtAia));
     if (ret != HITLS_PKI_SUCCESS) {
-        BSL_ERR_PUSH_ERROR(HITLS_OCSP_ERR_NO_OCSP_URL);
-        return HITLS_OCSP_ERR_NO_OCSP_URL;
+        if (ret == HITLS_X509_ERR_EXT_NOT_FOUND) {
+            BSL_ERR_PUSH_ERROR(HITLS_OCSP_ERR_NO_OCSP_URL);
+            return HITLS_OCSP_ERR_NO_OCSP_URL;
+        }
+        return ret;
     }
 
     if (aia.descriptions == NULL) {

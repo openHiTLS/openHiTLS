@@ -262,6 +262,10 @@ int32_t OcspVerifySigner(const HITLS_X509_List *embeddedCerts, const HITLS_X509_
  * Returns HITLS_PKI_SUCCESS on success, or an error code if the TLV header is malformed. */
 int32_t OcspStripTlv(const BSL_ASN1_Buffer *in, BSL_ASN1_Buffer *out);
 
+typedef bool (*OcspCertMatchFunc)(const HITLS_X509_Cert *cert, const void *ctx);
+bool OcspCertSubjectDnEquals(const HITLS_X509_Cert *cert, const uint8_t *name, uint32_t nameLen);
+HITLS_X509_Cert *OcspFindCertInList(const BslList *certs, OcspCertMatchFunc matchFunc, const void *ctx);
+
 /* Shared decoding functions (ocsp_common.c) */
 int32_t OcspSetHashField(CRYPT_MD_AlgId hashAlg, BSL_ASN1_Buffer *field, const uint8_t *hash, uint32_t hashLen);
 int32_t OcspParseCertId(const BSL_ASN1_Buffer *asn, HITLS_OCSP_CertId_Internal *certId);
