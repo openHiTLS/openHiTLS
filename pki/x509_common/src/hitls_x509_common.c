@@ -622,6 +622,9 @@ static int32_t X509_NodeNameCompare(BSL_ASN1_Buffer *src, BSL_ASN1_Buffer *dest)
     if (src->len != dest->len) {
         return 1;
     }
+    if (src->len == 0) {
+        return 0;
+    }
     return memcmp(src->buff, dest->buff, dest->len);
 }
 
@@ -687,6 +690,9 @@ static int32_t X509_NodeCompare(BSL_ASN1_Buffer *buffOri, BSL_ASN1_Buffer *buff)
     }
     if (buffOri->len != buff->len) {
         return 1;
+    }
+    if (buffOri->len == 0) {
+        return 0;
     }
     return memcmp(buffOri->buff, buff->buff, buff->len);
 }

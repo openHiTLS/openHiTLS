@@ -54,6 +54,21 @@
 STUB_DEFINE_RET1(void *, BSL_SAL_Malloc, uint32_t);
 STUB_DEFINE_RET3(int32_t, BSL_LIST_AddElement, BslList *, void *, BslListPosition);
 STUB_DEFINE_RET5(int32_t, BSL_ASN1_EncodeTemplate, BSL_ASN1_Template *, BSL_ASN1_Buffer *, uint32_t, uint8_t **, uint32_t *);
+#ifdef HITLS_PKI_X509_VFY
+STUB_DEFINE_RET3(int, memcmp, const void *, const void *, size_t);
+
+static uint32_t g_zeroLenMemcmpCalls = 0;
+
+static int StubMemcmp(const void *left, const void *right, size_t len)
+{
+    (void)left;
+    (void)right;
+    if (len == 0) {
+        g_zeroLenMemcmpCalls++;
+    }
+    return 0;
+}
+#endif
 
 typedef struct {
     HITLS_X509_Cert *cert;
@@ -3498,6 +3513,46 @@ EXIT:
     (void)hostname;
     (void)expectedRet;
     SKIP_TEST();
+#endif
+}
+/* END_CASE */
+
+/**
+ * @test SDV_X509_CMP_EMPTY_NAME_NODE_TC001
+ * @brief Compare empty RDN and attribute nodes without calling memcmp.
+ * @expect Equal empty fields compare equal without zero-length memcmp calls.
+ * @precon X.509 verification is enabled.
+ */
+/* BEGIN_CASE */
+void SDV_X509_CMP_EMPTY_NAME_NODE_TC001(int layer)
+{
+#ifndef HITLS_PKI_X509_VFY
+    (void)layer;
+    SKIP_TEST();
+#else
+    HITLS_X509_NameNode nodeA = {.layer = (uint8_t)layer};
+    if (layer == 2) {
+        nodeA.nameType.tag = BSL_ASN1_TAG_OBJECT_ID;
+        nodeA.nameValue.tag = BSL_ASN1_TAG_UTF8STRING;
+    }
+    HITLS_X509_NameNode nodeB = nodeA;
+    BslList *listA = BSL_LIST_New(sizeof(HITLS_X509_NameNode));
+    BslList *listB = BSL_LIST_New(sizeof(HITLS_X509_NameNode));
+    ASSERT_TRUE(listA != NULL);
+    ASSERT_TRUE(listB != NULL);
+    ASSERT_EQ(BSL_LIST_AddElement(listA, &nodeA, BSL_LIST_POS_END), BSL_SUCCESS);
+    ASSERT_EQ(BSL_LIST_AddElement(listB, &nodeB, BSL_LIST_POS_END), BSL_SUCCESS);
+
+    g_zeroLenMemcmpCalls = 0;
+    STUB_REPLACE(memcmp, StubMemcmp);
+    int32_t ret = HITLS_X509_CmpNameNode(listA, listB);
+    STUB_RESTORE(memcmp);
+    ASSERT_EQ(ret, HITLS_PKI_SUCCESS);
+    ASSERT_EQ(g_zeroLenMemcmpCalls, 0);
+EXIT:
+    STUB_RESTORE(memcmp);
+    BSL_LIST_FreeWithoutData(listA);
+    BSL_LIST_FreeWithoutData(listB);
 #endif
 }
 /* END_CASE */

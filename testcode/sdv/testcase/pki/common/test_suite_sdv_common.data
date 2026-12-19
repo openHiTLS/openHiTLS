@@ -947,3 +947,9 @@ SDV_PKI_VERIFY_CN_ENCODING_TC001:BSL_ASN1_TAG_BMPSTRING:"2a2e746573742e636f6d":"
 
 CN decoding rejects an invalid BMPString length
 SDV_PKI_VERIFY_CN_ENCODING_TC001:BSL_ASN1_TAG_BMPSTRING:"61":"":"a":BSL_ASN1_ERR_INVALID_STRING_LEN
+
+Compare RDN group nodes without zero-length memcmp
+SDV_X509_CMP_EMPTY_NAME_NODE_TC001:1
+
+Compare empty attribute nodes without zero-length memcmp
+SDV_X509_CMP_EMPTY_NAME_NODE_TC001:2
