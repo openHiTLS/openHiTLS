@@ -62,6 +62,7 @@ if [[ $(uname) == Darwin ]]; then
 fi
 # A sanitizer diagnostic must produce a failing process exit status.
 ASAN_BASE="${ASAN_OPTIONS:-}:detect_stack_use_after_return=1:strict_string_checks=1:detect_leaks=1:halt_on_error=1:exitcode=1"
+UBSAN_BASE="${UBSAN_OPTIONS:-}:print_stacktrace=1:halt_on_error=0"
 active_pids=()
 cleanup()
 {
@@ -81,14 +82,22 @@ failed=0
 
 record_result()
 {
-    local name=$1 rc=$2 diagnostic
-    if (( rc == 0 )); then
+    local name=$1 rc=$2 diagnostic has_asan=0 has_ubsan=0
+    for diagnostic in "${LOG_DIR}/${name}.asan"*; do
+        has_asan=1
+        break
+    done
+    for diagnostic in "${LOG_DIR}/${name}.ubsan"*; do
+        has_ubsan=1
+        break
+    done
+    if (( rc == 0 && has_asan == 0 && has_ubsan == 0 )); then
         echo "[PASS] ${name}"
         passed=$((passed + 1))
     else
         echo "[FAIL] ${name} (exit ${rc}; log: ${LOG_DIR}/${name}.log)"
         tail -n 20 "${LOG_DIR}/${name}.log"
-        for diagnostic in "${LOG_DIR}/${name}.asan"*; do
+        for diagnostic in "${LOG_DIR}/${name}.asan"* "${LOG_DIR}/${name}.ubsan"*; do
             echo "Sanitizer report: ${diagnostic}"
             head -n 20 "${diagnostic}"
         done
@@ -103,6 +112,7 @@ start_demo()
     (
         cd "${work_dir}" || exit 1
         export ASAN_OPTIONS="${ASAN_BASE}:log_path=${LOG_DIR}/${name}.asan"
+        export UBSAN_OPTIONS="${UBSAN_BASE}:log_path=${LOG_DIR}/${name}.ubsan"
         exec "$@"
     ) >"${LOG_DIR}/${name}.log" 2>&1 &
     demo_pid=$!

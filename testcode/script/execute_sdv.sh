@@ -127,6 +127,20 @@ generate_asan_log() {
         done
     fi
 }
+
+# Check whether a UBSan alarm is generated.
+generate_ubsan_log() {
+    UBSAN_LOG=$(find "${HITLS_ROOT_DIR}/testcode/output" \
+        -name "ubsan.log*" -type f 2>/dev/null)
+    if [ ! -z "$UBSAN_LOG" ]; then
+        for i in $UBSAN_LOG
+        do
+            echo "UBSAN ERROR. Exit with failure."
+            cat ${i}
+            exit 1
+        done
+    fi
+}
 # Run the specified test suites or test cases in the output directory.
 run_test() {
     cd ${HITLS_ROOT_DIR}/testcode/output
@@ -137,6 +151,7 @@ run_test() {
     else
         export ASAN_OPTIONS=detect_stack_use_after_return=1:strict_string_checks=1:detect_leaks=1:halt_on_error=0:detect_odr_violation=0:log_path=asan.log
     fi
+    export UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=0:log_path=ubsan.log
 
     echo ""
     echo "Begin Test"
@@ -173,6 +188,7 @@ run_test() {
     elapsed=$((end_time - start_time))
 
     generate_asan_log
+    generate_ubsan_log
     if [ ${run_status} -ne 0 ]; then
         gen_test_report
         exit 1
@@ -225,6 +241,7 @@ run_all() {
     else
         export ASAN_OPTIONS=detect_stack_use_after_return=1:strict_string_checks=1:detect_leaks=1:halt_on_error=0:detect_odr_violation=0:log_path=asan.log
     fi
+    export UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=0:log_path=ubsan.log
 
     echo ""
     echo "Begin Test"
@@ -267,6 +284,7 @@ run_all() {
             echo "some case failed $ret"
             gen_test_report
             generate_asan_log
+            generate_ubsan_log
             exit 1
         fi
     else
@@ -293,6 +311,7 @@ run_all() {
     fi
 
     generate_asan_log
+    generate_ubsan_log
 }
 
 parse_testsuite_testcase()
@@ -404,6 +423,7 @@ clean()
     rm -rf ${HITLS_ROOT_DIR}/testcode/output/result.log
     rm -rf ${HITLS_ROOT_DIR}/testcode/output/*.sock*
     rm -rf ${HITLS_ROOT_DIR}/testcode/output/asan*
+    rm -rf ${HITLS_ROOT_DIR}/testcode/output/ubsan*
 }
 
 if [[ $# -eq 1 && $1 == "demos" ]]; then
@@ -416,6 +436,7 @@ if [ ${need_run_all} -eq 1 ]; then
     run_all
     run_demos
     generate_asan_log
+    generate_ubsan_log
 else
     run_test
 fi

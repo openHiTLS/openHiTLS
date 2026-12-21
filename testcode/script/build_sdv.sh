@@ -39,6 +39,7 @@ usage()
     printf "%-50s %-30s\n" "* verbose      : Show detailse."                   "bash ${BASH_SOURCE[0]} verbose"
     printf "%-50s %-30s\n" "* gcov         : Enable the coverage capability."  "bash ${BASH_SOURCE[0]} gcov"
     printf "%-50s %-30s\n" "* asan         : Enabling the ASAN capability."    "bash ${BASH_SOURCE[0]} asan"
+    printf "%-50s %-30s\n" "* ubsan        : Enabling the UBSAN capability."   "bash ${BASH_SOURCE[0]} ubsan"
     printf "%-50s %-30s\n" "* ctvalgrind   : Constant-time validation build."  "bash ${BASH_SOURCE[0]} ctvalgrind"
     printf "%-50s %-30s\n" "* big-endian   : Specify the platform endianness." "bash ${BASH_SOURCE[0]} big-endian"
     printf "%-50s %-30s\n" "* include-path : Specify the config file path."    "bash ${BASH_SOURCE[0]} include-path=-Ixxx"
@@ -57,6 +58,7 @@ export_env()
     LOCAL_ARCH=${LOCAL_ARCH:=`arch`}
     ENABLE_GCOV=${ENABLE_GCOV:=OFF}
     ENABLE_ASAN=${ENABLE_ASAN:=OFF}
+    ENABLE_UBSAN=${ENABLE_UBSAN:=OFF}
     ENABLE_PRINT=${ENABLE_PRINT:=ON}
     ENABLE_FAIL_REPEAT=${ENABLE_FAIL_REPEAT:=OFF}
     CUSTOM_CFLAGS=${CUSTOM_CFLAGS:=''}
@@ -169,7 +171,7 @@ build_test_suite()
     # This matches Linux symbol resolution behavior and is ONLY needed for test builds
     # Production builds (via top-level CMakeLists.txt) use the default two-level namespace
     if [[ "$(uname)" = "Darwin" ]]; then
-        cmake -DENABLE_GCOV=${ENABLE_GCOV} -DENABLE_ASAN=${ENABLE_ASAN} \
+        cmake -DENABLE_GCOV=${ENABLE_GCOV} -DENABLE_ASAN=${ENABLE_ASAN} -DENABLE_UBSAN=${ENABLE_UBSAN} \
               -DCUSTOM_CFLAGS="${CUSTOM_CFLAGS}" -DDEBUG=${DEBUG} -DENABLE_UIO_SCTP=${ENABLE_UIO_SCTP} \
               -DGEN_TEST_FILES="${RUN_TEST_SUITES}" -DENABLE_TLS=${ENABLE_TLS} \
               -DENABLE_CRYPTO=${ENABLE_CRYPTO} -DENABLE_PKI=${ENABLE_PKI} -DENABLE_AUTH=${ENABLE_AUTH} \
@@ -178,7 +180,7 @@ build_test_suite()
               -DCMAKE_SHARED_LINKER_FLAGS="-flat_namespace -undefined dynamic_lookup" \
               -DCMAKE_EXE_LINKER_FLAGS="-flat_namespace -undefined dynamic_lookup" ..
     else
-        cmake -DENABLE_GCOV=${ENABLE_GCOV} -DENABLE_ASAN=${ENABLE_ASAN} \
+        cmake -DENABLE_GCOV=${ENABLE_GCOV} -DENABLE_ASAN=${ENABLE_ASAN} -DENABLE_UBSAN=${ENABLE_UBSAN} \
               -DCUSTOM_CFLAGS="${CUSTOM_CFLAGS}" -DDEBUG=${DEBUG} -DENABLE_UIO_SCTP=${ENABLE_UIO_SCTP} \
               -DGEN_TEST_FILES="${RUN_TEST_SUITES}" -DENABLE_TLS=${ENABLE_TLS} \
               -DENABLE_CRYPTO=${ENABLE_CRYPTO} -DENABLE_PKI=${ENABLE_PKI} -DENABLE_AUTH=${ENABLE_AUTH} \
@@ -323,7 +325,7 @@ build_demos()
     pushd ${HITLS_ROOT_DIR}/testcode/demo/
     rm -rf build && mkdir build 
     pushd build
-    cmake -DENABLE_GCOV=${ENABLE_GCOV} -DCUSTOM_CFLAGS="${CUSTOM_CFLAGS}" -DENABLE_ASAN=${ENABLE_ASAN} ../
+    cmake -DENABLE_GCOV=${ENABLE_GCOV} -DCUSTOM_CFLAGS="${CUSTOM_CFLAGS}" -DENABLE_ASAN=${ENABLE_ASAN} -DENABLE_UBSAN=${ENABLE_UBSAN} ../
     make -j
     popd
     popd
@@ -334,6 +336,7 @@ clean()
     rm -rf ${HITLS_ROOT_DIR}/testcode/output/log
     rm -rf ${HITLS_ROOT_DIR}/testcode/output/test_suite*
     rm -rf ${HITLS_ROOT_DIR}/testcode/output/asan.*
+    rm -rf ${HITLS_ROOT_DIR}/testcode/output/ubsan.*
     rm -rf ${HITLS_ROOT_DIR}/testcode/output/*.log
     rm -rf ${HITLS_ROOT_DIR}/testcode/output/*.xml
     rm -rf ${HITLS_ROOT_DIR}/testcode/output/gen_testcase
@@ -372,6 +375,9 @@ options()
                 ;;
             asan)
                 ENABLE_ASAN=ON
+                ;;
+            ubsan)
+                ENABLE_UBSAN=ON
                 ;;
             ctvalgrind)
                 # Build with constant-time validation annotations enabled (see ENABLE_CTVALGRIND).

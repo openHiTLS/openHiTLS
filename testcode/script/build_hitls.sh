@@ -71,6 +71,7 @@ usage()
     printf "%-50s %-30s\n" "Build openHiTLS Code With Gcov"            "sh build_hitls.sh gcov"
     printf "%-50s %-30s\n" "Build openHiTLS Code With Debug"           "sh build_hitls.sh debug"
     printf "%-50s %-30s\n" "Build openHiTLS Code With Asan"            "sh build_hitls.sh asan"
+    printf "%-50s %-30s\n" "Build openHiTLS Code With UBSan"           "sh build_hitls.sh ubsan"
     printf "%-50s %-30s\n" "Build openHiTLS Code For CT Valgrind"      "sh build_hitls.sh ctvalgrind"
     printf "%-50s %-30s\n" "Build openHiTLS Code With Pure C"           "sh build_hitls.sh pure_c"
     printf "%-50s %-30s\n" "Build openHiTLS Code With X86_64"            "sh build_hitls.sh x86_64"
@@ -292,6 +293,11 @@ parse_option()
                 debug_mode=true
                 add_options="${add_options} -fsanitize=address -fsanitize-address-use-after-scope -O0 -g3 -fno-stack-protector -fno-omit-frame-pointer -fgnu89-inline"
                 del_options="${del_options} -fstack-protector-strong -fomit-frame-pointer -O2 -O3 -D_FORTIFY_SOURCE=2"
+                ;;
+            "ubsan")
+                debug_mode=true
+                add_options="${add_options} -fsanitize=undefined -fno-omit-frame-pointer -O0 -g3"
+                del_options="${del_options} -fomit-frame-pointer -O2 -O3 -D_FORTIFY_SOURCE=2"
                 ;;
             "ctvalgrind")
                 # Build the main library with constant-time validation annotations enabled.

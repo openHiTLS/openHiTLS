@@ -89,6 +89,10 @@ if(ENABLE_ASAN)
     set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -fsanitize=address -fno-stack-protector -fno-omit-frame-pointer")
 endif()
 
+if(ENABLE_UBSAN)
+    set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -fsanitize=undefined -fno-omit-frame-pointer")
+endif()
+
 if(WIN32 AND NOT CMAKE_CROSSCOMPILING AND CUSTOM_CFLAGS)
     # The full feature list exceeds the Windows shell link command length. It is only needed at compile time.
     separate_arguments(test_compile_options UNIX_COMMAND "${CUSTOM_CFLAGS}")

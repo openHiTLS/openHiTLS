@@ -74,6 +74,7 @@ A test framework developed by the community provides public configurations and m
 | gcov     |  bash build_hitls.sh gcov |Enables the capability of obtaining the coverage rate.        |
 | debug | bash build_hitls.sh debug          |Enables the debug capability.                |
 | asan    | bash build_hitls.sh asan         |Enables the memory monitoring capability.        |
+| ubsan    | bash build_hitls.sh ubsan         |Enables the undefined behavior detection capability.        |
 
 - Parameters of the **build_sdv.sh** script
 
@@ -88,6 +89,7 @@ A test framework developed by the community provides public configurations and m
 | verbose    |bash build_sdv.sh verbose          |Displays the detailed information about the build process.        |
 | gcov     |  bash build_sdv.sh gcov  | Enables the capability of obtaining the coverage rate.      |
 | asan    | bash build_sdv.sh asan         | Enables the memory monitoring capability.      |
+| ubsan    | bash build_sdv.sh ubsan         | Enables the undefined behavior detection capability.      |
 | big-endian    |bash build_sdv.sh big-endian          | Implements compilation in the big-endian environment.       |
 | run-tests    | bash build_sdv.sh run-tests=xxx1xxx2xxx3 |   Compiles a specified test suite.       |
 
