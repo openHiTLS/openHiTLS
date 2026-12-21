@@ -15,7 +15,7 @@ openHiTLS架构高度模块化，可通过模块和特性配置。RAM/ROM尺寸�
 ### 功能特性
 
 - 协议：
-   - TLS: 支持TLS1.3，DTLS1.3，TLS1.3-Hybrid-Key-Exchange，TLS-Provider，TLS-Multi-KeyShare，TLS-Custom-Extension，TLCP，DTLCP，TLS1.2，DTLS1.2；实验性支持 TLS 1.3 Merkle Tree Certificates（MTC draft-09 / TAI draft-08，默认关闭，暂不支持商用）；
+   - TLS: 支持TLS1.3，DTLS1.3，TLS1.3-Hybrid-Key-Exchange，TLS-Provider，TLS-Multi-KeyShare，TLS-Custom-Extension，TLCP，DTLCP，TLS1.2，DTLS1.2；实验性支持 TLS 1.3 Merkle Tree Certificates（MTC draft-09 / TAI draft-08，默认关闭，暂时不支持在生产环境中使用）；
    - 认证：支持 Privacy Pass token，HOTP，TOTP，SPAKE2+ 等认证协议；
 - 算法：
    - 后量子算法：ML-DSA，ML-KEM，SLH-DSA，XMSS，Classic McEliece，FrodoKEM；
@@ -127,7 +127,7 @@ cmake .. -DHITLS_BUNDLE_LIB=ON
 ```bash
 cmake -S . -B build -DHITLS_BUILD_PROFILE=full -DHITLS_TLS_MTC=ON
 ```
-  > **实验特性说明**：Merkle Tree Certificates（MTC，基于 `draft-ietf-plants-merkle-tree-certs-09` 与 `draft-ietf-tls-trust-anchor-ids-08`）当前为实验特性，默认关闭（`HITLS_TLS_MTC`、`HITLS_PKI_MTC` 与 `HITLS_CRYPTO_MERKLE` 均为 `OFF`），**暂不支持商用**。其公开 API/ABI 以及证书、握手和会话票据格式不保证跨版本兼容（同一版本下，普通 X.509 TLS 会话在默认关闭与开启 MTC 两档之间保持兼容）。传入 `-DHITLS_TLS_MTC=ON` 将自动联动开启所需依赖（`HITLS_PKI_MTC`、`HITLS_CRYPTO_MERKLE` 与 `HITLS_PKI_X509_CRT_AUTH`）。
+  > **实验特性说明**：Merkle Tree Certificates（MTC，基于 `draft-ietf-plants-merkle-tree-certs-09` 与 `draft-ietf-tls-trust-anchor-ids-08`）当前为实验特性，默认关闭（`HITLS_TLS_MTC`、`HITLS_PKI_MTC` 与 `HITLS_CRYPTO_MERKLE` 均为 `OFF`），**暂时不支持在生产环境中使用**。其公开 API/ABI 以及证书、握手和会话票据格式不保证跨版本兼容（同一版本下，普通 X.509 TLS 会话在默认关闭与开启 MTC 两档之间保持兼容）。传入 `-DHITLS_TLS_MTC=ON` 将自动联动开启所需依赖（`HITLS_PKI_MTC`、`HITLS_CRYPTO_MERKLE` 与 `HITLS_PKI_X509_CRT_AUTH`）。
   > 在 TLS 握手中使用 MTC 时，构建 openHiTLS 需设置 `-DHITLS_TLS_MTC=ON`。仅使用 PKI 的 MTC 接口时，设置 `-DHITLS_PKI_MTC=ON` 即可。
 
 
