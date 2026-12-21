@@ -93,18 +93,19 @@ int32_t TLS13HkdfExtract(HITLS_Lib_Ctx *libCtx, const char *attrName,
         return HITLS_CRYPT_ERR_DIGEST;
     }
     uint8_t zeros[MAX_DIGEST_SIZE] = {0};
+    HITLS_CRYPT_HkdfExtractInput localInput = *extractInput;
 
-    if (extractInput->salt == NULL) {
-        extractInput->salt = zeros;
-        extractInput->saltLen = hashLen;
+    if (localInput.salt == NULL) {
+        localInput.salt = zeros;
+        localInput.saltLen = hashLen;
     }
 
-    if (extractInput->inputKeyMaterial == NULL) {
-        extractInput->inputKeyMaterial = zeros;
-        extractInput->inputKeyMaterialLen = hashLen;
+    if (localInput.inputKeyMaterial == NULL) {
+        localInput.inputKeyMaterial = zeros;
+        localInput.inputKeyMaterialLen = hashLen;
     }
 
-    return SAL_CRYPT_HkdfExtract(libCtx, attrName, extractInput, prk, prkLen);
+    return SAL_CRYPT_HkdfExtract(libCtx, attrName, &localInput, prk, prkLen);
 }
 
 /*
