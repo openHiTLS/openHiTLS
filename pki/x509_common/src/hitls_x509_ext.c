@@ -1999,6 +1999,11 @@ static int32_t EncodeSrvNameValue(const BSL_Buffer *value, BSL_ASN1_Buffer *extn
 
 static int32_t EncodeGnDirNameValue(BslList *dirNames, BSL_ASN1_Buffer *extnValue)
 {
+    /* RFC 5280 section 4.2.1.6 requires directoryName to hold a non-empty DN. */
+    if (dirNames == NULL || BSL_LIST_COUNT(dirNames) == 0) {
+        BSL_ERR_PUSH_ERROR(HITLS_X509_ERR_EXT_SAN_ELE);
+        return HITLS_X509_ERR_EXT_SAN_ELE;
+    }
     /* Reuse common encoder to avoid duplicated logic */
     BSL_Buffer res = {0};
     int32_t ret = HITLS_X509_GetEncodeDn(dirNames, &res, sizeof(BslList *));
