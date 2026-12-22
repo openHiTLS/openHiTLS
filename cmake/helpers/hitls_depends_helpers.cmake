@@ -54,16 +54,11 @@ endfunction()
 # -------------------------
 # Description:
 #   Recursively auto-enable all CHILDREN registered for <option>.
-macro(hitls_resolve_option_children option)
+function(hitls_resolve_option_children option)
     # A parent may enable its own code as well as its children (e.g. DTLS 1.3).
     # Keep it in the cache: the preset is loaded only on the first configure.
-    set(_children "${_G_HITLS_CHILDREN_${option}}")
-    foreach(_child ${_children})
-        # Check whether the user has explicitly set this child in the cache.
-        # If it is already in the cache with value OFF, respect the user's choice
-        # and do not auto-enable it.
-        get_property(_child_is_cached CACHE ${_child} PROPERTY TYPE SET)
-        if(_child_is_cached AND NOT ${_child})
+    foreach(_child IN LISTS _G_HITLS_CHILDREN_${option})
+        if(DEFINED CACHE{${_child}} AND NOT ${_child})
             message(STATUS "  Skipping ${_child} (explicitly set to OFF by user, child of ${option})")
         elseif(NOT ${_child})
             # Not in cache – auto-enable as a default child feature.
@@ -74,7 +69,7 @@ macro(hitls_resolve_option_children option)
             hitls_resolve_option_children(${_child})
         endif()
     endforeach()
-endmacro()
+endfunction()
 
 # hitls_feature_children_derive
 # -------------------------
