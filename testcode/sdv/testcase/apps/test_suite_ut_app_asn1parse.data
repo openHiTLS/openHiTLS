@@ -54,3 +54,6 @@ UT_HITLS_APP_ASN1PARSE_GET_NODE_LENGTH_INVALID_TC001:2
 
 Node extraction rejects unsupported allocation size
 UT_HITLS_APP_ASN1PARSE_GET_NODE_LENGTH_INVALID_TC001:3
+
+Strparse -out writes a zero-byte file for zero-length ASN.1 values
+UT_HITLS_APP_ASN1PARSE_STRPARSE_EMPTY_OUT_TC001:

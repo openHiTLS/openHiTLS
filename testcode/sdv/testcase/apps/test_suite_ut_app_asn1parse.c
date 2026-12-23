@@ -585,3 +585,51 @@ EXIT:
     return;
 }
 /* END_CASE */
+
+/* BEGIN_CASE */
+void UT_HITLS_APP_ASN1PARSE_STRPARSE_EMPTY_OUT_TC001(void)
+{
+    char inPath[] = "/tmp/hitls_asn1_empty_in_XXXXXX";
+    char outPath[] = "/tmp/hitls_asn1_empty_out_XXXXXX";
+    int inFd = -1;
+    int outFd = -1;
+    const uint8_t derNull[] = {0x05, 0x00};
+    FILE *fp = NULL;
+
+    ASSERT_EQ(AppPrintErrorUioInit(stderr), HITLS_APP_SUCCESS);
+
+    inFd = mkstemp(inPath);
+    ASSERT_TRUE(inFd >= 0);
+    ASSERT_EQ(write(inFd, derNull, sizeof(derNull)), (ssize_t)sizeof(derNull));
+    ASSERT_EQ(close(inFd), 0);
+    inFd = -1;
+
+    outFd = mkstemp(outPath);
+    ASSERT_TRUE(outFd >= 0);
+    ASSERT_EQ(close(outFd), 0);
+    outFd = -1;
+
+    char *argv[] = {"asn1parse", "-in", inPath, "-strparse", "0", "-out", outPath};
+    ASSERT_EQ(HITLS_Asn1Main(7, argv), HITLS_APP_SUCCESS);
+
+    fp = fopen(outPath, "rb");
+    ASSERT_TRUE(fp != NULL);
+    ASSERT_EQ(fseek(fp, 0, SEEK_END), 0);
+    ASSERT_EQ(ftell(fp), 0L);
+
+EXIT:
+    if (fp != NULL) {
+        (void)fclose(fp);
+    }
+    if (inFd >= 0) {
+        (void)close(inFd);
+    }
+    if (outFd >= 0) {
+        (void)close(outFd);
+    }
+    (void)unlink(inPath);
+    (void)unlink(outPath);
+    AppPrintErrorUioUnInit();
+    return;
+}
+/* END_CASE */

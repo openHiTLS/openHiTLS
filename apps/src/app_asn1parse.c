@@ -971,6 +971,12 @@ static int WriteNodeValue(const uint8_t *node, size_t nodeLen, const char *outpa
         return HITLS_APP_UIO_FAIL;
     }
 
+    if (valueLen == 0) {
+        BSL_UIO_Free(uio);
+        printf("Wrote 0 bytes (value only) to %s\n", outpath);
+        return HITLS_APP_SUCCESS;
+    }
+
     uint8_t *tmpBuf = (uint8_t *)BSL_SAL_Calloc(valueLen, 1);
     if (!tmpBuf) {
         BSL_UIO_Free(uio);
