@@ -122,7 +122,11 @@ static int32_t GenerateCookiePeerAddrMaterial(const TLS_Ctx *ctx, uint8_t *mater
     }
 
     int32_t peerAddrLen = (int32_t)SAL_SockAddrSize(peerAddr);
-    ret = BSL_UIO_Ctrl(ctx->uio, BSL_UIO_GET_PEER_IP_ADDR, peerAddrLen, peerAddr);
+    BSL_UIO *readUio = ctx->uio;
+#ifdef HITLS_TLS_FEATURE_FLIGHT
+    readUio = ctx->rUio;
+#endif
+    ret = BSL_UIO_Ctrl(readUio, BSL_UIO_GET_PEER_IP_ADDR, peerAddrLen, peerAddr);
     if (ret != BSL_SUCCESS) {
         BSL_ERR_PUSH_ERROR(HITLS_MSG_HANDLE_COOKIE_ERR);
         BSL_LOG_BINLOG_FIXLEN(BINLOG_ID15692, BSL_LOG_LEVEL_ERR, BSL_LOG_BINLOG_TYPE_RUN,
@@ -685,7 +689,8 @@ int32_t HS_CheckCookie(TLS_Ctx *ctx, const ClientHelloMsg *clientHello, bool *is
 {
     /* The DTLS protocol determines whether cookie verification is required based on user setting */
     if (IS_SUPPORT_DATAGRAM(ctx->config.tlsConfig.originVersionMask) &&
-        !ctx->config.tlsConfig.isSupportDtlsCookieExchange && !ctx->isDtlsListen) {
+        !ctx->config.tlsConfig.isSupportDtlsCookieExchange && !ctx->isDtlsListen &&
+        (ctx->hsCtx == NULL || !ctx->hsCtx->isListenAccepted)) {
         *isCookieValid = true;
         return HITLS_SUCCESS;
     }

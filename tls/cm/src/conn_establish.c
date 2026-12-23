@@ -37,6 +37,7 @@
 #include "hs_state_recv.h"
 #include "hs_state_send.h"
 #include "hs_common.h"
+#include "config_check.h"
 #include "sal_net.h"
 #include "conn_async.h"
 #ifdef HITLS_TLS_FEATURE_QUIC_TLS
@@ -490,19 +491,31 @@ int32_t HITLS_Listen(HITLS_Ctx *ctx, BSL_SAL_SockAddr clientAddr)
         return HITLS_NULL_INPUT;
     }
 
+    BSL_UIO *uio = HITLS_GetUio(ctx);
+    BSL_UIO *rUio = uio;
+#ifdef HITLS_TLS_FEATURE_FLIGHT
+    rUio = HITLS_GetReadUio(ctx);
+#endif
+    if (uio == NULL || rUio == NULL) {
+        return HITLS_UIO_NOT_SET;
+    }
+    TLS_Config *config = &ctx->config.tlsConfig;
+    uint32_t versions = config->version & (DTLS12_VERSION_BIT | DTLCP11_VERSION_BIT);
+    if (versions == 0) {
+        return HITLS_UNSUPPORT_TLS_VERSION;
+    }
+
+    CookieInfo cookieInfo = ctx->negotiatedInfo.cookieInfo;
     int32_t ret = HITLS_Clear(ctx);
+    ctx->negotiatedInfo.cookieInfo = cookieInfo;
+    BSL_SAL_CleanseData(&cookieInfo, sizeof(cookieInfo));
     if (ret != HITLS_SUCCESS) {
         return ret;
     }
 
-    BSL_UIO *uio = HITLS_GetUio(ctx);
-    BSL_UIO *rUio = HITLS_GetReadUio(ctx);
-    if (uio == NULL || rUio == NULL) {
-        return HITLS_UIO_NOT_SET;
-    }
-    int32_t version = ctx->config.tlsConfig.maxVersion;
-    if (((uint32_t)version & 0xff00) != HITLS_DTLS_ANY_VERSION) {
-        return HITLS_UNSUPPORT_TLS_VERSION;
+    if (versions != config->version) {
+        config->version = versions;
+        ChangeMinMaxVersion(versions, config->originVersionMask, &config->minVersion, &config->maxVersion);
     }
 
     ctx->isClient = false;
@@ -514,25 +527,37 @@ int32_t HITLS_Listen(HITLS_Ctx *ctx, BSL_SAL_SockAddr clientAddr)
     }
     ChangeConnState(ctx, CM_STATE_HANDSHAKING);
     ctx->isDtlsListen = true;
-    uint32_t state = TRY_RECV_CLIENT_HELLO;
     do {
-        if (state == TRY_RECV_CLIENT_HELLO) {
-            ret = HS_DtlsRecvClientHello(ctx);
-        }
+        ret = HS_DtlsRecvClientHello(ctx);
         if (ret == HITLS_SUCCESS && HS_GetState(ctx) == TRY_SEND_HELLO_VERIFY_REQUEST) {
-            ctx->hsCtx->expectRecvSeq = 1;
             ret = HS_SendMsgProcess(ctx);
+            BSL_SAL_FREE(ctx->negotiatedInfo.cookie);
+            ctx->negotiatedInfo.cookieSize = 0;
+#ifdef HITLS_TLS_FEATURE_FLIGHT
+            if (ret == HITLS_SUCCESS && config->isFlightTransmitEnable) {
+                ret = REC_FlightTransmit(ctx);
+            }
+#endif
         }
-        state = HS_GetState(ctx);
-    } while (state != TRY_SEND_SERVER_HELLO && ret == HITLS_SUCCESS);
+    } while (!ctx->hsCtx->isListenAccepted && ret == HITLS_SUCCESS);
 
-    int32_t addrLen = (int32_t)SAL_SockAddrSize(clientAddr);
+    BSL_SAL_SockAddr peerAddr = NULL;
+    if (ret == HITLS_SUCCESS && SAL_SockAddrNew(&peerAddr) != BSL_SUCCESS) {
+        BSL_ERR_PUSH_ERROR(HITLS_MEMALLOC_FAIL);
+        ret = HITLS_MEMALLOC_FAIL;
+    }
     if (ret == HITLS_SUCCESS &&
-        BSL_UIO_Ctrl(rUio, BSL_UIO_GET_PEER_IP_ADDR, addrLen, clientAddr) != BSL_SUCCESS) {
-        memset(clientAddr, 0, (size_t)addrLen);
+        BSL_UIO_Ctrl(rUio, BSL_UIO_GET_PEER_IP_ADDR, (int32_t)SAL_SockAddrSize(peerAddr), peerAddr) != BSL_SUCCESS) {
         BSL_LOG_BINLOG_FIXLEN(BINLOG_ID16496, BSL_LOG_LEVEL_ERR, BSL_LOG_BINLOG_TYPE_RUN,
             "GET_PEER_IP_ADDR fail", 0, 0, 0, 0);
         ret = HITLS_MEMCPY_FAIL;
+    } else if (ret == HITLS_SUCCESS) {
+        SAL_SockAddrCopy(clientAddr, peerAddr);
+    }
+    SAL_SockAddrFree(peerAddr);
+    if (ret != HITLS_SUCCESS) {
+        HS_ReassQueueClear(ctx);
+        ctx->hsCtx->isListenAccepted = false;
     }
     ctx->isDtlsListen = false;
     return ret;

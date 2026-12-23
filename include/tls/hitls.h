@@ -168,11 +168,14 @@ int32_t HITLS_Accept(HITLS_Ctx *ctx);
  *          then server respond with a Hello Verify Request for a new ClientHello that does contain a cookie.
  *          If a ClientHello is received with a cookie that is verified,
  *          then the function returns in order to enable the handshake to be completed for HITLS_Accept.
- * @attention Only the DTLS server over udp calls this API.
- *            HITLS_Listen only supports ClientHellos that fit inside a single datagram.
+ * @attention Only the DTLS 1.2 / DTLCP server over UDP calls this API.
+ *            DTLS 1.2 or DTLCP must be enabled. DTLS 1.3 is disabled on the connection if also enabled.
+ *            The first ClientHello fragment must contain the complete fields used for cookie verification,
+ *            including the cipher suites. The application must deliver the remaining fragments
+ *            from the verified peer to HITLS_Accept on the same context.
  * @param   ctx [IN/OUT] TLS connection handle.
  * @param   clientAddr [IN/OUT] BSL_SOCKADDR_STORAGE pointed to by peer that sent the ClientHello.
- * @retval  HITLS_SUCCESS, the handshake is successful.
+ * @retval  HITLS_SUCCESS, peer address verified; call HITLS_Accept to complete the handshake.
  * @retval  For other error codes, see hitls_error.h.
  */
 int32_t HITLS_Listen(HITLS_Ctx *ctx, BSL_SAL_SockAddr clientAddr);

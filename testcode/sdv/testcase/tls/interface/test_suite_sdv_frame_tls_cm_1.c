@@ -1984,39 +1984,33 @@ EXIT:
 
 /* @
 * @test  SDV_HITLS_LISTEN_API_TC001
-* @spec  -
-* @title  test for HITLS_Listen
-* @precon  nan
-* @brief   HITLS_Listen
-*          1. Transfer an empty TLS connection handle. Expected result 1 is obtained
-*          2. Transfer an empty TLS connection handle, an empty clientAddr. Expected result 1 is obtained
-*          3. Transfer non-empty TLS connection handle, non-empty clientAddr. Expected result 2 is obtained
-* @expect  1. return HITLS_NULL_INPUT
-*          2. return HITLS_REC_NORMAL_RECV_BUF_EMPTY
+* @title  HITLS_Listen parameter validation
+* @precon DTLS 1.2 and TLS 1.2 configurations.
+* @brief  Call Listen with null parameters, missing UIO and an unsupported TLS configuration.
+* @expect HITLS_NULL_INPUT, HITLS_UIO_NOT_SET and HITLS_UNSUPPORT_TLS_VERSION.
 @ */
 /* BEGIN_CASE */
 void SDV_HITLS_LISTEN_API_TC001(void)
 {
     FRAME_Init();
     HITLS_Config *config = HITLS_CFG_NewDTLS12Config();
-    FRAME_LinkObj *client = FRAME_CreateLink(config, BSL_UIO_TCP);
-    FRAME_LinkObj *server = FRAME_CreateLink(config, BSL_UIO_TCP);
+    HITLS_Config *tlsConfig = HITLS_CFG_NewTLS12Config();
+    HITLS_Ctx *noUioCtx = HITLS_New(config);
+    FRAME_LinkObj *server = FRAME_CreateLink(config, BSL_UIO_UDP);
+    FRAME_LinkObj *tlsServer = FRAME_CreateLink(tlsConfig, BSL_UIO_TCP);
     BSL_SAL_SockAddr clientAddr = NULL;
+    ASSERT_TRUE(server != NULL && tlsServer != NULL && noUioCtx != NULL);
     ASSERT_EQ(SAL_SockAddrNew(&clientAddr), BSL_SUCCESS);
-    ASSERT_TRUE(HITLS_Listen(NULL, clientAddr) == HITLS_NULL_INPUT);
-    ASSERT_TRUE(HITLS_Listen(server->ssl, NULL) == HITLS_NULL_INPUT);
-    ASSERT_TRUE(HITLS_Listen(server->ssl, clientAddr) == HITLS_REC_NORMAL_RECV_BUF_EMPTY);
-    ASSERT_EQ(HITLS_Connect(client->ssl), HITLS_REC_NORMAL_RECV_BUF_EMPTY);
-    ASSERT_TRUE(FRAME_TrasferMsgBetweenLink(client, server) == HITLS_SUCCESS);
-    ASSERT_EQ(HITLS_Listen(server->ssl, clientAddr), HITLS_REC_NORMAL_RECV_BUF_EMPTY);
-    ASSERT_TRUE(FRAME_TrasferMsgBetweenLink(server, client) == HITLS_SUCCESS);
-    ASSERT_EQ(HITLS_Connect(client->ssl), HITLS_REC_NORMAL_RECV_BUF_EMPTY);
-    ASSERT_TRUE(FRAME_TrasferMsgBetweenLink(client, server) == HITLS_SUCCESS);
-    ASSERT_EQ(HITLS_Listen(server->ssl, clientAddr), HITLS_REC_NORMAL_RECV_BUF_EMPTY);
+    ASSERT_EQ(HITLS_Listen(NULL, clientAddr), HITLS_NULL_INPUT);
+    ASSERT_EQ(HITLS_Listen(server->ssl, NULL), HITLS_NULL_INPUT);
+    ASSERT_EQ(HITLS_Listen(noUioCtx, clientAddr), HITLS_UIO_NOT_SET);
+    ASSERT_EQ(HITLS_Listen(tlsServer->ssl, clientAddr), HITLS_UNSUPPORT_TLS_VERSION);
 EXIT:
     HITLS_CFG_FreeConfig(config);
-    FRAME_FreeLink(client);
+    HITLS_CFG_FreeConfig(tlsConfig);
+    HITLS_Free(noUioCtx);
     FRAME_FreeLink(server);
+    FRAME_FreeLink(tlsServer);
     SAL_SockAddrFree(clientAddr);
 }
 /* END_CASE */

@@ -209,6 +209,7 @@ struct HsCtx {
 #if defined(HITLS_TLS_PROTO_DATAGRAM)
     uint16_t nextSendSeq;    /* message sending sequence number */
     uint16_t expectRecvSeq;  /* message receiving sequence number */
+    bool isListenAccepted; /* Listen accepted the peer; recheck the complete ClientHello in Accept. */
 #endif /* HITLS_TLS_PROTO_DATAGRAM */
 #ifdef HITLS_TLS_MTC
     uint32_t mtcUsableSlotMask; /* Bitmask of MTC slots usable for this server handshake */

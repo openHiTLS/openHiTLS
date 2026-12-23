@@ -1221,6 +1221,9 @@ static int32_t DtlsProcessCurrentEpochRecord(TLS_Ctx *ctx, RecCtx *recordCtx, ui
 
 static int32_t DtlsRecordHeaderProcess(TLS_Ctx *ctx, uint8_t *recordBody, RecHdr *hdr)
 {
+    if (ctx->isDtlsListen && (hdr->type != REC_TYPE_HANDSHAKE || REC_EPOCH_GET(hdr->epochSeq) != 0)) {
+        return HITLS_REC_NORMAL_RECV_BUF_EMPTY;
+    }
     RecCtx *recordCtx = (RecCtx *)ctx->recCtx;
     int32_t ret = DtlsCheckRecordHeader(ctx, hdr);
     if (ret != HITLS_SUCCESS) {
@@ -1266,10 +1269,10 @@ static int32_t AntiReplay(TLS_Ctx *ctx, RecHdr *hdr)
     }
 
     RecConnState *state = GetReadConnState(ctx);
-    uint16_t epoch = REC_EPOCH_GET(hdr->epochSeq);
     uint64_t sequence = REC_SEQ_GET(hdr->epochSeq);
 #ifdef HITLS_TLS_PROTO_DTLS13
     if (ctx->negotiatedInfo.version == HITLS_VERSION_DTLS13) {
+        uint16_t epoch = REC_EPOCH_GET(hdr->epochSeq);
         int32_t ret = Dtls13GetCurrentOrOutdatedReadState(ctx, epoch, &state);
         if (ret != HITLS_SUCCESS) {
             return ret;
@@ -1277,13 +1280,8 @@ static int32_t AntiReplay(TLS_Ctx *ctx, RecHdr *hdr)
         sequence = BSL_ByteToUint64(hdr->dtls13Seq);
     }
 #endif
-    if (RecAntiReplayCheck(&state->window, sequence) == true) {
+    if (!ctx->isDtlsListen && RecAntiReplayCheck(&state->window, sequence) == true) {
         return HITLS_REC_NORMAL_RECV_BUF_EMPTY;
-    }
-
-    if (ctx->isDtlsListen && epoch != 0) {
-        BSL_LOG_BINLOG_FIXLEN(BINLOG_ID17264, BSL_LOG_LEVEL_ERR, BSL_LOG_BINLOG_TYPE_RUN, "epoch err", 0, 0, 0, 0);
-        return HITLS_REC_ERR_RECV_UNEXPECTED_MSG;
     }
 
     return HITLS_SUCCESS;
@@ -1411,7 +1409,7 @@ static int32_t Dtls13AntiReplayAfterDecrypt(TLS_Ctx *ctx, RecHdr *hdr, RecBuf *d
     defined(HITLS_TLS_FEATURE_ANTI_REPLAY)
 static int32_t DtlsUpdateAntiReplayWindow(TLS_Ctx *ctx, const RecHdr *hdr, RecBuf *decryptBuf)
 {
-    if (!BSL_UIO_GetUioChainTransportType(ctx->uio, BSL_UIO_UDP)) {
+    if (ctx->isDtlsListen || !BSL_UIO_GetUioChainTransportType(ctx->uio, BSL_UIO_UDP)) {
         return HITLS_SUCCESS;
     }
 #ifdef HITLS_TLS_PROTO_DTLS13
@@ -1490,6 +1488,9 @@ static int32_t DtlsRecordReadPostDecrypt(TLS_Ctx *ctx, REC_Type recordType, RecH
     }
 #endif
     if (recordType == cryptMsg->type) {
+        if (ctx->isDtlsListen && recordType == REC_TYPE_HANDSHAKE) {
+            RecConnSetSeqNum(ctx->recCtx->writeStates.currentState, REC_SEQ_GET(hdr->epochSeq));
+        }
         return HITLS_SUCCESS;
     }
 #if defined(HITLS_TLS_PROTO_DTLS13) && defined(HITLS_BSL_UIO_UDP)

@@ -30,6 +30,7 @@
 #include "hs_msg.h"
 #include "hs_ctx.h"
 #include "hs_common.h"
+#include "alert.h"
 #include "hs_verify.h"
 #include "hs_dtls_timer.h"
 #include "transcript_hash.h"
@@ -956,6 +957,64 @@ int32_t HS_RecvMsgProcess(TLS_Ctx *ctx)
 #ifdef HITLS_TLS_PROTO_DTLS12
 int32_t HS_DtlsRecvClientHello(TLS_Ctx *ctx)
 {
-    return DtlsTryRecvHandShakeMsg(ctx);
+#if defined(HITLS_TLS_HOST_SERVER) && defined(HITLS_BSL_UIO_UDP)
+    HS_Ctx *hsCtx = ctx->hsCtx;
+    HS_MsgInfo info = {0};
+    HS_Msg msg = {0};
+    uint32_t len = 0;
+    uint32_t capacity = REC_MAX_PLAIN_LENGTH < HITLS_HS_BUFFER_SIZE_LIMIT ?
+        REC_MAX_PLAIN_LENGTH : HITLS_HS_BUFFER_SIZE_LIMIT;
+    int32_t ret = HS_GrowMsgBuf(ctx, capacity, false);
+    if (ret != HITLS_SUCCESS) {
+        return ret;
+    }
+    /* Read one record so a truncated fragment cannot consume another peer's datagram. */
+    ret = REC_Read(ctx, REC_TYPE_HANDSHAKE, hsCtx->msgBuf, &len, capacity);
+    if (ret != HITLS_SUCCESS) {
+        return ret;
+    }
+    if (!RecBufListEmpty(ctx->recCtx->hsRecList)) {
+        return HITLS_REC_NORMAL_RECV_BUF_EMPTY;
+    }
+    ret = HS_ParseMsgHeader(ctx, hsCtx->msgBuf, len, &info);
+    if (ret != HITLS_SUCCESS) {
+        ALERT_CleanInfo(ctx);
+        if (ret == HITLS_PARSE_INVALID_MSG_LEN || ret == HITLS_PARSE_UNSUPPORT_HANDSHAKE_MSG ||
+            ret == HITLS_PARSE_EXCESSIVE_MESSAGE_SIZE) {
+            return HITLS_SUCCESS;
+        }
+        return ret;
+    }
+    if (info.type != CLIENT_HELLO || info.fragmentOffset != 0 ||
+        len != DTLS_HS_MSG_HEADER_SIZE + info.fragmentLength) {
+        return HITLS_SUCCESS;
+    }
+    ret = HS_ParseMsg(ctx, &info, &msg);
+    if (ret != HITLS_SUCCESS) {
+        HS_CleanMsg(&msg);
+        ALERT_CleanInfo(ctx);
+        return ret == HITLS_PARSE_INVALID_MSG_LEN ? HITLS_SUCCESS : ret;
+    }
+    bool valid = false;
+    ret = DtlsServerCheckAndProcessCookie(ctx, &msg.body.clientHello, &valid);
+    HS_CleanMsg(&msg);
+    if (ret != HITLS_SUCCESS) {
+        return ret;
+    }
+    hsCtx->expectRecvSeq = info.sequence;
+    hsCtx->nextSendSeq = info.sequence;
+    if (!valid) {
+        return HS_ChangeState(ctx, TRY_SEND_HELLO_VERIFY_REQUEST);
+    }
+    /* Reassembly starts only after the address has been verified. */
+    ret = HS_ReassAppend(ctx, &info);
+    if (ret == HITLS_SUCCESS) {
+        hsCtx->isListenAccepted = true;
+    }
+    return ret;
+#else
+    (void)ctx;
+    return HITLS_CONFIG_UNSUPPORT;
+#endif
 }
 #endif /* HITLS_TLS_PROTO_DTLS12 */

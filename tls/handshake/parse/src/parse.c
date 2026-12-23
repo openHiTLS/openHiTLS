@@ -559,6 +559,11 @@ int32_t HS_ParseMsg(TLS_Ctx *ctx, const HS_MsgInfo *hsMsgInfo, HS_Msg *hsMsg)
     hsMsg->fragmentOffset = hsMsgInfo->fragmentOffset;
     hsMsg->fragmentLength = hsMsgInfo->fragmentLength;
 
+#if defined(HITLS_TLS_PROTO_DTLS12) && defined(HITLS_TLS_HOST_SERVER)
+    if (ctx->isDtlsListen && hsMsgInfo->type == CLIENT_HELLO) {
+        return ParseClientHello(ctx, &hsMsgInfo->rawMsg[DTLS_HS_MSG_HEADER_SIZE], hsMsgInfo->fragmentLength, hsMsg);
+    }
+#endif
     uint32_t version = GET_VERSION_FROM_CTX(ctx);
 #if defined(HITLS_TLS_PROTO_DTLS12) && defined(HITLS_TLS_HOST_CLIENT)
     /* dtls13 client receive HVR, need to be parsed */

@@ -1585,7 +1585,7 @@ static int32_t PrepareDtlsCookie(TLS_Ctx *ctx, const ClientHelloMsg *clientHello
     return HITLS_SUCCESS;
 }
 
-static int32_t DtlsServerCheckAndProcessCookie(TLS_Ctx *ctx, const ClientHelloMsg *clientHello, bool *isCookieValid)
+int32_t DtlsServerCheckAndProcessCookie(TLS_Ctx *ctx, const ClientHelloMsg *clientHello, bool *isCookieValid)
 {
     int32_t ret = HS_CheckCookie(ctx, clientHello, isCookieValid);
     if (ret != HITLS_SUCCESS) {
@@ -1648,6 +1648,7 @@ int32_t ServerRecvClientHelloProcess(TLS_Ctx *ctx, const HS_Msg *msg, bool isNee
             } else if (ret != HITLS_SUCCESS) {
                 return ret;
             }
+            ctx->hsCtx->isListenAccepted = false;
         }
 #endif /* HITLS_TLS_PROTO_DTLS12 && HITLS_BSL_UIO_UDP */
 

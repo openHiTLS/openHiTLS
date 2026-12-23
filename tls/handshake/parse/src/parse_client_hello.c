@@ -114,7 +114,9 @@ static int32_t ParseClientHelloCipherSuites(ParsePacket *pkt, ClientHelloMsg *ms
         }
     }
 #ifdef HITLS_TLS_CONNECTION_INFO_NEGOTIATION
-    ret = StoreClientCipherSuites(pkt->ctx, msg);
+    if (!pkt->ctx->isDtlsListen) {
+        ret = StoreClientCipherSuites(pkt->ctx, msg);
+    }
 #endif
     return ret;
 }
@@ -220,7 +222,7 @@ int32_t ParseClientHello(TLS_Ctx *ctx, const uint8_t *data, uint32_t len, HS_Msg
 #endif /* HITLS_TLS_PROTO_DATAGRAM */
     /* Parse the cipher suite. After the parsing is complete, update the msg->cipherSuitesSize and msg->cipherSuites */
     ret = ParseClientHelloCipherSuites(&pkt, msg);
-    if (ret != HITLS_SUCCESS) {
+    if (ret != HITLS_SUCCESS || ctx->isDtlsListen) {
         return ret;
     }
     /* Parse compression method */
