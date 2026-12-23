@@ -57,9 +57,4 @@ if(HITLS_AUTH_OTP)
     add_subdirectory(otp)
 endif()
 
-# PAKE (pake_core / spake2plus)
-if(HITLS_AUTH_PAKE)
-    add_subdirectory(pake)
-endif()
-
 message(STATUS "[AUTH] AUTH configuration complete")

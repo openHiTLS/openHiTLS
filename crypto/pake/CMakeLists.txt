@@ -13,24 +13,24 @@
 
 
 set(_pake_sources
-    ${CMAKE_CURRENT_SOURCE_DIR}/pake.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/pake.c
 )
 
 # SPAKE2+
-if(HITLS_AUTH_SPAKE2PLUS)
+if(HITLS_CRYPTO_SPAKE2PLUS)
     list(APPEND _pake_sources
         ${CMAKE_CURRENT_SOURCE_DIR}/spake2plus/src/spake2plus.c
     )
 endif()
 
-add_library(_hitls_auth_pake OBJECT ${_pake_sources})
+add_library(_hitls_crypto_pake OBJECT ${_pake_sources})
 
-target_link_libraries(_hitls_auth_pake
+target_link_libraries(_hitls_crypto_pake
     PUBLIC
-        _hitls_auth_common_include
+        _hitls_crypto_common_include
 )
 
-target_include_directories(_hitls_auth_pake
+target_include_directories(_hitls_crypto_pake
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/spake2plus/include>
     PRIVATE
@@ -38,4 +38,4 @@ target_include_directories(_hitls_auth_pake
         ${PROJECT_SOURCE_DIR}/crypto/bn/include
 )
 
-hitls_register_objects(AUTH _hitls_auth_pake)
+hitls_register_objects(CRYPTO _hitls_crypto_pake)

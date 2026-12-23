@@ -17,7 +17,7 @@ The architecture of openHiTLS is highly modular, and openHiTLS can be configured
 
 - Protocols:
    - TLS: Support TLS1.3, DTLS1.3, TLS1.3-Hybrid-Key-Exchange, TLS-Provider, TLS-Multi-KeyShare, TLS-Custom-Extension, TLCP, DTLCP, TLS1.2, DTLS1.2. Experimental TLS 1.3 Merkle Tree Certificates (MTC draft-09 / TAI draft-08) support is disabled by default and not yet supported in production environments.
-   - Authentication: Support Privacy Pass token, HOTP, TOTP, SPAKE2+.
+   - Authentication: Support Privacy Pass token, HOTP, TOTP.
 - Algorithms:
    - Post-quantum algorithms: ML-DSA, ML-KEM, SLH-DSA, XMSS, Classic McEliece, FrodoKEM.
    - Symmetric algorithms: AES, SM4, Chacha20, and various symmetric encryption modes.
@@ -27,6 +27,7 @@ The architecture of openHiTLS is highly modular, and openHiTLS can be configured
    - Hash: SHA series, MD5, SM3.
    - Message authentication code: HMAC, CMAC.
    - Others: HPKE.
+   - Password-authenticated key exchange: PAKE (SPAKE2+).
 - PKI:
    - Post-quantum capabilities: Support XMSS, ML-DSA, ML-KEM, SLH-DSA certificate capabilities, ML-DSA CMS SignedData capability.
    - Traditional certificate capabilities: Support X509 parsing and verification, CRL parsing and verification, CSR request generation, certificate chain generation, partial/full certificate chain validation
@@ -46,7 +47,7 @@ Currently, openHiTLS has 5 components. The BSL component will be used with other
 - Crypto provides the full cryptographic functions with high performance. It will be used by tls, and can also be used with bsl.
 - TLS is short for Transport Layer Security, which covers TLS1.3, DTLS1.3, TLS1.2, and DTLS1.2. It will be used with crypto, bsl and other third-party cryptographic components or PKI libraries.
 - PKI component provides functions such as certificate and CRL parsing, certificate and CRL validation, as well as certificate request and generation.
-- Auth authentication component provides authentication functions. Currently, it provides Privacy Pass token, TOTP/HOTP, SPAKE2+.
+- Auth authentication component provides authentication functions. Currently, it provides Privacy Pass token, TOTP/HOTP.
 
 ## Development
 

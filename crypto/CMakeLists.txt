@@ -321,4 +321,8 @@ if(HITLS_CRYPTO_MERKLE)
     add_subdirectory(merkle)
 endif()
 
+if(HITLS_CRYPTO_PAKE)
+    add_subdirectory(pake)
+endif()
+
 message(STATUS "[Crypto] Crypto configuration complete")

@@ -178,6 +178,11 @@ option(HITLS_CRYPTO_MAC                                        "MAC" OFF)
   option(HITLS_CRYPTO_SIPHASH                                    "SIPHASH" OFF)
   option(HITLS_CRYPTO_RETAIL_MAC                                 "RETAIL MAC" OFF)
 
+## PAKE
+option(HITLS_CRYPTO_PAKE                                         "PAKE" OFF)
+  option(HITLS_CRYPTO_PAKE_CORE                                    "PAKE Core" OFF)
+  option(HITLS_CRYPTO_SPAKE2PLUS                                   "SPAKE2+" OFF)
+
 ## Hpke
 option(HITLS_CRYPTO_HPKE                                       "HPKE" OFF)
 
@@ -736,10 +741,5 @@ option(HITLS_TLS_EXTENSION_COOKIE                              "TLS Extension Co
 option(HITLS_AUTH_PRIVPASS_TOKEN                               "PrivPass Token" OFF)
 ## OTP
 option(HITLS_AUTH_OTP                                          "OTP" OFF)
-## PAKE
-option(HITLS_AUTH_PAKE                                         "PAKE" OFF)
-  option(HITLS_AUTH_PAKE_CORE                                    "PAKE Core" OFF)
-  option(HITLS_AUTH_SPAKE2PLUS                                   "SPAKE2+" OFF)
-
 # --- APPS Features ---
 option(HITLS_APP_SM_MODE                                       "SM Mode" OFF)

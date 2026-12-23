@@ -28,7 +28,10 @@ openHiTLS aims to provide efficient and agile cryptography suites for all scenar
 - RSA, RSA-Bind, DSA, ECDSA, EDDSA, ECDH, DH, SM2, SM9, Paillier, ElGamal
 
 #### Authentication Protocols
-- Privacy Pass, HOTP, TOTP, SPAKE2+
+- Privacy Pass, HOTP, TOTP
+
+#### Password-Authenticated Key Exchange (Crypto)
+- PAKE (SPAKE2+)
 
 #### Others
 - DRBG, GM-DRBG

@@ -17,7 +17,7 @@ openHiTLS架构高度模块化，可通过模块和特性配置。RAM/ROM尺寸�
 
 - 协议：
    - TLS: 支持TLS1.3，DTLS1.3，TLS1.3-Hybrid-Key-Exchange，TLS-Provider，TLS-Multi-KeyShare，TLS-Custom-Extension，TLCP，DTLCP，TLS1.2，DTLS1.2；实验性支持 TLS 1.3 Merkle Tree Certificates（MTC draft-09 / TAI draft-08，默认关闭，暂时不支持在生产环境中使用）；
-   - 认证：支持 Privacy Pass token，HOTP，TOTP，SPAKE2+ 等认证协议；
+   - 认证：支持 Privacy Pass token，HOTP，TOTP 等认证协议；
 - 算法：
    - 后量子算法：ML-DSA，ML-KEM，SLH-DSA，XMSS，Classic McEliece，FrodoKEM；
    - 对称算法：AES，SM4，Chacha20 以及各类对称加密模式；
@@ -27,6 +27,7 @@ openHiTLS架构高度模块化，可通过模块和特性配置。RAM/ROM尺寸�
    - 哈希算法：SHA系列，MD5，SM3；
    - 消息认证码：HMAC，CMAC；
    - 其他：HPKE；
+   - 口令认证密钥交换：PAKE（SPAKE2+）；
 - PKI：
    - 后量子能力：支持XMSS，ML-DSA，ML-KEM，SLH-DSA证书能力，ML-DSA CMS SignedData能力；
    - 传统证书能力：支持X509解析验证，CRL解析验证，CSR请求生成，证书链生成，部分/全部证书链验证
@@ -46,7 +47,7 @@ openHiTLS架构高度模块化，可通过模块和特性配置。RAM/ROM尺寸�
 - Crypto提供了完整的密码功能，且性能较优。该组件既可以被TLS使用，也可与BSL一起使用；
 - TLS是Transport Layer Security的缩写，涵盖了TLS1.3、DTLS1.3、TLS1.2和DTLS1.2，会与Crypto、BSL以及其他三方密码组件或PKI库一起使用；
 - PKI组件提供证书、CRL解析，证书、CRL验证以及证书请求、生成等功能；
-- Auth认证组件提供了认证功能，当前提供Privacy Pass token认证功能，TOTP/HOTP，SPAKE2+等协议；
+- Auth认证组件提供了认证功能，当前提供Privacy Pass token认证功能，TOTP/HOTP等协议；
 
 ## 开发
 

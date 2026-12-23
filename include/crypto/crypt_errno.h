@@ -723,6 +723,26 @@ enum CRYPT_ERROR {
     CRYPT_HSS_KEYGEN_FAIL,                       /**< HSS key generation failed. */
     CRYPT_HSS_PAIRWISE_CHECK_FAIL,               /**< The public and private keys are inconsistent. */
     CRYPT_HSS_CTRL_INIT_REPEATED,                /**< The CTX cannot be initialized repeatedly. */
+
+    CRYPT_PAKE_INVALID_ALG_TYPE = 0x01420001,            /**< Invalid PAKE algorithm type. */
+    CRYPT_PAKE_INVALID_ROLE,                             /**< Invalid PAKE role. */
+    CRYPT_PAKE_INVALID_CIPHER_SUITE,                     /**< Invalid cipher suite. */
+    CRYPT_PAKE_INVALID_PASSWORD,                         /**< Invalid password. */
+    CRYPT_PAKE_INVALID_IDENTIFIER,                       /**< Invalid identifier. */
+    CRYPT_PAKE_INVALID_SHARE,                            /**< Invalid share. */
+    CRYPT_PAKE_INVALID_CONFIRMATION,                     /**< Invalid confirmation. */
+    CRYPT_PAKE_INVALID_TRANSCRIPT,                       /**< Invalid transcript. */
+    CRYPT_PAKE_INVALID_KEY_SCHEDULE,                     /**< Invalid key schedule. */
+    CRYPT_PAKE_INVALID_CONTEXT,                          /**< Invalid context. */
+    CRYPT_PAKE_MEMORY_ALLOC_FAIL,                        /**< Memory allocation failed. */
+    CRYPT_PAKE_CRYPTO_OPERATION_FAIL,                    /**< Cryptographic operation failed. */
+    CRYPT_PAKE_PROTOCOL_ERROR,                           /**< Protocol error. */
+    CRYPT_PAKE_INVALID_PARAM,                            /**< Invalid parameter. */
+    CRYPT_PAKE_BUFFER_TOO_SMALL,                         /**< Buffer too small. */
+    CRYPT_PAKE_NOT_IMPLEMENTED,                          /**< Feature not implemented. */
+    CRYPT_PAKE_NULL_INPUT,
+    CRYPT_PAKE_MEM_ALLOC_FAIL,
+    CRYPT_PAKE_INVALID_ARG,
 };
 #ifdef __cplusplus
 }

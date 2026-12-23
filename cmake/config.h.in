@@ -163,6 +163,10 @@
 #cmakedefine HITLS_CRYPTO_CBC_MAC
 #cmakedefine HITLS_CRYPTO_SIPHASH
 #cmakedefine HITLS_CRYPTO_RETAIL_MAC
+// PAKE
+#cmakedefine HITLS_CRYPTO_PAKE
+#cmakedefine HITLS_CRYPTO_PAKE_CORE
+#cmakedefine HITLS_CRYPTO_SPAKE2PLUS
 // Hpke
 #cmakedefine HITLS_CRYPTO_HPKE
 // Merkle Tree
@@ -707,10 +711,6 @@
 #cmakedefine HITLS_AUTH_PRIVPASS_TOKEN
 // OTP
 #cmakedefine HITLS_AUTH_OTP
-// PAKE
-#cmakedefine HITLS_AUTH_PAKE
-#cmakedefine HITLS_AUTH_PAKE_CORE
-#cmakedefine HITLS_AUTH_SPAKE2PLUS
 
 
 /* ==============================================================================

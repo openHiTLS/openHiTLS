@@ -26,13 +26,13 @@
 
 #include <stdint.h>
 #include "bsl_types.h"
-#include "auth_pake.h"
+#include "crypt_eal_pake.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-typedef struct HITLS_AUTH_PakeCtx HITLS_AUTH_PakeCtx;
+typedef struct CRYPT_EAL_PakeCtx CRYPT_EAL_PakeCtx;
 typedef struct Spake2plusCtx Spake2plusCtx;
 
  /**
@@ -60,10 +60,10 @@ void Spake2PlusFreeCtx(Spake2plusCtx* ctx);
  * @param ctx [IN] SPAKE2+ context
  * @param ciphersuite [IN] Cipher suite configuration containing cryptographic algorithms
  *
- * @retval #HITLS_AUTH_SUCCESS if successful
- *          Other error codes defined in hitls_errno.h if an error occurs
+ * @retval #CRYPT_SUCCESS if successful
+ *          Other error codes defined in crypt_errno.h if an error occurs
  */
-int32_t Spake2PlusInitCipherSuite(Spake2plusCtx* ctx, HITLS_AUTH_PAKE_CipherSuite* ciphersuite);
+int32_t Spake2PlusInitCipherSuite(Spake2plusCtx* ctx, CRYPT_PAKE_CipherSuite* ciphersuite);
 
  /**
  * @ingroup spake2plus
@@ -75,10 +75,10 @@ int32_t Spake2PlusInitCipherSuite(Spake2plusCtx* ctx, HITLS_AUTH_PAKE_CipherSuit
  * @param exist_w1 [IN] Pre-computed w1 parameter which can be null
  * @param exist_l [IN] Pre-computed L point which can be null
  *
- * @retval #HITLS_AUTH_SUCCESS if successful
- *          Other error codes defined in hitls_errno.h if an error occurs
+ * @retval #CRYPT_SUCCESS if successful
+ *          Other error codes defined in crypt_errno.h if an error occurs
  */
-int32_t HITLS_AUTH_Spake2plusReqRegister(HITLS_AUTH_PakeCtx* ctx, CRYPT_EAL_KdfCtx* kdfCtx,
+int32_t CRYPT_SPAKE2PLUS_ReqRegister(CRYPT_EAL_PakeCtx* ctx, CRYPT_EAL_KdfCtx* kdfCtx,
     BSL_Buffer exist_w0, BSL_Buffer exist_w1, BSL_Buffer exist_l);
 
  /**
@@ -89,10 +89,10 @@ int32_t HITLS_AUTH_Spake2plusReqRegister(HITLS_AUTH_PakeCtx* ctx, CRYPT_EAL_KdfC
  * @param exist_w0 [IN] Pre-computed w0 parameter
  * @param exist_l [IN] Pre-computed L point
  *
- * @retval #HITLS_AUTH_SUCCESS if successful
- *          Other error codes defined in hitls_errno.h if an error occurs
+ * @retval #CRYPT_SUCCESS if successful
+ *          Other error codes defined in crypt_errno.h if an error occurs
  */
-int32_t HITLS_AUTH_Spake2plusRespRegister(HITLS_AUTH_PakeCtx* ctx,
+int32_t CRYPT_SPAKE2PLUS_RespRegister(CRYPT_EAL_PakeCtx* ctx,
     BSL_Buffer exist_w0, BSL_Buffer exist_l);
 
  /**
@@ -103,10 +103,10 @@ int32_t HITLS_AUTH_Spake2plusRespRegister(HITLS_AUTH_PakeCtx* ctx,
  * @param x [IN] random number for key generation which can be null
  * @param shareP [OUT] Output public share point to be sent to responder
  *
- * @retval #HITLS_AUTH_SUCCESS Setup successful
- *          Other error codes defined in hitls_errno.h if an error occurs
+ * @retval #CRYPT_SUCCESS Setup successful
+ *          Other error codes defined in crypt_errno.h if an error occurs
  */
-int32_t HITLS_AUTH_Spake2plusReqSetup(HITLS_AUTH_PakeCtx *ctx, BSL_Buffer x, BSL_Buffer *shareP);
+int32_t CRYPT_SPAKE2PLUS_ReqSetup(CRYPT_EAL_PakeCtx *ctx, BSL_Buffer x, BSL_Buffer *shareP);
 
  /**
  * @ingroup spake2plus
@@ -118,10 +118,10 @@ int32_t HITLS_AUTH_Spake2plusReqSetup(HITLS_AUTH_PakeCtx *ctx, BSL_Buffer x, BSL
  * @param shareV [OUT] Output public share point to be sent to requester
  * @param confirmV [OUT] Output confirmation value for initial verification
  *
- * @retval #HITLS_AUTH_SUCCESS Setup successful
- *          Other error codes defined in hitls_errno.h if an error occurs
+ * @retval #CRYPT_SUCCESS Setup successful
+ *          Other error codes defined in crypt_errno.h if an error occurs
  */
-int32_t HITLS_AUTH_Spake2plusRespSetup(HITLS_AUTH_PakeCtx *ctx, BSL_Buffer y,
+int32_t CRYPT_SPAKE2PLUS_RespSetup(CRYPT_EAL_PakeCtx *ctx, BSL_Buffer y,
     BSL_Buffer shareP, BSL_Buffer *shareV, BSL_Buffer *confirmV);
 
  /**
@@ -134,10 +134,10 @@ int32_t HITLS_AUTH_Spake2plusRespSetup(HITLS_AUTH_PakeCtx *ctx, BSL_Buffer y,
  * @param confirmP [OUT] Output confirmation value for responder verification
  * @param out [OUT] Output derived key material
  *
- * @retval #HITLS_AUTH_SUCCESS Key derivation successful
- *          Other error codes defined in hitls_errno.h if an error occurs
+ * @retval #CRYPT_SUCCESS Key derivation successful
+ *          Other error codes defined in crypt_errno.h if an error occurs
  */
-int32_t HITLS_AUTH_Spake2plusReqDerive(HITLS_AUTH_PakeCtx *ctx, BSL_Buffer shareV,
+int32_t CRYPT_SPAKE2PLUS_ReqDerive(CRYPT_EAL_PakeCtx *ctx, BSL_Buffer shareV,
     BSL_Buffer confirmV, BSL_Buffer *confirmP, BSL_Buffer *out);
 
  /**
@@ -148,10 +148,10 @@ int32_t HITLS_AUTH_Spake2plusReqDerive(HITLS_AUTH_PakeCtx *ctx, BSL_Buffer share
  * @param confirmP [IN] Confirmation value received from requester
  * @param out [OUT] Output derived key material
  *
- * @retval #HITLS_AUTH_SUCCESS Key derivation successful
- *          Other error codes defined in hitls_errno.h if an error occurs
+ * @retval #CRYPT_SUCCESS Key derivation successful
+ *          Other error codes defined in crypt_errno.h if an error occurs
  */
-int32_t HITLS_AUTH_Spake2plusRespDerive(HITLS_AUTH_PakeCtx *ctx, BSL_Buffer confirmP, BSL_Buffer *out);
+int32_t CRYPT_SPAKE2PLUS_RespDerive(CRYPT_EAL_PakeCtx *ctx, BSL_Buffer confirmP, BSL_Buffer *out);
  
  /**
  * @ingroup spake2plus
@@ -162,7 +162,7 @@ int32_t HITLS_AUTH_Spake2plusRespDerive(HITLS_AUTH_PakeCtx *ctx, BSL_Buffer conf
  * @retval non-NULL Internal SPAKE2+ context pointer
  *          NULL Invalid context
  */
-void* HITLS_AUTH_PakeGetInternalCtx(HITLS_AUTH_PakeCtx *ctx);
+void* CRYPT_PAKE_GetInternalCtx(CRYPT_EAL_PakeCtx *ctx);
 
  /**
  * @ingroup spake2plus
@@ -172,7 +172,7 @@ void* HITLS_AUTH_PakeGetInternalCtx(HITLS_AUTH_PakeCtx *ctx);
  *
  * @retval BSL_Buffer containing the authentication password
  */
-BSL_Buffer HITLS_AUTH_PakeGetPassword(HITLS_AUTH_PakeCtx *ctx);
+BSL_Buffer CRYPT_PAKE_GetPassword(CRYPT_EAL_PakeCtx *ctx);
 
  /**
  * @ingroup spake2plus
@@ -182,7 +182,7 @@ BSL_Buffer HITLS_AUTH_PakeGetPassword(HITLS_AUTH_PakeCtx *ctx);
  *
  * @retval BSL_Buffer containing the prover information
  */
-BSL_Buffer HITLS_AUTH_PakeGetProver(HITLS_AUTH_PakeCtx *ctx);
+BSL_Buffer CRYPT_PAKE_GetProver(CRYPT_EAL_PakeCtx *ctx);
 
  /**
  * @ingroup spake2plus
@@ -192,7 +192,7 @@ BSL_Buffer HITLS_AUTH_PakeGetProver(HITLS_AUTH_PakeCtx *ctx);
  *
  * @retval BSL_Buffer containing verifier identity information
  */
-BSL_Buffer HITLS_AUTH_PakeGetVerifier(HITLS_AUTH_PakeCtx *ctx);
+BSL_Buffer CRYPT_PAKE_GetVerifier(CRYPT_EAL_PakeCtx *ctx);
 
  /**
  * @ingroup spake2plus
@@ -202,7 +202,7 @@ BSL_Buffer HITLS_AUTH_PakeGetVerifier(HITLS_AUTH_PakeCtx *ctx);
  *
  * @retval BSL_Buffer containing additional protocol context data
  */
-BSL_Buffer HITLS_AUTH_PakeGetContext(HITLS_AUTH_PakeCtx *ctx);
+BSL_Buffer CRYPT_PAKE_GetContext(CRYPT_EAL_PakeCtx *ctx);
 
 #ifdef __cplusplus
 }
