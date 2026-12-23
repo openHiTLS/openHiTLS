@@ -210,6 +210,7 @@ void SDV_CRYPT_EAL_SHA3_FUNC_TC001(int algId)
 
     // 100! = 5050
     uint8_t input[5050];
+    (void)memset(input, 0, sizeof(input));
     uint32_t inLenTotal = 0;
 
     uint32_t inLenBase;
