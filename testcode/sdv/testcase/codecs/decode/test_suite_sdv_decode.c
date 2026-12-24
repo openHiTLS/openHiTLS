@@ -795,3 +795,397 @@ EXIT:
 #endif
 }
 /* END_CASE */
+
+#if defined(HITLS_CRYPTO_KEY_DECODE_CHAIN) && defined(HITLS_CRYPTO_PROVIDER)
+typedef struct {
+    int32_t kind;
+    const char *outFormat;
+    const char *outType;
+    bool outputAlive;
+} DecodeChainBacktrackMockCtx;
+
+static int32_t DecodeChainBacktrackMakeOutput(BSL_Param **out, const char *data)
+{
+    uint32_t dataLen = (uint32_t)strlen(data);
+    uint8_t *buffer = BSL_SAL_Malloc(dataLen);
+    if (buffer == NULL) {
+        return CRYPT_MEM_ALLOC_FAIL;
+    }
+    memcpy(buffer, data, dataLen);
+    BSL_Param *param = BSL_SAL_Calloc(2, sizeof(BSL_Param));
+    if (param == NULL) {
+        BSL_SAL_Free(buffer);
+        return CRYPT_MEM_ALLOC_FAIL;
+    }
+    param[0].key = CRYPT_PARAM_DECODE_BUFFER_DATA;
+    param[0].valueType = BSL_PARAM_TYPE_OCTETS;
+    param[0].value = buffer;
+    param[0].valueLen = dataLen;
+    param[0].useLen = dataLen;
+    *out = param;
+    return CRYPT_SUCCESS;
+}
+
+static void *DecodeChainBacktrackNewCtx(int32_t kind, const char *outFormat, const char *outType)
+{
+    DecodeChainBacktrackMockCtx *ctx = BSL_SAL_Calloc(1, sizeof(DecodeChainBacktrackMockCtx));
+    if (ctx == NULL) {
+        return NULL;
+    }
+    ctx->kind = kind;
+    ctx->outFormat = outFormat;
+    ctx->outType = outType;
+    return ctx;
+}
+
+static void *DecodeChainBacktrackD1New(void *provCtx)
+{
+    (void)provCtx;
+    return DecodeChainBacktrackNewCtx(1, "F1", "T1");
+}
+
+static void *DecodeChainBacktrackD1bNew(void *provCtx)
+{
+    (void)provCtx;
+    return DecodeChainBacktrackNewCtx(2, "F1", "T1");
+}
+
+static void *DecodeChainBacktrackD2New(void *provCtx)
+{
+    (void)provCtx;
+    return DecodeChainBacktrackNewCtx(3, "F2", "T2");
+}
+
+static void *DecodeChainBacktrackD3New(void *provCtx)
+{
+    (void)provCtx;
+    return DecodeChainBacktrackNewCtx(4, "TARGET", "DONE");
+}
+
+static int32_t DecodeChainBacktrackSetParam(void *ctx, const BSL_Param *param)
+{
+    (void)param;
+    return ctx == NULL ? CRYPT_NULL_INPUT : CRYPT_SUCCESS;
+}
+
+static int32_t DecodeChainBacktrackGetParam(void *ctx, BSL_Param *param)
+{
+    DecodeChainBacktrackMockCtx *mockCtx = (DecodeChainBacktrackMockCtx *)ctx;
+    if (mockCtx == NULL || param == NULL) {
+        return CRYPT_NULL_INPUT;
+    }
+    BSL_Param *outFormat = BSL_PARAM_FindParam(param, CRYPT_PARAM_DECODE_OUTPUT_FORMAT);
+    BSL_Param *outType = BSL_PARAM_FindParam(param, CRYPT_PARAM_DECODE_OUTPUT_TYPE);
+    if (outFormat != NULL) {
+        outFormat->value = (void *)mockCtx->outFormat;
+    }
+    if (outType != NULL) {
+        outType->value = (void *)mockCtx->outType;
+    }
+    return CRYPT_SUCCESS;
+}
+
+static int32_t DecodeChainBacktrackDecode(void *ctx, const BSL_Param *in, BSL_Param **out)
+{
+    DecodeChainBacktrackMockCtx *mockCtx = (DecodeChainBacktrackMockCtx *)ctx;
+    if (mockCtx == NULL || in == NULL || out == NULL) {
+        return CRYPT_NULL_INPUT;
+    }
+    const BSL_Param *data = BSL_PARAM_FindConstParam(in, CRYPT_PARAM_DECODE_BUFFER_DATA);
+    if (data == NULL || data->value == NULL || data->valueLen == 0 || data->valueType != BSL_PARAM_TYPE_OCTETS) {
+        return CRYPT_INVALID_ARG;
+    }
+    if (mockCtx->kind == 1) {
+        return DecodeChainBacktrackMakeOutput(out, "A");
+    }
+    if (mockCtx->kind == 2) {
+        return DecodeChainBacktrackMakeOutput(out, "B");
+    }
+    if (mockCtx->kind == 3) {
+        if (data->valueLen == 1 && ((const uint8_t *)data->value)[0] == 'A') {
+            mockCtx->outFormat = "F2";
+            mockCtx->outType = "T2";
+            int32_t ret = DecodeChainBacktrackMakeOutput(out, "A2");
+            if (ret == CRYPT_SUCCESS) {
+                mockCtx->outputAlive = true;
+            }
+            return ret;
+        }
+        if (data->valueLen == 1 && ((const uint8_t *)data->value)[0] == 'B') {
+            if (mockCtx->outputAlive) {
+                return CRYPT_INVALID_ARG;
+            }
+            mockCtx->outFormat = "F3";
+            mockCtx->outType = "T3";
+            int32_t ret = DecodeChainBacktrackMakeOutput(out, "B2");
+            if (ret == CRYPT_SUCCESS) {
+                mockCtx->outputAlive = true;
+            }
+            return ret;
+        }
+        return CRYPT_INVALID_ARG;
+    }
+    if (mockCtx->kind == 4) {
+        return DecodeChainBacktrackMakeOutput(out, "FINAL");
+    }
+    if (mockCtx->kind == 5) {
+        return DecodeChainBacktrackMakeOutput(out, "start");
+    }
+    if (mockCtx->kind == 6) {
+        if (data->valueLen == 5 && memcmp(data->value, "start", 5) == 0) {
+            mockCtx->outFormat = "F1";
+            mockCtx->outType = "T1";
+            return DecodeChainBacktrackMakeOutput(out, "second");
+        }
+        if (data->valueLen == 6 && memcmp(data->value, "second", 6) == 0) {
+            mockCtx->outFormat = "TARGET";
+            mockCtx->outType = "DONE";
+            return DecodeChainBacktrackMakeOutput(out, "WRONG");
+        }
+        return CRYPT_INVALID_ARG;
+    }
+    if (mockCtx->kind == 7) {
+        if (data->valueLen == 6 && memcmp(data->value, "second", 6) == 0) {
+            return DecodeChainBacktrackMakeOutput(out, "third");
+        }
+        return CRYPT_INVALID_ARG;
+    }
+    return CRYPT_INVALID_ARG;
+}
+
+static void DecodeChainBacktrackFreeOutData(void *ctx, BSL_Param *out)
+{
+    DecodeChainBacktrackMockCtx *mockCtx = (DecodeChainBacktrackMockCtx *)ctx;
+    if (out == NULL) {
+        return;
+    }
+    if (mockCtx != NULL && mockCtx->kind == 3) {
+        mockCtx->outputAlive = false;
+    }
+    BSL_Param *data = BSL_PARAM_FindParam(out, CRYPT_PARAM_DECODE_BUFFER_DATA);
+    if (data != NULL) {
+        BSL_SAL_Free(data->value);
+    }
+    BSL_SAL_Free(out);
+}
+
+static void DecodeChainBacktrackFreeCtx(void *ctx)
+{
+    BSL_SAL_Free(ctx);
+}
+
+#define DECODE_CHAIN_BACKTRACK_FUNCS(newFunc)                                   \
+    {{CRYPT_DECODER_IMPL_NEWCTX, (void *)(newFunc)},                            \
+     {CRYPT_DECODER_IMPL_SETPARAM, (void *)DecodeChainBacktrackSetParam},       \
+     {CRYPT_DECODER_IMPL_GETPARAM, (void *)DecodeChainBacktrackGetParam},       \
+     {CRYPT_DECODER_IMPL_DECODE, (void *)DecodeChainBacktrackDecode},           \
+     {CRYPT_DECODER_IMPL_FREEOUTDATA, (void *)DecodeChainBacktrackFreeOutData}, \
+     {CRYPT_DECODER_IMPL_FREECTX, (void *)DecodeChainBacktrackFreeCtx},         \
+     CRYPT_EAL_FUNC_END}
+
+static const CRYPT_EAL_Func g_decodeChainD1Funcs[] = DECODE_CHAIN_BACKTRACK_FUNCS(DecodeChainBacktrackD1New);
+static const CRYPT_EAL_Func g_decodeChainD1bFuncs[] = DECODE_CHAIN_BACKTRACK_FUNCS(DecodeChainBacktrackD1bNew);
+static const CRYPT_EAL_Func g_decodeChainD2Funcs[] = DECODE_CHAIN_BACKTRACK_FUNCS(DecodeChainBacktrackD2New);
+static const CRYPT_EAL_Func g_decodeChainD3Funcs[] = DECODE_CHAIN_BACKTRACK_FUNCS(DecodeChainBacktrackD3New);
+
+#define DECODE_CHAIN_MOCK_ATTR "provider=decode_chain_backtrack, "
+
+static const CRYPT_EAL_AlgInfo g_decodeChainBacktrackAlgs[] = {
+    {BSL_CID_DECODE_UNKNOWN, g_decodeChainD1Funcs,
+     DECODE_CHAIN_MOCK_ATTR "inFormat=F0, inType=T0, outFormat=F1, outType=T1"},
+    {BSL_CID_DECODE_UNKNOWN, g_decodeChainD1bFuncs,
+     DECODE_CHAIN_MOCK_ATTR "inFormat=F0, inType=T0, outFormat=F1, outType=T1"},
+    {BSL_CID_DECODE_UNKNOWN, g_decodeChainD2Funcs,
+     DECODE_CHAIN_MOCK_ATTR "inFormat=F1, inType=T1, outFormat=F2, outType=T2"},
+    {BSL_CID_DECODE_UNKNOWN, g_decodeChainD3Funcs,
+     DECODE_CHAIN_MOCK_ATTR "inFormat=F3, inType=T3, outFormat=TARGET, outType=DONE"},
+    CRYPT_EAL_ALGINFO_END};
+
+static int32_t DecodeChainBacktrackProvQuery(void *provCtx, int32_t operaId, const CRYPT_EAL_AlgInfo **algInfos)
+{
+    (void)provCtx;
+    if (operaId != CRYPT_EAL_OPERAID_DECODER) {
+        return CRYPT_NOT_SUPPORT;
+    }
+    *algInfos = g_decodeChainBacktrackAlgs;
+    return CRYPT_SUCCESS;
+}
+
+static void DecodeChainBacktrackProvFree(void *provCtx)
+{
+    (void)provCtx;
+}
+
+static CRYPT_EAL_Func g_decodeChainProvFuncs[] = {{CRYPT_EAL_PROVCB_QUERY, (void *)DecodeChainBacktrackProvQuery},
+                                                  {CRYPT_EAL_PROVCB_FREE, (void *)DecodeChainBacktrackProvFree},
+                                                  CRYPT_EAL_FUNC_END};
+
+static int32_t DecodeChainBacktrackProvInit(CRYPT_EAL_ProvMgrCtx *mgrCtx, BSL_Param *param, CRYPT_EAL_Func *capFuncs,
+                                            CRYPT_EAL_Func **outFuncs, void **provCtx)
+{
+    (void)mgrCtx;
+    (void)param;
+    (void)capFuncs;
+    *outFuncs = g_decodeChainProvFuncs;
+    *provCtx = NULL;
+    return CRYPT_SUCCESS;
+}
+
+static void *DecodeChainCycleC1New(void *provCtx)
+{
+    (void)provCtx;
+    return DecodeChainBacktrackNewCtx(5, "F1", "T1");
+}
+
+static void *DecodeChainCycleC2New(void *provCtx)
+{
+    (void)provCtx;
+    return DecodeChainBacktrackNewCtx(6, "F1", "T1");
+}
+
+static void *DecodeChainCycleC2bNew(void *provCtx)
+{
+    (void)provCtx;
+    return DecodeChainBacktrackNewCtx(7, "F3", "T3");
+}
+
+static void *DecodeChainCycleC3New(void *provCtx)
+{
+    return DecodeChainBacktrackD3New(provCtx);
+}
+
+static const CRYPT_EAL_Func g_decodeChainCycleC1Funcs[] = DECODE_CHAIN_BACKTRACK_FUNCS(DecodeChainCycleC1New);
+static const CRYPT_EAL_Func g_decodeChainCycleC2Funcs[] = DECODE_CHAIN_BACKTRACK_FUNCS(DecodeChainCycleC2New);
+static const CRYPT_EAL_Func g_decodeChainCycleC2bFuncs[] = DECODE_CHAIN_BACKTRACK_FUNCS(DecodeChainCycleC2bNew);
+static const CRYPT_EAL_Func g_decodeChainCycleC3Funcs[] = DECODE_CHAIN_BACKTRACK_FUNCS(DecodeChainCycleC3New);
+
+#define DECODE_CHAIN_CYCLE_ATTR "provider=decode_chain_cycle, "
+
+static const CRYPT_EAL_AlgInfo g_decodeChainCycleAlgs[] = {
+    {BSL_CID_DECODE_UNKNOWN, g_decodeChainCycleC1Funcs,
+     DECODE_CHAIN_CYCLE_ATTR "inFormat=F0, inType=T0, outFormat=F1, outType=T1"},
+    {BSL_CID_DECODE_UNKNOWN, g_decodeChainCycleC2Funcs,
+     DECODE_CHAIN_CYCLE_ATTR "inFormat=F1, inType=T1, outFormat=F1, outType=T1"},
+    {BSL_CID_DECODE_UNKNOWN, g_decodeChainCycleC2bFuncs,
+     DECODE_CHAIN_CYCLE_ATTR "inFormat=F1, inType=T1, outFormat=F3, outType=T3"},
+    {BSL_CID_DECODE_UNKNOWN, g_decodeChainCycleC3Funcs,
+     DECODE_CHAIN_CYCLE_ATTR "inFormat=F3, inType=T3, outFormat=TARGET, outType=DONE"},
+    CRYPT_EAL_ALGINFO_END};
+
+static int32_t DecodeChainCycleProvQuery(void *provCtx, int32_t operaId, const CRYPT_EAL_AlgInfo **algInfos)
+{
+    (void)provCtx;
+    if (operaId != CRYPT_EAL_OPERAID_DECODER) {
+        return CRYPT_NOT_SUPPORT;
+    }
+    *algInfos = g_decodeChainCycleAlgs;
+    return CRYPT_SUCCESS;
+}
+
+static CRYPT_EAL_Func g_decodeChainCycleProvFuncs[] = {{CRYPT_EAL_PROVCB_QUERY, (void *)DecodeChainCycleProvQuery},
+                                                       {CRYPT_EAL_PROVCB_FREE, (void *)DecodeChainBacktrackProvFree},
+                                                       CRYPT_EAL_FUNC_END};
+
+static int32_t DecodeChainCycleProvInit(CRYPT_EAL_ProvMgrCtx *mgrCtx, BSL_Param *param, CRYPT_EAL_Func *capFuncs,
+                                        CRYPT_EAL_Func **outFuncs, void **provCtx)
+{
+    (void)mgrCtx;
+    (void)param;
+    (void)capFuncs;
+    *outFuncs = g_decodeChainCycleProvFuncs;
+    *provCtx = NULL;
+    return CRYPT_SUCCESS;
+}
+#endif
+
+/**
+ * @test SDV_CRYPT_DECODE_CHAIN_BACKTRACK_TC001
+ * @title Test decoder chain backtracking reuses successful decoders on another branch
+ * @precon None
+ */
+/* BEGIN_CASE */
+void SDV_CRYPT_DECODE_CHAIN_BACKTRACK_TC001(void)
+{
+#if !defined(HITLS_CRYPTO_KEY_DECODE_CHAIN) || !defined(HITLS_CRYPTO_PROVIDER)
+    SKIP_TEST();
+#else
+    CRYPT_EAL_LibCtx *libCtx = NULL;
+    CRYPT_DECODER_PoolCtx *poolCtx = NULL;
+    BSL_Param *outParam = NULL;
+    libCtx = CRYPT_EAL_LibCtxNew();
+    ASSERT_TRUE(libCtx != NULL);
+    ASSERT_EQ(CRYPT_EAL_ProviderRegister(libCtx, "decode_chain_backtrack", DecodeChainBacktrackProvInit, NULL, NULL),
+              CRYPT_SUCCESS);
+    poolCtx = CRYPT_DECODE_PoolNewCtx(libCtx, NULL, BSL_CID_DECODE_UNKNOWN, "F0", "T0");
+    ASSERT_TRUE(poolCtx != NULL);
+    const char *targetFormat = "TARGET";
+    const char *targetType = "DONE";
+    ASSERT_EQ(CRYPT_DECODE_PoolCtrl(poolCtx, CRYPT_DECODE_POOL_CMD_SET_TARGET_FORMAT, (void *)targetFormat,
+                                    (int32_t)strlen(targetFormat)),
+              CRYPT_SUCCESS);
+    ASSERT_EQ(CRYPT_DECODE_PoolCtrl(poolCtx, CRYPT_DECODE_POOL_CMD_SET_TARGET_TYPE, (void *)targetType,
+                                    (int32_t)strlen(targetType)),
+              CRYPT_SUCCESS);
+
+    uint8_t inputData[] = "input";
+    BSL_Param input[2] = {{CRYPT_PARAM_DECODE_BUFFER_DATA, BSL_PARAM_TYPE_OCTETS, inputData, sizeof(inputData) - 1, 0},
+                          BSL_PARAM_END};
+    ASSERT_EQ(CRYPT_DECODE_PoolDecode(poolCtx, input, &outParam), CRYPT_SUCCESS);
+    ASSERT_TRUE(outParam != NULL);
+    BSL_Param *outData = BSL_PARAM_FindParam(outParam, CRYPT_PARAM_DECODE_BUFFER_DATA);
+    ASSERT_TRUE(outData != NULL);
+    ASSERT_EQ(outData->valueLen, (uint32_t)strlen("FINAL"));
+    ASSERT_EQ(memcmp(outData->value, "FINAL", outData->valueLen), 0);
+
+EXIT:
+    CRYPT_DECODE_PoolFreeCtx(poolCtx);
+    CRYPT_EAL_LibCtxFree(libCtx);
+#endif
+}
+/* END_CASE */
+
+/**
+ * @test SDV_CRYPT_DECODE_CHAIN_ACTIVE_REUSE_TC001
+ * @title Test decoder chain skips the decoder occupied on the active path
+ * @precon None
+ */
+/* BEGIN_CASE */
+void SDV_CRYPT_DECODE_CHAIN_ACTIVE_REUSE_TC001(void)
+{
+#if !defined(HITLS_CRYPTO_KEY_DECODE_CHAIN) || !defined(HITLS_CRYPTO_PROVIDER)
+    SKIP_TEST();
+#else
+    CRYPT_EAL_LibCtx *libCtx = NULL;
+    CRYPT_DECODER_PoolCtx *poolCtx = NULL;
+    BSL_Param *outParam = NULL;
+    libCtx = CRYPT_EAL_LibCtxNew();
+    ASSERT_TRUE(libCtx != NULL);
+    ASSERT_EQ(CRYPT_EAL_ProviderRegister(libCtx, "decode_chain_cycle", DecodeChainCycleProvInit, NULL, NULL),
+              CRYPT_SUCCESS);
+    poolCtx = CRYPT_DECODE_PoolNewCtx(libCtx, NULL, BSL_CID_DECODE_UNKNOWN, "F0", "T0");
+    ASSERT_TRUE(poolCtx != NULL);
+    const char *targetFormat = "TARGET";
+    const char *targetType = "DONE";
+    ASSERT_EQ(CRYPT_DECODE_PoolCtrl(poolCtx, CRYPT_DECODE_POOL_CMD_SET_TARGET_FORMAT, (void *)targetFormat,
+                                    (int32_t)strlen(targetFormat)),
+              CRYPT_SUCCESS);
+    ASSERT_EQ(CRYPT_DECODE_PoolCtrl(poolCtx, CRYPT_DECODE_POOL_CMD_SET_TARGET_TYPE, (void *)targetType,
+                                    (int32_t)strlen(targetType)),
+              CRYPT_SUCCESS);
+
+    uint8_t inputData[] = "input";
+    BSL_Param input[2] = {{CRYPT_PARAM_DECODE_BUFFER_DATA, BSL_PARAM_TYPE_OCTETS, inputData, sizeof(inputData) - 1, 0},
+                          BSL_PARAM_END};
+    ASSERT_EQ(CRYPT_DECODE_PoolDecode(poolCtx, input, &outParam), CRYPT_SUCCESS);
+    ASSERT_TRUE(outParam != NULL);
+    BSL_Param *outData = BSL_PARAM_FindParam(outParam, CRYPT_PARAM_DECODE_BUFFER_DATA);
+    ASSERT_TRUE(outData != NULL);
+    ASSERT_EQ(outData->valueLen, (uint32_t)strlen("FINAL"));
+    ASSERT_EQ(memcmp(outData->value, "FINAL", outData->valueLen), 0);
+
+EXIT:
+    CRYPT_DECODE_PoolFreeCtx(poolCtx);
+    CRYPT_EAL_LibCtxFree(libCtx);
+#endif
+}
+/* END_CASE */
