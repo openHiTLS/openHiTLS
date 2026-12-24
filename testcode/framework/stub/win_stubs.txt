@@ -51,7 +51,7 @@ tls/cert/hitls_x509_adapt/hitls_x509_pkey_magr.c HITLS_X509_Adapt_KeyCtrl
 tls/cm/src/conn_common.c HITLS_GetConfig
 tls/config/src/config.c CFG_CleanConfig
 tls/config/src/config_group.c ConfigGetGroupInfo
-tls/crypt/crypt_adapt/crypt.c SAL_CRYPT_CalcEcdhSharedSecret
+tls/crypt/crypt_adapt/crypt.c SAL_CRYPT_CalcEcdhSharedSecret SAL_CRYPT_DigestUpdate
 tls/crypt/crypt_self/hitls_crypt.c HITLS_CRYPT_HMAC_Init HITLS_CRYPT_HMAC HITLS_CRYPT_DigestInit HITLS_CRYPT_Digest HITLS_CRYPT_Encrypt HITLS_CRYPT_Decrypt HITLS_CRYPT_GenerateEcdhKey HITLS_CRYPT_EcdhCalcSharedSecret HITLS_CRYPT_GenerateDhKeyByParameters HITLS_CRYPT_GenerateDhKeyBySecbits
 tls/feature/security/src/security_default.c SECURITY_SslCheck
 tls/feature/session/src/session.c SESS_Copy
