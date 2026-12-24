@@ -3230,6 +3230,11 @@ void SDV_PKI_HOSTNAME_WILDCARD_MATCH_TC002(int flag)
     ASSERT_EQ(HITLS_X509_MatchPattern(testFlag, "*.openhitls.com", ".openhitls.com"), HITLS_PKI_SUCCESS);
     ASSERT_EQ(HITLS_X509_MatchPattern(testFlag, "*.openhitls.com", "www.openhitls.com"), HITLS_PKI_SUCCESS);
     ASSERT_EQ(HITLS_X509_MatchPattern(testFlag, "*.openhitls.com", "api.openhitls.com"), HITLS_PKI_SUCCESS);
+    ASSERT_EQ(HITLS_X509_MatchPattern(testFlag, "*.example.com.", "www.Example.com."), HITLS_PKI_SUCCESS);
+    ASSERT_EQ(HITLS_X509_MatchPattern(testFlag, "*.xn--bcher-kva.example", "www.xn--bcher-kva.example"),
+        HITLS_PKI_SUCCESS);
+    ASSERT_EQ(HITLS_X509_MatchPattern(HITLS_X509_FLAG_VFY_WITH_PARTIAL_WILDCARD, "f*.com", "foo.com"),
+        HITLS_PKI_SUCCESS);
     ASSERT_EQ(HITLS_X509_MatchPattern(HITLS_X509_FLAG_VFY_WITH_PARTIAL_WILDCARD, "f*.openhitls.com",
         "foo.openhitls.com"), HITLS_PKI_SUCCESS);
     ASSERT_EQ(HITLS_X509_MatchPattern(HITLS_X509_FLAG_VFY_WITH_PARTIAL_WILDCARD, "*o.openhitls.com",
@@ -3300,6 +3305,10 @@ void SDV_PKI_HOSTNAME_MISMATCH_TC002(int flag)
     TestMemInit();
     // Wildcard should not match multiple labels
     ASSERT_EQ(HITLS_X509_MatchPattern(testFlag, "*.com", "www.openhitls.com"), HITLS_X509_ERR_VFY_HOSTNAME_FAIL);
+    ASSERT_EQ(HITLS_X509_MatchPattern(testFlag, "*.com.", "example.com."), HITLS_X509_ERR_VFY_HOSTNAME_FAIL);
+    ASSERT_EQ(HITLS_X509_MatchPattern(testFlag, "*.com", "example.com"), HITLS_X509_ERR_VFY_HOSTNAME_FAIL);
+    ASSERT_EQ(HITLS_X509_MatchPattern(testFlag, "XN--*.example.com", "xn--bcher-kva.example.com"),
+        HITLS_X509_ERR_VFY_HOSTNAME_FAIL);
     ASSERT_EQ(HITLS_X509_MatchPattern(testFlag, "*.openhitls.com", "openhitls.com"), HITLS_X509_ERR_VFY_HOSTNAME_FAIL);
     ASSERT_EQ(HITLS_X509_MatchPattern(testFlag, "*.openhitls.com", "api.v1.openhitls.com"),
         HITLS_X509_ERR_VFY_HOSTNAME_FAIL);
@@ -3334,6 +3343,7 @@ void SDV_PKI_HOSTNAME_INVALID_INPUTS_TC001(int flag)
     ASSERT_EQ(HITLS_X509_MatchPattern(testFlag, "", "a"), HITLS_X509_ERR_VFY_HOSTNAME_FAIL);
     ASSERT_EQ(HITLS_X509_MatchPattern(testFlag, ".", "a"), HITLS_X509_ERR_VFY_HOSTNAME_FAIL);
     ASSERT_EQ(HITLS_X509_MatchPattern(testFlag, ".", "."), HITLS_PKI_SUCCESS);
+    ASSERT_EQ(HITLS_X509_MatchPattern(testFlag, "*", "localhost"), HITLS_X509_ERR_VFY_HOSTNAME_FAIL);
     // additional charactors
     ASSERT_EQ(HITLS_X509_MatchPattern(testFlag, "www.open\0hitls.com", "www.openhitls.com"),
         HITLS_X509_ERR_VFY_HOSTNAME_FAIL);
@@ -3376,6 +3386,12 @@ void SDV_PKI_HOSTNAME_EMPTY_LABEL_TC001(int flag)
     TestMemInit();
     // An empty label in the pattern must not match arbitrary hostname labels.
     ASSERT_EQ(HITLS_X509_MatchPattern(testFlag, ".example.com", "www.example.com"),
+        HITLS_X509_ERR_VFY_HOSTNAME_FAIL);
+    ASSERT_EQ(HITLS_X509_MatchPattern(testFlag, "*..example.com", "www.dev.example.com"),
+        HITLS_X509_ERR_VFY_HOSTNAME_FAIL);
+    ASSERT_EQ(HITLS_X509_MatchPattern(testFlag, "f*..example.com", "foo.dev.example.com"),
+        HITLS_X509_ERR_VFY_HOSTNAME_FAIL);
+    ASSERT_EQ(HITLS_X509_MatchPattern(testFlag, "*.dev..example.com", "www.dev..example.com"),
         HITLS_X509_ERR_VFY_HOSTNAME_FAIL);
     ASSERT_TRUE(TestIsErrStackEmpty());
 EXIT:
