@@ -18,6 +18,7 @@
 
 #include "hitls_build.h"
 #ifdef HITLS_CRYPTO_CODECS
+#include <stdbool.h>
 #include "crypt_eal_implprovider.h"
 #include "crypt_eal_codecs.h"
 
@@ -25,10 +26,6 @@
 extern "C" {
 #endif /* __cplusplus */
 
-#define CRYPT_DECODER_STATE_UNTRIED 1
-#define CRYPT_DECODER_STATE_TRING 2
-#define CRYPT_DECODER_STATE_TRIED 3
-#define CRYPT_DECODER_STATE_SUCCESS 4
 #define MAX_CRYPT_DECODER_FORMAT_TYPE_STR_LEN 64
 /**
  * @brief Decoder context structure
@@ -52,7 +49,7 @@ struct CRYPT_DecoderCtx {
     const char *outType;                      /* Output data type */
     void *decoderCtx;                   /* Decoder internal context */
     CRYPT_DECODER_Method *method;             /* Decoder method */
-    int32_t decoderState;               /* Decoder state */
+    bool inUse; /* Whether the decoder is occupied on the active path */
 };
 
 typedef struct {
@@ -65,6 +62,7 @@ typedef struct CRYPT_DECODER_Node {
     DataInfo inData;                       /* Input data */
     DataInfo outData;                      /* Output data */
     CRYPT_DECODER_Ctx *decoderCtx;         /* Decoder context */
+    BslListNode *nextDecoderNode; /* Next decoder candidate node */
 } CRYPT_DECODER_Node;
 
 

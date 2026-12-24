@@ -39,3 +39,9 @@ SDV_CRYPT_DECODE_LOWKEY_CLEANUP_TC001:1
 
 Low-key wrapper allocation failure after same-provider duplication
 SDV_CRYPT_DECODE_LOWKEY_CLEANUP_TC001:0
+
+Decoder chain backtracks and reuses a successful decoder on another branch
+SDV_CRYPT_DECODE_CHAIN_BACKTRACK_TC001
+
+Decoder chain skips a decoder occupied on the active path
+SDV_CRYPT_DECODE_CHAIN_ACTIVE_REUSE_TC001

@@ -152,7 +152,7 @@ CRYPT_DECODER_Ctx *CRYPT_DECODE_NewDecoderCtxByMethod(const CRYPT_EAL_Func *func
     ctx->outFormat = attrInfo.outFormat;
     ctx->outType = attrInfo.outType;
     ctx->attrName = attrName != NULL ? attrInfo.attrName : NULL;
-    ctx->decoderState = CRYPT_DECODER_STATE_UNTRIED;
+    ctx->inUse = false;
     return ctx;
 ERR:
     CRYPT_DECODE_Free(ctx);

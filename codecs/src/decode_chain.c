@@ -30,7 +30,7 @@
 #include "bsl_err_internal.h"
 
 static CRYPT_DECODER_Node *CreateDecoderNode(const char *format, const char *type, const char *targetFormat,
-    const char *targetType, const BSL_Param *input)
+                                             const char *targetType, const BSL_Param *input, BslListNode *firstDecoder)
 {
     CRYPT_DECODER_Node *decoderNode = BSL_SAL_Calloc(1, sizeof(CRYPT_DECODER_Node));
     if (decoderNode == NULL) {
@@ -43,6 +43,7 @@ static CRYPT_DECODER_Node *CreateDecoderNode(const char *format, const char *typ
     decoderNode->inData.data = (BSL_Param *)(uintptr_t)input;
     decoderNode->outData.format = targetFormat;
     decoderNode->outData.type = targetType;
+    decoderNode->nextDecoderNode = firstDecoder;
     return decoderNode;
 }
 
@@ -210,11 +211,12 @@ static CRYPT_DECODER_Ctx *GetUsableDecoderFromPool(CRYPT_DECODER_PoolCtx *poolCt
 {
     const char *curFormat = currNode->inData.format;
     const char *curType = currNode->inData.type;
-    for (BslListNode *decoderNode = BSL_LIST_FirstNode(poolCtx->decoders); decoderNode != NULL;
-        decoderNode = BSL_LIST_GetNextNode(poolCtx->decoders, decoderNode)) {
+    for (BslListNode *decoderNode = currNode->nextDecoderNode; decoderNode != NULL;
+         decoderNode = BSL_LIST_GetNextNode(poolCtx->decoders, decoderNode)) {
+        currNode->nextDecoderNode = BSL_LIST_GetNextNode(poolCtx->decoders, decoderNode);
         CRYPT_DECODER_Ctx *decoderCtx = (CRYPT_DECODER_Ctx *)BSL_LIST_GetData(decoderNode);
         bool isMatch = false;
-        if (decoderCtx == NULL || decoderCtx->decoderState != CRYPT_DECODER_STATE_UNTRIED) {
+        if (decoderCtx == NULL || decoderCtx->inUse) {
             continue;
         }
         /* Check if decoder matches the current node's input format and type */
@@ -237,7 +239,6 @@ static CRYPT_DECODER_Ctx *GetUsableDecoderFromPool(CRYPT_DECODER_PoolCtx *poolCt
         if (!isMatch) {
             continue;
         }
-        decoderCtx->decoderState = CRYPT_DECODER_STATE_TRING;
         return decoderCtx;
     }
     return NULL;
@@ -246,8 +247,9 @@ static CRYPT_DECODER_Ctx *GetUsableDecoderFromPool(CRYPT_DECODER_PoolCtx *poolCt
 static int32_t UpdateDecoderPath(CRYPT_DECODER_PoolCtx *poolCtx, CRYPT_DECODER_Node *currNode)
 {
     /* Create new node */
-    CRYPT_DECODER_Node *newNode = CreateDecoderNode(currNode->outData.format, currNode->outData.type,
-        poolCtx->targetFormat, poolCtx->targetType, currNode->outData.data);
+    CRYPT_DECODER_Node *newNode =
+        CreateDecoderNode(currNode->outData.format, currNode->outData.type, poolCtx->targetFormat, poolCtx->targetType,
+                          currNode->outData.data, BSL_LIST_FirstNode(poolCtx->decoders));
     if (newNode == NULL) {
         BSL_ERR_PUSH_ERROR(CRYPT_MEM_ALLOC_FAIL);
         return CRYPT_MEM_ALLOC_FAIL;
@@ -284,10 +286,11 @@ static int32_t TryDecodeWithDecoder(CRYPT_DECODER_PoolCtx *poolCtx, CRYPT_DECODE
         currNode->outData.data = decoderParam;
         currNode->outData.format = outParam[0].value;
         currNode->outData.type = outParam[1].value;
-        currNode->decoderCtx->decoderState = CRYPT_DECODER_STATE_SUCCESS;
+        currNode->decoderCtx->inUse = true;
         ret = UpdateDecoderPath(poolCtx, currNode);
         if (ret != CRYPT_SUCCESS) {
             CRYPT_DECODE_FreeOutData(currNode->decoderCtx, decoderParam);
+            currNode->decoderCtx->inUse = false;
             currNode->outData.data = NULL;
             BSL_ERR_PUSH_ERROR(ret);
             return ret;
@@ -296,8 +299,6 @@ static int32_t TryDecodeWithDecoder(CRYPT_DECODER_PoolCtx *poolCtx, CRYPT_DECODE
         return CRYPT_SUCCESS;
     } else {
         BSL_ERR_POP_TO_MARK();
-        /* Mark the node as tried */
-        currNode->decoderCtx->decoderState = CRYPT_DECODER_STATE_TRIED;
         return CRYPT_DECODE_RETRY;
     }
 }
@@ -309,8 +310,12 @@ static void ResetLastNode(CRYPT_DECODER_PoolCtx *poolCtx)
     CRYPT_DECODER_Node *prevNode = (CRYPT_DECODER_Node *)BSL_LIST_GetData(prevListNode);
     /* Reset the out data of previous node if found */
     if (prevNode != NULL) {
-        CRYPT_DECODE_FreeOutData(prevNode->decoderCtx, prevNode->outData.data);
+        CRYPT_DECODER_Ctx *prevDecoderCtx = prevNode->decoderCtx;
+        CRYPT_DECODE_FreeOutData(prevDecoderCtx, prevNode->outData.data);
         prevNode->outData.data = NULL;
+        if (prevDecoderCtx != NULL) {
+            prevDecoderCtx->inUse = false;
+        }
         prevNode->decoderCtx = NULL;
         prevNode->outData.format = poolCtx->targetFormat;
         prevNode->outData.type = poolCtx->targetType;
@@ -327,18 +332,6 @@ static int32_t BackToLastLayerDecodeNode(CRYPT_DECODER_PoolCtx *poolCtx, CRYPT_D
         return CRYPT_NULL_INPUT;
     }
     ResetLastNode(poolCtx);
-    /*
-     * After popping one path node, restart candidate selection for the new tail.
-     * then rescanned decoders from the beginning for that layer.
-     */
-    for (BslListNode *decoderNode = BSL_LIST_FirstNode(poolCtx->decoders); decoderNode != NULL;
-        decoderNode = BSL_LIST_GetNextNode(poolCtx->decoders, decoderNode)) {
-        CRYPT_DECODER_Ctx *decoderCtx = (CRYPT_DECODER_Ctx *)BSL_LIST_GetData(decoderNode);
-        if (decoderCtx->decoderState == CRYPT_DECODER_STATE_TRIED) {
-            decoderCtx->decoderState = CRYPT_DECODER_STATE_UNTRIED;
-        }
-    }
-
     return CRYPT_SUCCESS;
 }
 
@@ -475,8 +468,9 @@ int32_t CRYPT_DECODE_PoolDecode(CRYPT_DECODER_PoolCtx *poolCtx, const BSL_Param 
         BSL_ERR_PUSH_ERROR(CRYPT_DECODE_ERR_NO_DECODER);
         return CRYPT_DECODE_ERR_NO_DECODER;
     }
-    CRYPT_DECODER_Node *initialNode = CreateDecoderNode(poolCtx->inputFormat, poolCtx->inputType,
-        poolCtx->targetFormat, poolCtx->targetType, inParam);
+    CRYPT_DECODER_Node *initialNode =
+        CreateDecoderNode(poolCtx->inputFormat, poolCtx->inputType, poolCtx->targetFormat, poolCtx->targetType, inParam,
+                          BSL_LIST_FirstNode(poolCtx->decoders));
     if (initialNode == NULL) {
         BSL_ERR_PUSH_ERROR(CRYPT_MEM_ALLOC_FAIL);
         return CRYPT_MEM_ALLOC_FAIL;
