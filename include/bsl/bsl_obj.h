@@ -770,7 +770,7 @@ typedef enum {
     BSL_CID_RDNA_TRUST_ANCHOR_ID = 5502, /**< Identifies id-rdna-trustAnchorID */
     BSL_CID_ALG_UNSIGNED = 5503,         /**< Identifies RFC 9925 id-alg-unsigned */
 
-    BSL_CID_MAX = 5504,
+    BSL_CID_MAX,
     BSL_CID_EXTEND = 0x60000000,
 } BslCid;
 

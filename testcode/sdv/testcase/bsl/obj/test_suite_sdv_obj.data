@@ -93,7 +93,7 @@ SDV_BSL_OBJ_UNIQUE_CID_TC001:
 draft-09 MTC and RFC 9925 unsigned OIDs round-trip cleanly
 SDV_BSL_OBJ_MTC_DRAFT09_OIDS_TC001:
 
-MTC OID registration is isolated in OFF profile while BSL_CID_MAX remains 5504
+MTC CIDs stay in range and OIDs are registered only when MTC is enabled
 SDV_BSL_OBJ_MTC_OFF_ISOLATION_TC001:
 
 duplicate OID insert branch

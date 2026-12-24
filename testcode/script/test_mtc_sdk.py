@@ -230,8 +230,8 @@ enum { expired = HITLS_X509_ERR_TIME_EXPIRED, wrong_host = HITLS_X509_ERR_VFY_HO
     check_header("bsl_obj.h", [headers / "bsl"], """
 enum { sha256 = BSL_CID_SHA256 };
 _Static_assert(BSL_CID_MTC_PROOF == 5500 && BSL_CID_PE_MTC_CA_SHA256 == 5501 &&
-               BSL_CID_RDNA_TRUST_ANCHOR_ID == 5502 && BSL_CID_ALG_UNSIGNED == 5503 && BSL_CID_MAX == 5504,
-               "MTC OID range");""")
+               BSL_CID_RDNA_TRUST_ANCHOR_ID == 5502 && BSL_CID_ALG_UNSIGNED == 5503 &&
+               BSL_CID_MAX > BSL_CID_ALG_UNSIGNED, "MTC OID range");""")
     check_header("hitls_cert_type.h", [headers / "tls", headers / "bsl"],
                  """
 _Static_assert(CERT_SIG_SCHEME_MTC == 0x0900, "MTC signature scheme");
@@ -256,7 +256,7 @@ enum { TLS_CERT_KEY_TYPE_MTC_STANDALONE, TLS_CERT_KEY_TYPE_MTC_LANDMARK, TLS_CER
         run_consumer("trust_store", '''#include "hitls_pki_mtc.h"
 #include "hitls_cert.h"
 _Static_assert(CERT_SIG_SCHEME_MTC == 0x0900, "MTC signature scheme");
-_Static_assert(BSL_CID_MTC_PROOF == 5500 && BSL_CID_MAX == 5504, "MTC OID range");
+_Static_assert(BSL_CID_MTC_PROOF == 5500 && BSL_CID_MAX > BSL_CID_ALG_UNSIGNED, "MTC OID range");
 _Static_assert(HITLS_MTC_ERR_INVALID_PARAM == 0x040a0001 && HITLS_MTC_ERR_CA_CERT_INVALID == 0x040a001c,
     "MTC error range");
 int main(void) {

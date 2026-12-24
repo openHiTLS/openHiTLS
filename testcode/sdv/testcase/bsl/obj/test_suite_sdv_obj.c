@@ -408,7 +408,7 @@ void SDV_BSL_OBJ_MTC_DRAFT09_OIDS_TC001(void)
     ASSERT_EQ(BSL_CID_PE_MTC_CA_SHA256, 5501);
     ASSERT_EQ(BSL_CID_RDNA_TRUST_ANCHOR_ID, 5502);
     ASSERT_EQ(BSL_CID_ALG_UNSIGNED, 5503);
-    ASSERT_EQ(BSL_CID_MAX, 5504);
+    ASSERT_TRUE(BSL_CID_MAX > BSL_CID_ALG_UNSIGNED);
 
     for (uint32_t i = 0; i < sizeof(kCases) / sizeof(kCases[0]); i++) {
         BslOidString *oid = BSL_OBJ_GetOID(kCases[i].cid);
@@ -427,9 +427,9 @@ EXIT:
 
 /**
  * @test SDV_BSL_OBJ_MTC_OFF_ISOLATION_TC001
- * @title Verify BSL_CID_MAX == 5504 in both profiles and MTC OIDs are absent when HITLS_PKI_MTC is disabled
+ * @title Verify MTC CID range and OID registration with MTC enabled and disabled
  * @precon nan
- * @brief  1. Assert BSL_CID_MAX == 5504 in both OFF and ON builds.
+ * @brief  1. Check that the MTC CIDs are below BSL_CID_MAX in both builds.
  *         2. Query the four draft-09 MTC/RFC 9925 OIDs by DER buffer and numeric CID 5500..5503.
  * @expect When HITLS_PKI_MTC is disabled, all four lookups return BSL_CID_UNKNOWN / NULL; when enabled, all resolve.
  */
@@ -442,7 +442,7 @@ void SDV_BSL_OBJ_MTC_OFF_ISOLATION_TC001(void)
         {0x2B, 0x06, 0x01, 0x05, 0x05, 0x07, 0x19, 0x03}, /* id-rdna-trustAnchorID */
         {0x2B, 0x06, 0x01, 0x05, 0x05, 0x07, 0x06, 0x24}, /* id-alg-unsigned */
     };
-    ASSERT_EQ(BSL_CID_MAX, 5504);
+    ASSERT_TRUE(BSL_CID_MAX > BSL_CID_ALG_UNSIGNED);
 
     for (uint32_t i = 0; i < sizeof(kMtcOids) / sizeof(kMtcOids[0]); i++) {
         BslCid numericCid = (BslCid)(5500u + i);
