@@ -35,10 +35,6 @@ target_include_directories(_hitls_tls_crypt
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/crypt_adapt>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/crypt_self>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/crypt_self/hkdf>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/crypt_self/rsa>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/crypt_self/aead>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/crypt_self/crypt_common>
     PRIVATE
         ${PROJECT_SOURCE_DIR}/tls/config/include
 )

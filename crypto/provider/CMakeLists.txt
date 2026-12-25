@@ -126,7 +126,6 @@ target_include_directories(_hitls_crypto_provider
         ${PROJECT_SOURCE_DIR}/crypto/codecsdata/include
         ${PROJECT_SOURCE_DIR}/crypto/codecskey/include
         ${PROJECT_SOURCE_DIR}/crypto/entropy/include
-        ${PROJECT_SOURCE_DIR}/crypto/hpke/include
         ${PROJECT_SOURCE_DIR}/crypto/frodokem/include
         ${PROJECT_SOURCE_DIR}/crypto/mceliece/include
         ${PROJECT_SOURCE_DIR}/crypto/codecskey/src

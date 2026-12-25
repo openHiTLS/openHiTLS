@@ -235,7 +235,6 @@ target_include_directories(_hitls_tls_handshake
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/reass/include>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/recv/include>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/send/include>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/sm/include>
     PRIVATE
         ${PROJECT_SOURCE_DIR}/tls/alert/include
         ${PROJECT_SOURCE_DIR}/tls/cert/include

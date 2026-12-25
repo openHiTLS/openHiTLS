@@ -76,7 +76,6 @@ target_include_directories(_hitls_crypto_ecc
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/sm9/inc
         ${PROJECT_SOURCE_DIR}/crypto/bn/include
 )
 

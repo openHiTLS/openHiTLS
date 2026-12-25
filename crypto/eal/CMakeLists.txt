@@ -101,7 +101,6 @@ target_include_directories(_hitls_crypto_eal
         ${PROJECT_SOURCE_DIR}/crypto/pbkdf2/include
         ${PROJECT_SOURCE_DIR}/crypto/scrypt/include
         ${PROJECT_SOURCE_DIR}/crypto/kdf/include
-        ${PROJECT_SOURCE_DIR}/crypto/kdftls12/include
         ${PROJECT_SOURCE_DIR}/crypto/bn/include
         ${PROJECT_SOURCE_DIR}/crypto/rsa/include
         ${PROJECT_SOURCE_DIR}/crypto/dsa/include

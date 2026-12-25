@@ -22,8 +22,6 @@ target_link_libraries(_hitls_crypto_slh_dsa
 )
 
 target_include_directories(_hitls_crypto_slh_dsa
-    PUBLIC
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src
         ${PROJECT_SOURCE_DIR}/crypto/eal/src

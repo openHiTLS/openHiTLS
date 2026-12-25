@@ -23,7 +23,6 @@ target_link_libraries(_hitls_crypto_xmss
 
 target_include_directories(_hitls_crypto_xmss
     PUBLIC
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
         ${CMAKE_CURRENT_SOURCE_DIR}/src
         ${PROJECT_SOURCE_DIR}/crypto/eal/src
         ${PROJECT_SOURCE_DIR}/crypto/hbs/common

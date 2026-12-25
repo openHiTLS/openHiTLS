@@ -57,13 +57,6 @@ if(_feature_sources)
     # Module-specific includes
     target_include_directories(_hitls_tls_feature
         PUBLIC
-            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/alpn/include>
-            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/custom_extensions/include>
-            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/indicator/include>
-            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/security/include>
-            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/session/include>
-            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/sni/include>
             $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/status_request/include>
         PRIVATE
             ${PROJECT_SOURCE_DIR}/tls/alert/include
