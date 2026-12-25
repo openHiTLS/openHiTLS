@@ -2659,3 +2659,43 @@ EXIT:
     BSL_ERR_ClearError();
 }
 /* END_CASE */
+
+/**
+ * @test SDV_X509_CERT_SET_DN_EMPTY_ATTR_TC001
+ * @title Copy a parsed DN that contains an empty attribute value into a new certificate
+ * @precon X.509 cert generation is enabled.
+ * @brief Parse a CSR whose subject contains an empty PrintableString countryName, copy the
+ *        subject into a new certificate as subject and issuer, encode the copied subject and free.
+ * @expect Parsing, copying, encoding and freeing succeed without an invalid free.
+ */
+/* BEGIN_CASE */
+void SDV_X509_CERT_SET_DN_EMPTY_ATTR_TC001(Hex *csrData)
+{
+    TestMemInit();
+    TestRandInit();
+    HITLS_X509_Csr *csr = NULL;
+    HITLS_X509_Cert *cert = NULL;
+    BslList *subject = NULL;
+    BSL_Buffer buf = { csrData->x, csrData->len };
+    BSL_Buffer encodeDn = {0};
+
+    ASSERT_EQ(HITLS_X509_CsrParseBuff(BSL_FORMAT_ASN1, &buf, &csr), HITLS_PKI_SUCCESS);
+    ASSERT_EQ(HITLS_X509_CsrCtrl(csr, HITLS_X509_GET_SUBJECT_DN, &subject, sizeof(BslList *)), 0);
+    cert = HITLS_X509_CertNew();
+    ASSERT_NE(cert, NULL);
+    ASSERT_EQ(HITLS_X509_CertCtrl(cert, HITLS_X509_SET_SUBJECT_DN, subject, sizeof(BslList)), 0);
+    ASSERT_EQ(HITLS_X509_CertCtrl(cert, HITLS_X509_SET_ISSUER_DN, subject, sizeof(BslList)), 0);
+#ifdef HITLS_PKI_X509_CRT_AUTH
+    ASSERT_EQ(HITLS_X509_CertCtrl(cert, HITLS_X509_GET_ENCODE_SUBJECT_DN, &encodeDn, sizeof(BslList *)), 0);
+    static const uint8_t expectDn[] = {
+        0x30, 0x0b, 0x31, 0x09, 0x30, 0x07, 0x06, 0x03, 0x55, 0x04, 0x06, 0x13, 0x00
+    };
+    ASSERT_EQ(encodeDn.dataLen, sizeof(expectDn));
+    ASSERT_COMPARE("empty DN attr", encodeDn.data, encodeDn.dataLen, (uint8_t *)expectDn, sizeof(expectDn));
+#endif
+EXIT:
+    BSL_SAL_Free(encodeDn.data);
+    HITLS_X509_CertFree(cert);
+    HITLS_X509_CsrFree(csr);
+}
+/* END_CASE */

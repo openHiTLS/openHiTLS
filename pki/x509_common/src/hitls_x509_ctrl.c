@@ -164,6 +164,8 @@ static HITLS_X509_NameNode *DupNameNode(const HITLS_X509_NameNode *src)
             BSL_ERR_PUSH_ERROR(BSL_DUMP_FAIL);
             return NULL;
         }
+    } else {
+        dest->nameType.buff = NULL;
     }
 
     // nameValue
@@ -176,6 +178,8 @@ static HITLS_X509_NameNode *DupNameNode(const HITLS_X509_NameNode *src)
             BSL_ERR_PUSH_ERROR(BSL_DUMP_FAIL);
             return NULL;
         }
+    } else {
+        dest->nameValue.buff = NULL;
     }
     return dest;
 }
@@ -413,14 +417,18 @@ int32_t HITLS_X509_GetNameByCid(const BslList *name, BslCid cid, uint8_t **buf, 
             BSL_OBJ_GetCidFromOidBuff(nameNode->nameType.buff, nameNode->nameType.len) != cid) {
             continue;
         }
-        uint8_t *tmpBuf = BSL_SAL_Malloc(nameNode->nameValue.len);
-        if (tmpBuf == NULL) {
-            BSL_ERR_PUSH_ERROR(BSL_MALLOC_FAIL);
-            return BSL_MALLOC_FAIL;
+        uint32_t valLen = nameNode->nameValue.len;
+        uint8_t *tmpBuf = NULL;
+        if (valLen != 0) {
+            tmpBuf = BSL_SAL_Malloc(valLen);
+            if (tmpBuf == NULL) {
+                BSL_ERR_PUSH_ERROR(BSL_MALLOC_FAIL);
+                return BSL_MALLOC_FAIL;
+            }
+            (void)memcpy(tmpBuf, nameNode->nameValue.buff, valLen);
         }
-        (void)memcpy(tmpBuf, nameNode->nameValue.buff, nameNode->nameValue.len);
         *buf = tmpBuf;
-        *len = nameNode->nameValue.len;
+        *len = valLen;
         return HITLS_PKI_SUCCESS;
     }
 

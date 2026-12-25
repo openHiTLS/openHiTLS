@@ -201,8 +201,8 @@ int32_t HITLS_X509_AddDnName(BslList *list, HITLS_X509_DN *dnNames, uint32_t siz
  *
  * @param name [IN] The distinguished name list.
  * @param cid [IN] The CID of the name entry.
- * @param buf [OUT] The output buffer.
- * @param len [OUT] The buffer size the output text length on output.
+ * @param buf [OUT] The output buffer. It is NULL when the attribute value is empty.
+ * @param len [OUT] The buffer size the output text length on output. It is 0 when the value is empty.
  * @retval #HITLS_PKI_SUCCESS, success.
  *         Error codes can be found in hitls_pki_errno.h.
  */
