@@ -445,6 +445,45 @@ EXIT:
 /* END_CASE */
 
 /**
+ * @test SDV_BSL_ERR_CLEAR_LAST_MARK_FULL_STACK_TC001
+ * @title Clear the last mark when the error stack is full and no mark is set
+ * @precon  nan
+ * @brief
+ *    1. Push SAL_MAX_ERROR_STACK errors so the error stack is full.
+ *    2. Call BSL_ERR_ClearLastMark without any mark. Expected result 2 is obtained.
+ *    3. The error stack stays unchanged.
+ *    4. Repeat with an unfilled error stack. Expected result 4 is obtained.
+ * @expect
+ *    1. Return BSL_ERR_ERR_NO_MARK without hanging.
+ *    2. The last pushed error is still on the stack.
+ *    3. Return BSL_ERR_ERR_NO_MARK and the stack stays unchanged.
+ */
+/* BEGIN_CASE */
+void SDV_BSL_ERR_CLEAR_LAST_MARK_FULL_STACK_TC001(void)
+{
+    ASSERT_TRUE(BSL_ERR_Init() == BSL_SUCCESS);
+    BSL_ERR_RemoveErrorStack(true);
+    int32_t ret;
+
+    PushErrorFixTimes(20); /* 20: SAL_MAX_ERROR_STACK */
+    ret = BSL_ERR_ClearLastMark();
+    ASSERT_TRUE(ret == BSL_ERR_ERR_NO_MARK);
+    ret = BSL_ERR_PeekLastError();
+    ASSERT_TRUE(ret == 1);
+
+    BSL_ERR_RemoveErrorStack(true);
+    PushErrorFixTimes(3);
+    ret = BSL_ERR_ClearLastMark();
+    ASSERT_TRUE(ret == BSL_ERR_ERR_NO_MARK);
+    ret = BSL_ERR_PeekLastError();
+    ASSERT_TRUE(ret == 1);
+EXIT:
+    BSL_ERR_RemoveErrorStack(true);
+    BSL_ERR_DeInit();
+}
+/* END_CASE */
+
+/**
  * @test SDV_BSL_ERR_STRING_FUNC_TC001
  * @title Registering and Obtaining Error Descriptions
  * @precon  nan

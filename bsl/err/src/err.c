@@ -547,11 +547,18 @@ int32_t BSL_ERR_ClearLastMark(void)
         return ret;
     }
 
-    while (errStack->errorStack[top] != 0 && ((errStack->errorFlags[top] & ERR_FLAG_POP_MARK) == 0)) {
+    uint32_t count = 0;
+    while (count < SAL_MAX_ERROR_STACK && errStack->errorStack[top] != 0 &&
+        ((errStack->errorFlags[top] & ERR_FLAG_POP_MARK) == 0)) {
         top--;
         if (top >= SAL_MAX_ERROR_STACK) {
             top = SAL_MAX_ERROR_STACK - 1;
         }
+        count++;
+    }
+    if (errStack->errorStack[top] == 0 || ((errStack->errorFlags[top] & ERR_FLAG_POP_MARK) == 0)) {
+        BSL_SAL_ThreadUnlock(g_errLock);
+        return BSL_ERR_ERR_NO_MARK;
     }
     errStack->errorFlags[top] &= ~ERR_FLAG_POP_MARK;
 

@@ -323,6 +323,7 @@ int32_t BSL_ERR_PopToMark(void);
  * @attention None.
  * @retval #BSL_ERR_ERR_ACQUIRE_WRITE_LOCK_FAIL, failed to obtain the write lock.
  * @retval #BSL_ERR_ERR_NO_STACK, no error stack.
+ * @retval #BSL_ERR_ERR_NO_MARK, no mark.
  * @retval #BSL_SUCCESS, cleared successfully.
  */
 int32_t BSL_ERR_ClearLastMark(void);
