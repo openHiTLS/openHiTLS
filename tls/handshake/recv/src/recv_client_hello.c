@@ -1594,25 +1594,7 @@ int32_t DtlsServerCheckAndProcessCookie(TLS_Ctx *ctx, const ClientHelloMsg *clie
         ctx->method.sendAlert(ctx, ALERT_LEVEL_FATAL, ALERT_INTERNAL_ERROR);
         return ret;
     }
-    /* If the cookie fails to be verified, send a hello verify request */
-    if (!*isCookieValid) {
-#ifdef HITLS_TLS_FEATURE_RENEGOTIATION
-        /* During DTLS renegotiation, if the cookie verification fails, an alert message is sent.
-            If the cookie is empty, the hello verify request is sent */
-        if ((clientHello->cookieLen != 0u) && (ctx->negotiatedInfo.isRenegotiation)) {
-            BSL_ERR_PUSH_ERROR(HITLS_MSG_VERIFY_COOKIE_ERR);
-            BSL_LOG_BINLOG_FIXLEN(BINLOG_ID15911, BSL_LOG_LEVEL_ERR, BSL_LOG_BINLOG_TYPE_RUN,
-                "client hello cookie verify fail during renegotiation.", 0, 0, 0, 0);
-            ctx->method.sendAlert(ctx, ALERT_LEVEL_FATAL, ALERT_HANDSHAKE_FAILURE);
-            return HITLS_MSG_VERIFY_COOKIE_ERR;
-        }
-#endif
-        ret = PrepareDtlsCookie(ctx, clientHello);
-        if (ret != HITLS_SUCCESS) {
-            return ret;
-        }
-    }
-    return HITLS_SUCCESS;
+    return *isCookieValid ? HITLS_SUCCESS : PrepareDtlsCookie(ctx, clientHello);
 }
 #endif /* HITLS_TLS_PROTO_DTLS12 && HITLS_BSL_UIO_UDP */
 

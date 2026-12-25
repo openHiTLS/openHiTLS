@@ -671,23 +671,16 @@ static int32_t CheckCookie(TLS_Ctx *ctx, const ClientHelloMsg *clientHello, bool
 }
 #endif /* HITLS_TLS_FEATURE_DEFAULT_COOKIE */
 
-#ifdef HITLS_TLS_FEATURE_RENEGOTIATION
-static int32_t CheckCookieDuringRenegotiation(TLS_Ctx *ctx, const ClientHelloMsg *clientHello, bool *isCookieValid)
-{
-    uint8_t *cookie = ctx->negotiatedInfo.cookie;
-    uint16_t cookieLen = (uint16_t)ctx->negotiatedInfo.cookieSize;
-
-    if ((cookieLen == clientHello->cookieLen) &&
-        (ConstTimeMemcmp(cookie, clientHello->cookie, cookieLen) != 0)) {
-        *isCookieValid = true;
-    }
-    return HITLS_SUCCESS;
-}
-#endif
-
 int32_t HS_CheckCookie(TLS_Ctx *ctx, const ClientHelloMsg *clientHello, bool *isCookieValid)
 {
-    /* The DTLS protocol determines whether cookie verification is required based on user setting */
+#ifdef HITLS_TLS_FEATURE_RENEGOTIATION
+    /* Renegotiation uses the established connection's protected records. */
+    if (ctx->negotiatedInfo.isRenegotiation) {
+        *isCookieValid = true;
+        return HITLS_SUCCESS;
+    }
+#endif /* HITLS_TLS_FEATURE_RENEGOTIATION */
+
     if (IS_SUPPORT_DATAGRAM(ctx->config.tlsConfig.originVersionMask) &&
         !ctx->config.tlsConfig.isSupportDtlsCookieExchange && !ctx->isDtlsListen &&
         (ctx->hsCtx == NULL || !ctx->hsCtx->isListenAccepted)) {
@@ -701,13 +694,6 @@ int32_t HS_CheckCookie(TLS_Ctx *ctx, const ClientHelloMsg *clientHello, bool *is
     if (clientHello->cookie == NULL) {
         return HITLS_SUCCESS;
     }
-
-#ifdef HITLS_TLS_FEATURE_RENEGOTIATION
-    /* In the renegotiation scenario, the cookie stored in the negotiatedInfo is used for verification */
-    if (ctx->negotiatedInfo.isRenegotiation) {
-        return CheckCookieDuringRenegotiation(ctx, clientHello, isCookieValid);
-    }
-#endif
 
     /* If the user's cookie validation callback is registered, use the user's callback interface */
     if (ctx->globalConfig != NULL && ctx->globalConfig->appVerifyCookieCb != NULL) {

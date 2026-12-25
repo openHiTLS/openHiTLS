@@ -173,9 +173,12 @@ int32_t HITLS_Accept(HITLS_Ctx *ctx);
  *            The first ClientHello fragment must contain the complete fields used for cookie verification,
  *            including the cipher suites. The application must deliver the remaining fragments
  *            from the verified peer to HITLS_Accept on the same context.
+ *            HITLS_Accept verifies the complete ClientHello again, even when unfragmented.
+ *            Cookie verification callbacks must allow repeated checks of the same cookie.
  * @param   ctx [IN/OUT] TLS connection handle.
  * @param   clientAddr [IN/OUT] BSL_SOCKADDR_STORAGE pointed to by peer that sent the ClientHello.
- * @retval  HITLS_SUCCESS, peer address verified; call HITLS_Accept to complete the handshake.
+ * @retval  HITLS_SUCCESS, peer address verified. Call HITLS_Accept to complete the handshake.
+ * @retval  HITLS_REC_NORMAL_RECV_BUF_EMPTY, call HITLS_Listen again when data arrives.
  * @retval  For other error codes, see hitls_error.h.
  */
 int32_t HITLS_Listen(HITLS_Ctx *ctx, BSL_SAL_SockAddr clientAddr);

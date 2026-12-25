@@ -19,9 +19,15 @@
 #include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#else
 #include <netinet/in.h>
 #include <sys/socket.h>
+#endif
 #include "bsl_bytes.h"
+#include "bsl_err.h"
 #include "bsl_errno.h"
 #include "bsl_sal.h"
 #include "sal_net.h"
@@ -40,6 +46,7 @@
 #include "alert.h"
 #include "rec.h"
 #include "rec_header.h"
+#include "record.h"
 #include "hs.h"
 #include "hs_ctx.h"
 #include "hs_common.h"
@@ -242,7 +249,8 @@ static bool CheckListenDropsDatagram(FRAME_LinkObj *server, BSL_SAL_SockAddr add
     FrameUioUserData *io = BSL_UIO_GetUserData(server->io);
     return FRAME_TransportRecMsg(server->io, datagram, len) == HITLS_SUCCESS &&
            HITLS_Listen(server->ssl, addr) == HITLS_REC_NORMAL_RECV_BUF_EMPTY &&
-           io->sndMsg.len == 0 && io->recMsg.len == 0 && !server->ssl->isDtlsListen;
+           io->sndMsg.len == 0 && io->recMsg.len == 0 && !server->ssl->isDtlsListen &&
+           !ALERT_GetFlag(server->ssl);
 }
 
 static int32_t CheckApplicationData(FRAME_LinkObj *client, FRAME_LinkObj *server)
@@ -267,6 +275,7 @@ static int32_t CheckApplicationData(FRAME_LinkObj *client, FRAME_LinkObj *server
                                                                                             HITLS_INTERNAL_EXCEPTION;
 }
 
+#ifdef HITLS_TLS_FEATURE_CLIENT_HELLO_CB
 static int32_t ListenClientHelloCb(HITLS_Ctx *ctx, int32_t *alert, void *arg)
 {
     (void)ctx;
@@ -274,7 +283,9 @@ static int32_t ListenClientHelloCb(HITLS_Ctx *ctx, int32_t *alert, void *arg)
     (*(uint32_t *)arg)++;
     return HITLS_CLIENT_HELLO_SUCCESS;
 }
+#endif
 
+#ifdef HITLS_TLS_FEATURE_FLIGHT
 static int32_t ListenBusyWrite(BSL_UIO *uio, const void *buf, uint32_t len, uint32_t *written)
 {
     (void)uio;
@@ -283,25 +294,31 @@ static int32_t ListenBusyWrite(BSL_UIO *uio, const void *buf, uint32_t len, uint
     *written = 0;
     return BSL_SUCCESS;
 }
+#endif
 
 /* END_HEADER */
 
 /** @
  * @test SDV_TLS_DTLS_LISTEN_DTLS12_FUNC_TC001
- * @precon DTLS 1.2 client and UDP listener with a ClientHello callback.
+ * @precon DTLS 1.2 client and UDP listener.
  * @brief 1. Call Listen with an empty receive buffer, then send the initial ClientHello.
  *        2. Resend the same initial ClientHello and compare both HelloVerifyRequest messages.
  *        3. Deliver HVR to the client and send its cookie-bearing ClientHello to Listen.
- *        4. Call Accept and complete the handshake, then transfer application data.
+ *        4. Complete Accept, transfer application data and optionally renegotiate.
  * @expect 1. Empty input returns RECV_BUF_EMPTY; HVR has the initial record and handshake sequence numbers.
  *         2. The retransmission receives the same HVR; the listener remains ready for ClientHello.
  *         3. Listen succeeds, returns the peer address, sends no ServerHello, and has not invoked the callback.
  *         4. ServerHello uses the accepted ClientHello sequence numbers; handshake and data transfer succeed
- *         and the callback runs once.
+ *         and the callback runs once if enabled. Renegotiation succeeds with cookie exchange enabled.
  @ */
 /* BEGIN_CASE */
-void SDV_TLS_DTLS_LISTEN_DTLS12_FUNC_TC001(void)
+void SDV_TLS_DTLS_LISTEN_DTLS12_FUNC_TC001(int renegotiate)
 {
+#ifndef HITLS_TLS_FEATURE_RENEGOTIATION
+    if (renegotiate) {
+        SKIP_TEST();
+    }
+#endif
     HITLS_Config *config = NULL;
     FRAME_LinkObj *client = NULL;
     FRAME_LinkObj *server = NULL;
@@ -316,13 +333,22 @@ void SDV_TLS_DTLS_LISTEN_DTLS12_FUNC_TC001(void)
     uint32_t replyLen = 0;
 
     FRAME_Init();
-    uint32_t calls = 0;
     ListenSetPeerV4(0xC0A80001u, LISTEN_CLIENT_PORT);
     ASSERT_EQ(SAL_SockAddrNew(&clientAddr), BSL_SUCCESS);
 
     config = HITLS_CFG_NewDTLS12Config();
     ASSERT_TRUE(config != NULL);
+#ifdef HITLS_TLS_FEATURE_RENEGOTIATION
+    if (renegotiate) {
+        ASSERT_EQ(HITLS_CFG_SetDtlsCookieExchangeSupport(config, true), HITLS_SUCCESS);
+        ASSERT_EQ(HITLS_CFG_SetRenegotiationSupport(config, true), HITLS_SUCCESS);
+        ASSERT_EQ(HITLS_CFG_SetClientRenegotiateSupport(config, true), HITLS_SUCCESS);
+    }
+#endif
+#ifdef HITLS_TLS_FEATURE_CLIENT_HELLO_CB
+    uint32_t calls = 0;
     ASSERT_EQ(HITLS_CFG_SetClientHelloCb(config, ListenClientHelloCb, &calls), HITLS_SUCCESS);
+#endif
     client = FRAME_CreateLink(config, BSL_UIO_UDP);
     ASSERT_TRUE(client != NULL);
     server = CreateListenServer(config);
@@ -348,6 +374,9 @@ void SDV_TLS_DTLS_LISTEN_DTLS12_FUNC_TC001(void)
     ASSERT_TRUE(server->ssl->negotiatedInfo.cookie == NULL);
     ASSERT_EQ(server->ssl->negotiatedInfo.version, 0);
     ASSERT_EQ(server->ssl->hsCtx->state, TRY_RECV_CLIENT_HELLO);
+#ifdef HITLS_TLS_FEATURE_ANTI_REPLAY
+    ASSERT_TRUE(!RecAntiReplayCheck(&server->ssl->recCtx->readStates.currentState->window, clientHello.recSeq));
+#endif
 
     ASSERT_EQ(FRAME_TransportRecMsg(server->io, datagram, len), HITLS_SUCCESS);
     ASSERT_EQ(HITLS_Listen(server->ssl, clientAddr), HITLS_REC_NORMAL_RECV_BUF_EMPTY);
@@ -363,9 +392,14 @@ void SDV_TLS_DTLS_LISTEN_DTLS12_FUNC_TC001(void)
     uint64_t secondRecSeq = clientHello.recSeq;
     uint16_t secondMsgSeq = clientHello.msgSeq;
     ASSERT_EQ(HITLS_Listen(server->ssl, clientAddr), HITLS_SUCCESS);
+#ifdef HITLS_TLS_FEATURE_ANTI_REPLAY
+    ASSERT_TRUE(RecAntiReplayCheck(&server->ssl->recCtx->readStates.currentState->window, secondRecSeq));
+#endif
     ASSERT_TRUE(memcmp(clientAddr, &g_listenPeerAddr, g_listenPeerAddrLen) == 0);
     ASSERT_EQ(serverIo->sndMsg.len, 0);
+#ifdef HITLS_TLS_FEATURE_CLIENT_HELLO_CB
     ASSERT_EQ(calls, 0);
+#endif
     ASSERT_TRUE(server->ssl->isDtlsListen == false);
 
     int32_t ret = HITLS_Accept(server->ssl);
@@ -378,7 +412,20 @@ void SDV_TLS_DTLS_LISTEN_DTLS12_FUNC_TC001(void)
 
     ASSERT_EQ(FRAME_CreateConnection(client, server, true, HS_STATE_BUTT), HITLS_SUCCESS);
     ASSERT_EQ(CheckApplicationData(client, server), HITLS_SUCCESS);
+#ifdef HITLS_TLS_FEATURE_CLIENT_HELLO_CB
     ASSERT_EQ(calls, 1);
+#endif
+#ifdef HITLS_TLS_FEATURE_RENEGOTIATION
+    if (renegotiate) {
+        ASSERT_TRUE(server->ssl->negotiatedInfo.cookie == NULL);
+        ASSERT_EQ(server->ssl->negotiatedInfo.cookieSize, 0);
+        ASSERT_EQ(client->ssl->negotiatedInfo.cookieSize, LISTEN_HMAC_COOKIE_LEN);
+        ASSERT_EQ(HITLS_Renegotiate(client->ssl), HITLS_SUCCESS);
+        ASSERT_EQ(client->ssl->state, CM_STATE_RENEGOTIATION);
+        ASSERT_EQ(FRAME_CreateRenegotiation(client, server), HITLS_SUCCESS);
+        ASSERT_EQ(CheckApplicationData(client, server), HITLS_SUCCESS);
+    }
+#endif
 
 EXIT:
     HITLS_CFG_FreeConfig(config);
@@ -542,15 +589,20 @@ void SDV_TLS_DTLS_LISTEN_DTLS12_FUNC_TC003(int dtlcp, int tamper)
     ASSERT_EQ(SAL_SockAddrNew(&clientAddr), BSL_SUCCESS);
 
 #ifdef HITLS_TLS_PROTO_DTLCP11
-    config = dtlcp ? HITLS_CFG_NewDTLCPConfig() : HITLS_CFG_NewDTLS12Config();
-#else
-    config = HITLS_CFG_NewDTLS12Config();
+    if (dtlcp) {
+        config = HITLS_CFG_NewDTLCPConfig();
+        ASSERT_TRUE(config != NULL);
+        client = FRAME_CreateTLCPLink(config, BSL_UIO_UDP, true);
+        server = FRAME_CreateTLCPLink(config, BSL_UIO_UDP, false);
+    } else
 #endif
-    ASSERT_TRUE(config != NULL);
-    client = dtlcp ? FRAME_CreateTLCPLink(config, BSL_UIO_UDP, true) : FRAME_CreateLink(config, BSL_UIO_UDP);
-    ASSERT_TRUE(client != NULL);
-    server = dtlcp ? FRAME_CreateTLCPLink(config, BSL_UIO_UDP, false) : CreateListenServer(config);
-    ASSERT_TRUE(server != NULL);
+    {
+        config = HITLS_CFG_NewDTLS12Config();
+        ASSERT_TRUE(config != NULL);
+        client = FRAME_CreateLink(config, BSL_UIO_UDP);
+        server = FRAME_CreateLink(config, BSL_UIO_UDP);
+    }
+    ASSERT_TRUE(client != NULL && server != NULL);
     FrameUioUserData *serverIo = BSL_UIO_GetUserData(server->io);
     server->io->method.uioCtrl = ListenUioCtrl;
     if (dtlcp) {
@@ -608,6 +660,9 @@ void SDV_TLS_DTLS_LISTEN_DTLS12_FUNC_TC003(int dtlcp, int tamper)
     }
     ASSERT_EQ(FRAME_TransportRecMsg(server->io, first, firstLen), HITLS_SUCCESS);
     ASSERT_EQ(HITLS_Listen(server->ssl, clientAddr), HITLS_SUCCESS);
+#ifdef HITLS_TLS_FEATURE_ANTI_REPLAY
+    ASSERT_TRUE(RecAntiReplayCheck(&server->ssl->recCtx->readStates.currentState->window, clientHello.recSeq));
+#endif
     ASSERT_EQ(FRAME_TransportSendMsg(server->io, replyBuf, sizeof(replyBuf), &replyLen), HITLS_SUCCESS);
     ASSERT_EQ(replyLen, 0);
     ASSERT_TRUE(memcmp(clientAddr, &g_listenPeerAddr, g_listenPeerAddrLen) == 0);
@@ -835,6 +890,7 @@ EXIT:
 void SDV_TLS_DTLS_LISTEN_VERSION_FUNC_TC005(int mixed)
 {
 #ifndef HITLS_TLS_PROTO_DTLCP11
+    (void)mixed;
     SKIP_TEST();
 #else
     HITLS_Config *clientConfig = NULL;
@@ -996,10 +1052,16 @@ void SDV_TLS_DTLS_LISTEN_COMMON_FUNC_TC001(void)
     memcpy(crafted, datagram, len);
     BSL_Uint16ToByte(0, &crafted[layout.suitesOffset - sizeof(uint16_t)]);
     ASSERT_TRUE(CheckListenDropsDatagram(server, clientAddr, crafted, len));
+#ifdef HITLS_BSL_ERR
+    ASSERT_EQ(BSL_ERR_PeekLastError(), HITLS_PARSE_INVALID_MSG_LEN);
+#endif
 
     ASSERT_EQ(server->ssl->hsCtx->state, TRY_RECV_CLIENT_HELLO);
     ASSERT_EQ(FRAME_TransportRecMsg(server->io, datagram, len), HITLS_SUCCESS);
     ASSERT_EQ(HITLS_Listen(server->ssl, clientAddr), HITLS_REC_NORMAL_RECV_BUF_EMPTY);
+#ifdef HITLS_BSL_ERR
+    ASSERT_EQ(BSL_ERR_PeekLastError(), BSL_SUCCESS);
+#endif
     ASSERT_EQ(FRAME_TransportSendMsg(server->io, replyBuf, sizeof(replyBuf), &replyLen), HITLS_SUCCESS);
     ASSERT_TRUE(CheckHandshakeHeader(replyBuf, replyLen, HELLO_VERIFY_REQUEST,
         BSL_ByteToUint48(datagram + REC_DTLS_RECORD_EPOCH_OFFSET + sizeof(uint16_t)),
@@ -1455,6 +1517,10 @@ EXIT:
 /* BEGIN_CASE */
 void SDV_TLS_DTLS_LISTEN_COMMON_FUNC_TC007(int busy)
 {
+#ifndef HITLS_TLS_FEATURE_FLIGHT
+    (void)busy;
+    SKIP_TEST();
+#else
     HITLS_Config *config = NULL;
     FRAME_LinkObj *client = NULL;
     FRAME_LinkObj *server = NULL;
@@ -1501,6 +1567,9 @@ void SDV_TLS_DTLS_LISTEN_COMMON_FUNC_TC007(int busy)
     ASSERT_EQ(FRAME_TrasferMsgBetweenLink(client, server), HITLS_SUCCESS);
     ASSERT_TRUE(ParseDtlsHandshakeHeader(serverIo->recMsg.msg, serverIo->recMsg.len, &clientHello));
     ASSERT_EQ(HITLS_Listen(server->ssl, clientAddr), HITLS_SUCCESS);
+#ifdef HITLS_TLS_FEATURE_ANTI_REPLAY
+    ASSERT_TRUE(RecAntiReplayCheck(&server->ssl->recCtx->readStates.currentState->window, clientHello.recSeq));
+#endif
     ASSERT_EQ(FRAME_CreateConnection(client, server, true, HS_STATE_BUTT), HITLS_SUCCESS);
     ASSERT_EQ(CheckApplicationData(client, server), HITLS_SUCCESS);
 
@@ -1509,6 +1578,7 @@ EXIT:
     FRAME_FreeLink(client);
     FRAME_FreeLink(server);
     SAL_SockAddrFree(clientAddr);
+#endif
 }
 /* END_CASE */
 

@@ -131,11 +131,8 @@ int32_t ClientSendClientHelloProcess(TLS_Ctx *ctx)
             return ret;
         }
 
-        /* 1. For DTLS, the Hello Verify Request message may be received. If the Client Hello message is sent for the
-         * second time, the random and session of the previous session can be used directly. If the value of cookieSize
-         * is not 0, the Hello Verify Request message is received.
-         * 2. In the renegotiation state, the random and session need to be obtained again */
-        if ((ctx->negotiatedInfo.cookieSize == 0) || (ctx->negotiatedInfo.isRenegotiation)) {
+        /* RFC 6347 section 4.2.1: reuse this handshake's parameters when answering an HVR. */
+        if (!hsCtx->haveHvr) {
 #ifdef HITLS_TLS_FEATURE_SESSION
             ret = ClientPrepareSession(ctx);
             if (ret != HITLS_SUCCESS) {

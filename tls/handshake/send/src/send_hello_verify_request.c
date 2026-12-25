@@ -19,6 +19,7 @@
 #include "bsl_log_internal.h"
 #include "bsl_log.h"
 #include "bsl_err_internal.h"
+#include "bsl_sal.h"
 #include "hitls_error.h"
 #include "rec.h"
 #include "tls.h"
@@ -36,6 +37,8 @@ int32_t DtlsServerSendHelloVerifyRequestProcess(TLS_Ctx *ctx)
     /* determine whether to assemble a message */
     if (hsCtx->msgLen == 0) {
         ret = HS_PackMsg(ctx, HELLO_VERIFY_REQUEST);
+        BSL_SAL_FREE(ctx->negotiatedInfo.cookie);
+        ctx->negotiatedInfo.cookieSize = 0;
         if (ret != HITLS_SUCCESS) {
             BSL_LOG_BINLOG_FIXLEN(BINLOG_ID17333, BSL_LOG_LEVEL_ERR, BSL_LOG_BINLOG_TYPE_RUN,
                 "server pack hello verify request msg fail.", 0, 0, 0, 0);

@@ -2877,6 +2877,65 @@ EXIT:
 }
 /* END_CASE */
 
+/** @
+ * @test SDV_TLS_DTLS12_RENEGOTIATION_COOKIE_TC001
+ * @precon DTLS 1.2 over UDP with cookie exchange and secure renegotiation enabled.
+ * @brief Renegotiate with an empty cookie, optionally simulating a peer that requests a new cookie.
+ * @expect The server only checks the initial cookie. An HVR retry preserves the new handshake's random.
+ @ */
+/* BEGIN_CASE */
+void SDV_TLS_DTLS12_RENEGOTIATION_COOKIE_TC001(int requestHvr)
+{
+#ifndef HITLS_TLS_FEATURE_RENEGOTIATION
+    SKIP_TEST();
+#else
+    FRAME_Init();
+    ResetDtls12AppCookieCnt();
+    FRAME_LinkObj *client = NULL;
+    FRAME_LinkObj *server = NULL;
+    HITLS_Config *config = HITLS_CFG_NewDTLS12Config();
+    ASSERT_TRUE(config != NULL);
+    ASSERT_EQ(HITLS_CFG_SetRenegotiationSupport(config, true), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_CFG_SetClientRenegotiateSupport(config, true), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_CFG_SetDtlsCookieExchangeSupport(config, true), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_CFG_SetCookieGenCb(config, UT_Dtls12AppCookieGenerateCb), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_CFG_SetCookieVerifyCb(config, UT_Dtls12AppCookieVerifyCb), HITLS_SUCCESS);
+    client = FRAME_CreateLink(config, BSL_UIO_UDP);
+    server = FRAME_CreateLink(config, BSL_UIO_UDP);
+    ASSERT_TRUE(client != NULL && server != NULL);
+    ASSERT_EQ(FRAME_CreateConnection(client, server, true, HS_STATE_BUTT), HITLS_SUCCESS);
+    ASSERT_EQ(g_dtls12AppCookieGenCnt, 1);
+    ASSERT_EQ(g_dtls12AppCookieVerifyCnt, 1);
+
+    TLS_NegotiatedInfo *info = &client->ssl->negotiatedInfo;
+    uint8_t initialRandom[HS_RANDOM_SIZE];
+    memcpy(initialRandom, info->clientRandom, sizeof(initialRandom));
+    BSL_SAL_FREE(info->cookie);
+    info->cookieSize = 0;
+    if (requestHvr) {
+        STUB_REPLACE(HS_CheckCookie, HS_CheckCookie_Custom);
+    }
+    ASSERT_EQ(HITLS_Renegotiate(client->ssl), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_Connect(client->ssl), HITLS_REC_NORMAL_RECV_BUF_EMPTY);
+    uint8_t renegotiationRandom[HS_RANDOM_SIZE];
+    memcpy(renegotiationRandom, info->clientRandom, sizeof(renegotiationRandom));
+    ASSERT_NE(memcmp(initialRandom, renegotiationRandom, HS_RANDOM_SIZE), 0);
+    ASSERT_EQ(FRAME_CreateRenegotiation(client, server), HITLS_SUCCESS);
+    ASSERT_EQ(g_dtls12AppCookieGenCnt, requestHvr ? 2 : 1);
+    ASSERT_EQ(g_dtls12AppCookieVerifyCnt, requestHvr ? 2 : 1);
+    ASSERT_EQ(memcmp(renegotiationRandom, info->clientRandom, HS_RANDOM_SIZE), 0);
+    ASSERT_TRUE(server->ssl->negotiatedInfo.cookie == NULL);
+    ASSERT_EQ(server->ssl->negotiatedInfo.cookieSize, 0);
+
+EXIT:
+    STUB_RESTORE(HS_CheckCookie);
+    HITLS_CFG_FreeConfig(config);
+    FRAME_FreeLink(client);
+    FRAME_FreeLink(server);
+#endif
+}
+/* END_CASE */
+
 /* @
 * @test UT_TLS_DTLS_CONSISTENCY_RFC6347_HELLO_VERIFY_REQ_TC007
 * @spec -

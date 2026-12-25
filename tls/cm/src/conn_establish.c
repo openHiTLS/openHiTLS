@@ -512,6 +512,9 @@ int32_t HITLS_Listen(HITLS_Ctx *ctx, BSL_SAL_SockAddr clientAddr)
     if (ret != HITLS_SUCCESS) {
         return ret;
     }
+#ifdef HITLS_BSL_ERR
+    BSL_ERR_ClearError();
+#endif
 
     if (versions != config->version) {
         config->version = versions;
@@ -531,8 +534,6 @@ int32_t HITLS_Listen(HITLS_Ctx *ctx, BSL_SAL_SockAddr clientAddr)
         ret = HS_DtlsRecvClientHello(ctx);
         if (ret == HITLS_SUCCESS && HS_GetState(ctx) == TRY_SEND_HELLO_VERIFY_REQUEST) {
             ret = HS_SendMsgProcess(ctx);
-            BSL_SAL_FREE(ctx->negotiatedInfo.cookie);
-            ctx->negotiatedInfo.cookieSize = 0;
 #ifdef HITLS_TLS_FEATURE_FLIGHT
             if (ret == HITLS_SUCCESS && config->isFlightTransmitEnable) {
                 ret = REC_FlightTransmit(ctx);
@@ -553,6 +554,13 @@ int32_t HITLS_Listen(HITLS_Ctx *ctx, BSL_SAL_SockAddr clientAddr)
         ret = HITLS_MEMCPY_FAIL;
     } else if (ret == HITLS_SUCCESS) {
         SAL_SockAddrCopy(clientAddr, peerAddr);
+#ifdef HITLS_TLS_FEATURE_ANTI_REPLAY
+        if (BSL_UIO_GetUioChainTransportType(ctx->uio, BSL_UIO_UDP)) {
+            /* The initial ServerHello uses the accepted ClientHello's record sequence number (RFC 6347, 4.2.1). */
+            uint64_t seq = RecConnGetSeqNum(ctx->recCtx->writeStates.currentState);
+            RecAntiReplayUpdate(&ctx->recCtx->readStates.currentState->window, seq);
+        }
+#endif
     }
     SAL_SockAddrFree(peerAddr);
     if (ret != HITLS_SUCCESS) {

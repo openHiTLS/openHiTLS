@@ -163,8 +163,8 @@ struct HsCtx {
     HITLS_HandshakeState ccsNextState;
     bool haveHrr; /* Whether the hello retry request has been processed */
     bool isHrrKeyShare; /* Whether the hello retry request requests a new key_share. */
-    bool haveHvr; /* Whether the hello verify request has been processed or sent. */
 #endif
+    bool haveHvr; /* Whether the hello verify request has been processed or sent. */
     bool isNeedClientCert;
 #if defined(HITLS_TLS_FEATURE_SESSION) || defined(HITLS_TLS_PROTO_TLS13_FAMILY)
     uint32_t sessionIdSize;
