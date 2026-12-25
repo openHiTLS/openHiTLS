@@ -71,7 +71,7 @@ void PackDtlsMsgHeader(HS_MsgType type, uint16_t sequence, uint32_t length, uint
 int32_t PackSessionId(PackPacket *pkt, const uint8_t *id, uint32_t idSize)
 {
     /* If the sessionId length does not meet the requirement, an error code is returned */
-    if ((idSize != 0) && ((idSize > TLS_HS_MAX_SESSION_ID_SIZE) || (idSize < TLS_HS_MIN_SESSION_ID_SIZE))) {
+    if (idSize > TLS_HS_MAX_SESSION_ID_SIZE) {
         BSL_ERR_PUSH_ERROR(HITLS_PACK_SESSIONID_ERR);
         BSL_LOG_BINLOG_FIXLEN(BINLOG_ID15849, BSL_LOG_LEVEL_ERR, BSL_LOG_BINLOG_TYPE_RUN,
             "session id size is incorrect when pace session id.", 0, 0, 0, 0);

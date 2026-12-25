@@ -33,6 +33,8 @@
 #include "app.h"
 #include "hs_kx.h"
 #include "hs_msg.h"
+#include "hs_verify.h"
+#include "transcript_hash.h"
 #include "rec.h"
 #include "conn_init.h"
 #include "parse.h"
@@ -1832,13 +1834,10 @@ EXIT:
         to avoid implementations fixating on a specific value (also known as ossification). Otherwise, it MUST be set as
         a zero-length vector
 *       (i.e., a zero-valued single byte length field).
-* @title Set the client server to tls1.3 and construct the value of legacy_session_id in the sent clienthello message to
-         1 byte 1. The expected connection establishment fails.
+* @title TLS 1.3 ClientHello with a one-byte legacy_session_id
 * @precon nan
-* @brief 4.1.2. Client Hello row18
-*       Set the client server to tls1.3 and construct the value of legacy_session_id in the clienthello message to 1
-        byte 1. The expected connection establishment fails.
-* @expect 1. Connect establishment fails.
+* @brief Send a ClientHello with legacy_session_id set to 0x01.
+* @expect The server echoes 0x01 and the handshake succeeds.
 @ */
 /* BEGIN_CASE */
 void UT_TLS_TLS13_RFC8446_CONSISTENCY_SESSION_ID_FUNC_TC004()
@@ -1889,7 +1888,7 @@ void UT_TLS_TLS13_RFC8446_CONSISTENCY_SESSION_ID_FUNC_TC004()
     FRAME_CleanMsg(&frameType, &frameMsg);
 
     CONN_Deinit(serverTlsCtx);
-    ASSERT_EQ(HITLS_Accept(serverTlsCtx), HITLS_PARSE_INVALID_MSG_LEN);
+    ASSERT_EQ(HITLS_Accept(serverTlsCtx), HITLS_REC_NORMAL_IO_BUSY);
 
 EXIT:
     HITLS_CFG_FreeConfig(tlsConfig);

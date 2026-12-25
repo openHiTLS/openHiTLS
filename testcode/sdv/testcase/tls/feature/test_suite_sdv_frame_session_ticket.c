@@ -28,6 +28,7 @@
 #include "hitls_alpn.h"
 #include "cert_method.h"
 #include "hlt_type.h"
+#include "common_func.h"
 #include "hitls_crypt_init.h"
 #include "session_type.h"
 #include "session_mgr.h"
@@ -291,6 +292,75 @@ EXIT:
 }
 /* END_CASE */
 
+static int32_t RenewTicketCb(uint8_t *keyName, uint32_t keyNameSize, HITLS_CipherParameters *cipher, uint8_t isEncrypt)
+{
+    return ExampleTicketKeyRenewCb(keyName, keyNameSize, cipher, isEncrypt);
+}
+
+/** @
+* @test     SDV_TLS12_TICKET_RESUME_FUNC_TC001
+* @precon   TLS 1.2 session tickets are enabled.
+* @brief    Resume with the specified session ID length and renew the ticket.
+* @expect   Each ticket uses its nonzero lifetime hint or the client timeout when the hint is zero.
+@ */
+/* BEGIN_CASE */
+void SDV_TLS12_TICKET_RESUME_FUNC_TC001(int hint, int renewHint, int idSize, int useDefault)
+{
+    FRAME_Init();
+    HITLS_Config *clientConfig = HITLS_CFG_NewTLS12Config();
+    HITLS_Config *serverConfig = HITLS_CFG_NewTLS12Config();
+    FRAME_LinkObj *client = NULL;
+    FRAME_LinkObj *server = NULL;
+    HITLS_Session *session = NULL;
+    const int localTimeout = useDefault ? 7200 : 1234;
+    uint8_t sessionId[HITLS_SESSION_ID_MAX_SIZE] = {0};
+    uint32_t len = sizeof(sessionId);
+    ASSERT_TRUE(clientConfig != NULL && serverConfig != NULL);
+    ASSERT_EQ(HITLS_CFG_SetSessionTicketSupport(clientConfig, true), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_CFG_SetSessionTicketSupport(serverConfig, true), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_CFG_SetTicketKeyCallback(serverConfig, RenewTicketCb), HITLS_SUCCESS);
+    if (!useDefault) {
+        ASSERT_EQ(HITLS_CFG_SetSessionTimeout(clientConfig, localTimeout), HITLS_SUCCESS);
+    }
+    client = FRAME_CreateLink(clientConfig, BSL_UIO_TCP);
+    server = FRAME_CreateLink(serverConfig, BSL_UIO_TCP);
+    ASSERT_TRUE(client != NULL && server != NULL);
+
+    /* Change the hint after the server has created the session so a zero hint leaves the ticket valid. */
+    ASSERT_EQ(FRAME_CreateConnection(client, server, false, TRY_SEND_NEW_SESSION_TICKET), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_CFG_SetSessionTimeout(serverConfig, hint), HITLS_SUCCESS);
+    ASSERT_EQ(FRAME_CreateConnection(client, server, false, HS_STATE_BUTT), HITLS_SUCCESS);
+    session = HITLS_GetDupSession(client->ssl);
+    ASSERT_TRUE(session != NULL);
+    ASSERT_TRUE(HITLS_SESS_HasTicket(session));
+    ASSERT_TRUE(HITLS_SESS_IsResumable(session));
+    ASSERT_EQ(HITLS_SESS_GetTimeout(session), hint == 0 ? localTimeout : hint);
+    ASSERT_EQ(HITLS_SESS_GetSessionId(session, sessionId, &len), HITLS_SUCCESS);
+    ASSERT_EQ(len, HITLS_SESSION_ID_MAX_SIZE);
+    ASSERT_EQ(HITLS_SESS_SetSessionId(session, sessionId, idSize), HITLS_SUCCESS);
+    FRAME_FreeLink(client);
+    FRAME_FreeLink(server);
+
+    client = FRAME_CreateLink(clientConfig, BSL_UIO_TCP);
+    server = FRAME_CreateLink(serverConfig, BSL_UIO_TCP);
+    ASSERT_TRUE(client != NULL && server != NULL);
+    ASSERT_EQ(HITLS_CFG_SetSessionTimeout(serverConfig, renewHint), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_SetSession(client->ssl, session), HITLS_SUCCESS);
+    ASSERT_EQ(FRAME_CreateConnection(client, server, false, HS_STATE_BUTT), HITLS_SUCCESS);
+    ASSERT_EQ(CheckNegotiatedVersionAndResume(client, HITLS_VERSION_TLS12, true), HITLS_SUCCESS);
+    HITLS_Session *renewed = HITLS_GetSession(client->ssl);
+    ASSERT_TRUE(renewed != NULL && renewed != session);
+    ASSERT_TRUE(HITLS_SESS_HasTicket(renewed));
+    ASSERT_EQ(HITLS_SESS_GetTimeout(renewed), renewHint == 0 ? localTimeout : renewHint);
+EXIT:
+    FRAME_FreeLink(client);
+    FRAME_FreeLink(server);
+    HITLS_SESS_Free(session);
+    HITLS_CFG_FreeConfig(clientConfig);
+    HITLS_CFG_FreeConfig(serverConfig);
+}
+/* END_CASE */
+
 /** @
 * @test     SDV_TLS_SESSION_RESUME_TLS13_TLS12_DOWNGRADE_FUNC_TC001
 * @title    TLS1.3/TLS1.2 client sends TLS1.2 session id without PSK extension.
@@ -364,7 +434,7 @@ EXIT:
 *           3. The TLS1.2 session is not marked as resumed.
 @ */
 /* BEGIN_CASE */
-void SDV_TLS_SESSION_RESUME_TLS13_TLS12_DOWNGRADE_FUNC_TC002(void)
+void SDV_TLS_SESSION_RESUME_TLS13_TLS12_DOWNGRADE_FUNC_TC002(int idSize)
 {
     FRAME_Init();
     HITLS_Config *tls12ClientConfig = HITLS_CFG_NewTLS12Config();
@@ -383,6 +453,9 @@ void SDV_TLS_SESSION_RESUME_TLS13_TLS12_DOWNGRADE_FUNC_TC002(void)
 
     ASSERT_EQ(PrepareTls12Session(tls12ClientConfig, tls12ServerConfig, &session, sessionId, &sessionIdSize),
         HITLS_SUCCESS);
+    ASSERT_TRUE(idSize > 0 && (uint32_t)idSize <= sessionIdSize);
+    sessionIdSize = (uint32_t)idSize;
+    ASSERT_EQ(HITLS_SESS_SetSessionId(session, sessionId, sessionIdSize), HITLS_SUCCESS);
     resumeClientConfig = NewTls12AndTls13Config();
     resumeServerConfig = NewTls12AndTls13Config();
     ASSERT_TRUE(resumeClientConfig != NULL && resumeServerConfig != NULL);

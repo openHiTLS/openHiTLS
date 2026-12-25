@@ -44,16 +44,18 @@ static int32_t UpdateTicket(TLS_Ctx *ctx, NewSessionTicketMsg *msg, uint8_t *psk
     }
 
     SESS_SetStartTime(newSession, (uint64_t)BSL_SAL_CurrentSysTimeGet());
-    uint32_t lifetimeHint = msg->ticketLifetimeHint;
-    if (IS_TLS13_FAMILY_CTX(ctx) && lifetimeHint > HITLS_ONE_WEEK_SECONDS) {
-        lifetimeHint = HITLS_ONE_WEEK_SECONDS;
-    }
-    HITLS_SESS_SetTimeout(newSession, lifetimeHint);
-
+    uint64_t timeout = msg->ticketLifetimeHint;
     if (IS_TLS13_FAMILY_CTX(ctx)) {
+        /* The caller discards TLS 1.3 tickets with ticket_lifetime == 0 (RFC 8446, Section 4.6.1). */
+        if (timeout > HITLS_ONE_WEEK_SECONDS) {
+            timeout = HITLS_ONE_WEEK_SECONDS;
+        }
         SESS_SetTicketAgeAdd(newSession, msg->ticketAgeAdd);
         HITLS_SESS_SetMasterKey(newSession, psk, pskSize);
+    } else if (timeout == 0) {
+        timeout = SESSMGR_GetTimeout(ctx->globalConfig->sessMgr);
     }
+    HITLS_SESS_SetTimeout(newSession, timeout);
 
     int32_t ret = SESS_SetTicket(newSession, msg->ticket, msg->ticketSize);
     if (ret != HITLS_SUCCESS) {
@@ -99,7 +101,8 @@ int32_t Tls12ClientRecvNewSeesionTicketProcess(TLS_Ctx *ctx, HS_Msg *hsMsg)
     /* The processing of the msg is complete when the NewSeesionTick operation is performed */
     NewSessionTicketMsg *newSessionTicket = &hsMsg->body.newSessionTicket;
 
-    if (newSessionTicket->ticketLifetimeHint != 0 && newSessionTicket->ticketSize != 0) {
+    /* RFC 5077 section 3.3 defines a zero hint as an unspecified lifetime. */
+    if (newSessionTicket->ticketSize != 0) {
         if (ctx->negotiatedInfo.isResume == true) {
             ret = UpdateTicket(ctx, newSessionTicket, NULL, 0);
             if (ret != HITLS_SUCCESS) {

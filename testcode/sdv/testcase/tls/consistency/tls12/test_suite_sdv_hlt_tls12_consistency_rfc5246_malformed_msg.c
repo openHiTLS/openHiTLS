@@ -221,16 +221,22 @@ static void MalformedClientHelloMsgCallback_04(void *msg, void *userData)
     FRAME_Msg *frameMsg = (FRAME_Msg *)msg;
     ASSERT_EQ(frameMsg->body.hsMsg.type.data, handle->expectHsType);
     FRAME_ClientHelloMsg *clientHello = &frameMsg->body.hsMsg.body.clientHello;
-    uint8_t sessionId[MIN_SESSION_ID_SIZE - 1] = {0};
-    FRAME_ModifyMsgArray8(sessionId, sizeof(sessionId), &clientHello->sessionId, &clientHello->sessionIdSize);
+    uint8_t sessionId[15] = {0};
+    ASSERT_EQ(FRAME_ModifyMsgArray8(sessionId, sizeof(sessionId), &clientHello->sessionId,
+        &clientHello->sessionIdSize), HITLS_SUCCESS);
+    clientHello->sessionIdSize.data = sizeof(sessionId) + 1;
+    clientHello->cipherSuitesSize.state = MISSING_FIELD;
+    clientHello->cipherSuites.state = MISSING_FIELD;
+    clientHello->compressionMethodsLen.state = MISSING_FIELD;
+    clientHello->compressionMethods.state = MISSING_FIELD;
+    clientHello->extensionState = MISSING_FIELD;
 EXIT:
     return;
 }
 
 /* @
 * @test SDV_TLS_TLS12_RFC5246_CONSISTENCY_MALFORMED_CLIENT_HELLO_MSG_FUN_TC004
-* @title    The length of the session ID in the clientHello message is smaller than the minimum length_session ID
-            length
+* @title    The ClientHello ends before the declared session ID length.
 * @precon nan
 * @brief    1. The tested functions as the client, and the tested functions as the server. Expected result 1 is
             obtained.

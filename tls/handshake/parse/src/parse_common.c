@@ -56,19 +56,10 @@ int32_t ParseSessionId(ParsePacket *pkt, uint8_t *idSize, uint8_t **id)
         return ParseErrorProcess(pkt->ctx, HITLS_MEMALLOC_FAIL, BINLOG_ID15651,
             BINGLOG_STR("sessionId malloc fail."), ALERT_UNKNOWN);
     }
-    if (*idSize == 0u) {
-        return HITLS_SUCCESS;
-    }
     /* According to RFC 5246, the length of sessionId cannot exceed 32 bytes */
     if (*idSize > TLS_HS_MAX_SESSION_ID_SIZE) {
         return ParseErrorProcess(pkt->ctx, HITLS_PARSE_INVALID_MSG_LEN, BINLOG_ID15649,
             BINGLOG_STR("sessionId length over 32."), ALERT_DECODE_ERROR);
-    }
-
-    /* The session ID length must be greater than or equal to 24 bytes according to the company security redline */
-    if (*idSize < TLS_HS_MIN_SESSION_ID_SIZE) {
-        return ParseErrorProcess(pkt->ctx, HITLS_PARSE_INVALID_MSG_LEN, BINLOG_ID15650,
-            BINGLOG_STR("sessionId length less than 24."), ALERT_DECODE_ERROR);
     }
 
     return HITLS_SUCCESS;
