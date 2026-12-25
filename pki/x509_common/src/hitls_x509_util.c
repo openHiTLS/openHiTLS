@@ -269,17 +269,6 @@ static int32_t MatchHostView(const X509_StringView *presented, const X509_String
     return ret;
 }
 
-int32_t HITLS_X509_MatchPattern(uint32_t flags, const char *pattern, const char *hostname)
-{
-    if (pattern == NULL || hostname == NULL) {
-        return HITLS_X509_ERR_VFY_HOSTNAME_FAIL;
-    }
-    if ((flags & HITLS_X509_FLAG_VFY_WITH_PARTIAL_WILDCARD) != 0) {
-        return MatchWithPartialWildcard(pattern, hostname);
-    }
-    return MatchWithSingleWildcard(pattern, hostname);
-}
-
 static int32_t X509_VerifyHostnameWithSan(HITLS_X509_Cert *cert, const char *hostname,
     int32_t (*matchCb)(const char *pattern, const char *hostname))
 {
