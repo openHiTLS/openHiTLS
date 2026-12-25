@@ -71,6 +71,8 @@ extern "C" {
 #define BSL_ASN1_FLAG_HEADERONLY 4
 /* The implied values are of the same type */
 #define BSL_ASN1_FLAG_SAME 8
+/* Encode BMPString from big-endian two-byte characters without a tag or length. Ignored for other tags. */
+#define BSL_ASN1_FLAG_RAW_BMPSTRING 16
 
 #define BSL_ASN1_List BslList
 

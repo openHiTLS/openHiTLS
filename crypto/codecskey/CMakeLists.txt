@@ -15,6 +15,7 @@
 set(_codecskey_sources
     ${CMAKE_CURRENT_SOURCE_DIR}/src/crypt_codecskey.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/crypt_codecskey_local.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/crypt_codecskey_pemenc.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/crypt_codecskey_print.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/crypt_codecskey_utils.c
 )

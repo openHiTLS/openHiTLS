@@ -415,7 +415,7 @@ int32_t CRYPT_EAL_CipherGetInfo(CRYPT_CIPHER_AlgId id, int32_t type, uint32_t *i
 
     CRYPT_CipherInfo info = {0};
     if (EAL_GetCipherInfo(id, &info) != CRYPT_SUCCESS) {
-        EAL_ERR_REPORT(CRYPT_EVENT_ERR, CRYPT_ALGO_CIPHER, id, CRYPT_ERR_ALGID);
+        EAL_EVENT_REPORT(CRYPT_EVENT_ERR, CRYPT_ALGO_CIPHER, id, CRYPT_ERR_ALGID);
         return CRYPT_ERR_ALGID;
     }
 

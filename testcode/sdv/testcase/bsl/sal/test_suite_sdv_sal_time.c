@@ -46,25 +46,7 @@ static void TestBslSysTimeInit(BSL_TIME *dateTime)
     dateTime->millSec = 1;
 }
 
-#ifndef _WIN32
-static void TestBslSysTimeAndTmCompare(BSL_TIME *dateTime, struct tm *tempTime)
-{
-    ASSERT_EQ(dateTime->year, tempTime->tm_year + 1900); /* 1900 is base year */
-    ASSERT_EQ(dateTime->month, tempTime->tm_mon + 1U);
-    ASSERT_EQ(dateTime->day, tempTime->tm_mday);
-    ASSERT_EQ(dateTime->hour, tempTime->tm_hour);
-    ASSERT_EQ(dateTime->minute, tempTime->tm_min);
-    ASSERT_EQ(dateTime->second, tempTime->tm_sec);
-EXIT:
-    return;
-}
-#else
-/*
- * UCRT64 provides no gmtime_r, and the Windows C runtime gmtime family rejects
- * times before 1970, which are exactly the vectors under test. The expected
- * civil dates below are derived independently from proleptic Gregorian day
- * arithmetic (they are not obtained from the function under test).
- */
+/* Fixed dates keep expectations independent of the platform time_t range. */
 typedef struct {
     int64_t utcTime;
     uint16_t year;
@@ -75,12 +57,13 @@ typedef struct {
     uint8_t second;
 } TestUtcDateVector;
 
-static const TestUtcDateVector g_winUtcDateVectors[] = {
+static const TestUtcDateVector g_utcDateVectors[] = {
     {0, 1970, 1, 1, 0, 0, 0},
     {-1, 1969, 12, 31, 23, 59, 59},
     {2147483647LL, 2038, 1, 19, 3, 14, 7},  /* INT32_MAX */
     {2147483646LL, 2038, 1, 19, 3, 14, 6},  /* INT32_MAX - 1 */
     {2147483648LL, 2038, 1, 19, 3, 14, 8},  /* INT32_MAX + 1 */
+    {4102444800LL, 2100, 1, 1, 0, 0, 0},
     {2005949145599LL, 65535, 12, 31, 23, 59, 59}, /* BSL_UTCTIME_MAX */
 };
 
@@ -95,7 +78,6 @@ static void TestBslUtcDateCompare(const BSL_TIME *dateTime, const TestUtcDateVec
 EXIT:
     return;
 }
-#endif
 /* END_HEADER */
 
 /**
@@ -316,15 +298,15 @@ EXIT:
 /* END_CASE */
 
 /**
- * @test SDV_BSL_SAL_CONVERT_TIME_API_TC002
- * @title Converting BslSysTime to BslUnixTime
+ * @test SDV_BSL_SAL_CONVERT_TIME_API_TC001
+ * @title Converting BslUnixTime to BslSysTime
  * @precon
  * @brief
  *    1. The value of utcTime is 0. Expected result 1 is obtained.
  *    2. The value of utcTime is a negative number. Expected result 2 is obtained.
  *    3. The value of utcTime is INT32_MAX - 1. Expected result 3 is obtained.
  *    4. The value of utcTime is INT32_MAX. Expected result 4 is obtained.
- *    5. The value of utcTime is INT32_MAX + 1. Expected result 5 is obtained.
+ *    5. Test INT32_MAX + 1 and 2100-01-01 beyond signed 32-bit time_t. Expected result 5 is obtained.
  *    6. The value of utcTime is BSL_UTCTIME_MAX. Expected result 6 is obtained.
  *    7. The value of sysTime is NULL. Expected result 7 is obtained.
  *    8. The value of utcTime is greater than BSL_UTCTIME_MAX. Expected result 8 is obtained.
@@ -352,47 +334,12 @@ void SDV_BSL_SAL_CONVERT_TIME_API_TC001(void)
     int64_t utcTime;
     BSL_TIME dateTime = {0};
 
-#ifdef _WIN32
-    /* 1 to 6: every vector is compared with an independently derived civil date. */
-    for (size_t i = 0; i < sizeof(g_winUtcDateVectors) / sizeof(g_winUtcDateVectors[0]); i++) {
-        const TestUtcDateVector *expect = &g_winUtcDateVectors[i];
+    for (size_t i = 0; i < sizeof(g_utcDateVectors) / sizeof(g_utcDateVectors[0]); i++) {
+        const TestUtcDateVector *expect = &g_utcDateVectors[i];
         utcTime = expect->utcTime;
         ASSERT_TRUE(BSL_SAL_UtcTimeToDateConvert(utcTime, &dateTime) == BSL_SUCCESS);
         TestBslUtcDateCompare(&dateTime, expect);
     }
-#else
-    struct tm tempTime;
-
-    utcTime = 0;
-    ASSERT_TRUE(BSL_SAL_UtcTimeToDateConvert(utcTime, &dateTime) == BSL_SUCCESS);
-    ASSERT_TRUE(gmtime_r((const time_t *)&utcTime, &tempTime) != NULL);
-    TestBslSysTimeAndTmCompare(&dateTime, &tempTime);
-
-    utcTime = -1;
-    ASSERT_TRUE(BSL_SAL_UtcTimeToDateConvert(utcTime, &dateTime) == BSL_SUCCESS);
-    ASSERT_TRUE(gmtime_r((const time_t *)&utcTime, &tempTime) != NULL);
-    TestBslSysTimeAndTmCompare(&dateTime, &tempTime);
-
-    utcTime = INT32_MAX;
-    ASSERT_TRUE(BSL_SAL_UtcTimeToDateConvert(utcTime, &dateTime) == BSL_SUCCESS);
-    ASSERT_TRUE(gmtime_r((const time_t *)&utcTime, &tempTime) != NULL);
-    TestBslSysTimeAndTmCompare(&dateTime, &tempTime);
-
-    utcTime = INT32_MAX - 1;
-    ASSERT_TRUE(BSL_SAL_UtcTimeToDateConvert(utcTime, &dateTime) == BSL_SUCCESS);
-    ASSERT_TRUE(gmtime_r((const time_t *)&utcTime, &tempTime) != NULL);
-    TestBslSysTimeAndTmCompare(&dateTime, &tempTime);
-
-    utcTime = (int64_t)INT32_MAX + 1;
-    ASSERT_TRUE(BSL_SAL_UtcTimeToDateConvert(utcTime, &dateTime) == BSL_SUCCESS);
-    ASSERT_TRUE(gmtime_r((const time_t *)&utcTime, &tempTime) != NULL);
-    TestBslSysTimeAndTmCompare(&dateTime, &tempTime);
-
-    utcTime = BSL_UTCTIME_MAX;
-    ASSERT_TRUE(BSL_SAL_UtcTimeToDateConvert(utcTime, &dateTime) == BSL_SUCCESS);
-    ASSERT_TRUE(gmtime_r((const time_t *)&utcTime, &tempTime) != NULL);
-    TestBslSysTimeAndTmCompare(&dateTime, &tempTime);
-#endif
 
     ASSERT_EQ(BSL_SAL_UtcTimeToDateConvert(0, NULL), BSL_SAL_TIME_BAD_PARAM);
 

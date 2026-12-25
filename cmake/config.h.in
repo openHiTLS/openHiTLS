@@ -101,6 +101,7 @@
 #cmakedefine HITLS_BSL_OBJ_CUSTOM
 #cmakedefine HITLS_BSL_PARAMS
 #cmakedefine HITLS_BSL_PEM
+#cmakedefine HITLS_BSL_PEM_ENCRYPTED
 #cmakedefine HITLS_BSL_PRINT
 #cmakedefine HITLS_BSL_TLV
 #cmakedefine HITLS_BSL_UI

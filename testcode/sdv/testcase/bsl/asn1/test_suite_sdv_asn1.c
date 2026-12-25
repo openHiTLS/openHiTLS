@@ -1602,6 +1602,30 @@ EXIT:
 /* END_CASE */
 
 /**
+ * @test SDV_BSL_ASN1_ENCODE_RAW_BMPSTRING_TC001
+ * @brief Validate raw BMPString content and preserve the input tag and bytes.
+ */
+/* BEGIN_CASE */
+void SDV_BSL_ASN1_ENCODE_RAW_BMPSTRING_TC001(int tag, Hex *value, int expectedRet)
+{
+    BSL_ASN1_Buffer input = {(uint8_t)tag, value->len, value->x};
+    BSL_ASN1_TemplateItem item = {BSL_ASN1_TAG_ANY, BSL_ASN1_FLAG_RAW_BMPSTRING, 0};
+    BSL_ASN1_Template templ = {&item, 1};
+    BSL_ASN1_Buffer output = {0};
+    TestMemRestore();
+    ASSERT_EQ(BSL_ASN1_EncodeTemplate(&templ, &input, 1, &output.buff, &output.len), expectedRet);
+    if (expectedRet == BSL_SUCCESS) {
+        ASSERT_EQ(output.len, value->len + 2);
+        ASSERT_EQ(output.buff[0], tag);
+        ASSERT_EQ(output.buff[1], value->len);
+        ASSERT_COMPARE("content", output.buff + 2, output.len - 2, value->x, value->len);
+    }
+EXIT:
+    BSL_SAL_Free(output.buff);
+}
+/* END_CASE */
+
+/**
  * For test bmpString.
 */
 /* BEGIN_CASE */

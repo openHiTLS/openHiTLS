@@ -886,7 +886,48 @@ static int32_t GetContentLenOfInt(uint8_t *buff, uint32_t len, uint32_t *outLen)
     return BSL_SUCCESS;
 }
 
-static int32_t GetContentLen(BSL_ASN1_Buffer *asn, uint32_t *len)
+static bool IsUnicodeScalarValue(uint32_t codePoint)
+{
+    /* Unicode code space range: U+0000 .. U+10FFFF */
+    if (codePoint > 0x10FFFFU) {
+        return false;
+    }
+    /* UTF-16 surrogate code point range: 0xD800 .. 0xDFFF
+       These values are NOT valid Unicode scalar values */
+    if (codePoint >= 0xD800U && codePoint <= 0xDFFFU) {
+        return false;
+    }
+    return true;
+}
+
+static int32_t GetBMPStringLen(const BSL_ASN1_Buffer *asn, bool rawBmpString, uint32_t *len)
+{
+    if (rawBmpString) {
+        if (asn->len % 2 != 0) {
+            return BSL_ASN1_ERR_INVALID_STRING_LEN;
+        }
+        for (uint32_t i = 0; i < asn->len; i += 2) {
+            uint32_t codePoint = ((uint32_t)asn->buff[i] << 8) | asn->buff[i + 1];
+            if (!IsUnicodeScalarValue(codePoint)) {
+                return BSL_ASN1_ERR_INVALID_UTF8_CODE_POINT;
+            }
+        }
+        *len = asn->len;
+        return BSL_SUCCESS;
+    }
+    if (asn->len > UINT32_MAX / 2) {
+        return BSL_ASN1_ERR_LEN_OVERFLOW;
+    }
+    for (uint32_t i = 0; i < asn->len; i++) {
+        if (asn->buff[i] > 127) { // max ascii 127.
+            return BSL_INVALID_ARG;
+        }
+    }
+    *len = asn->len * 2;
+    return BSL_SUCCESS;
+}
+
+static int32_t GetContentLen(BSL_ASN1_Buffer *asn, bool rawBmpString, uint32_t *len)
 {
     if (asn == NULL || len == NULL) {
         return BSL_NULL_INPUT;
@@ -912,11 +953,7 @@ static int32_t GetContentLen(BSL_ASN1_Buffer *asn, uint32_t *len)
             *len = BSL_ASN1_GENERALIZEDTIME_LEN;
             return BSL_SUCCESS;
         case BSL_ASN1_TAG_BMPSTRING:
-            if (asn->len > UINT32_MAX / 2) { // 2: Each character is 2 bytes
-                return BSL_ASN1_ERR_LEN_OVERFLOW;
-            }
-            *len = asn->len * 2; // 2: Each character is 2 bytes
-            return BSL_SUCCESS;
+            return GetBMPStringLen(asn, rawBmpString, len);
         default: // BSL_ASN1_TAG_T61STRING or other tag
             *len = asn->len;
             return BSL_SUCCESS;
@@ -930,7 +967,7 @@ static int32_t ComputeOctetNum(bool optional, BSL_ASN1_EncodeItem *item, BSL_ASN
     }
     uint32_t contentOctetNum = 0;
     if (asn->len != 0) {
-        int32_t ret = GetContentLen(asn, &contentOctetNum);
+        int32_t ret = GetContentLen(asn, item->rawBmpString, &contentOctetNum);
         if (ret != BSL_SUCCESS) {
             return ret;
         }
@@ -1006,6 +1043,8 @@ static int32_t EncodeInitItemContent(BSL_ASN1_EncodeItem *eItems, BSL_ASN1_Templ
             if (eItems[i].optional == false && asnArr[asnIdx].tag != tItems[i].tag && !IsAnyOrChoice(tItems[i].tag)) {
                 return BSL_ASN1_ERR_TAG_EXPECTED;
             }
+            eItems[i].rawBmpString = asnArr[asnIdx].tag == BSL_ASN1_TAG_BMPSTRING &&
+                (tItems[i].flags & BSL_ASN1_FLAG_RAW_BMPSTRING) != 0;
             ret = ComputeOctetNum(eItems[i].optional, eItems + i, asnArr + asnIdx);
             if (ret != BSL_SUCCESS) {
                 return ret;
@@ -1106,8 +1145,9 @@ static void EncodeInt(BSL_ASN1_Buffer *asn, uint32_t encodeLen, uint8_t *encode,
     *offset += encodeLen;
 }
 
-static void EncodeContent(BSL_ASN1_Buffer *asn, uint32_t encodeLen, uint8_t *encode, uint32_t *offset)
+static void EncodeContent(const BSL_ASN1_EncodeItem *item, uint32_t encodeLen, uint8_t *encode, uint32_t *offset)
 {
+    BSL_ASN1_Buffer *asn = item->asn;
     switch (asn->tag) {
         case BSL_ASN1_TAG_BOOLEAN:
             EncodeBool((bool *)asn->buff, encode, offset);
@@ -1124,16 +1164,19 @@ static void EncodeContent(BSL_ASN1_Buffer *asn, uint32_t encodeLen, uint8_t *enc
             EncodeTime((BSL_TIME *)(uintptr_t)asn->buff, asn->tag, encode, offset);
             return;
         case BSL_ASN1_TAG_BMPSTRING:
+            if (item->rawBmpString) {
+                break;
+            }
             EncodeBMPString(asn->buff, asn->len, encode, offset);
             return;
         case BSL_ASN1_TAG_T61STRING:
             EncodeT61String(asn->buff, asn->len, encode, offset);
             return;
         default:
-            memcpy(encode + *offset, asn->buff, encodeLen);
-            *offset += encodeLen;
-            return;
+            break;
     }
+    memcpy(encode + *offset, asn->buff, encodeLen);
+    *offset += encodeLen;
 }
 
 static void EncodeItem(BSL_ASN1_EncodeItem *eItems, uint32_t itemNum, uint8_t *encode)
@@ -1155,7 +1198,7 @@ static void EncodeItem(BSL_ASN1_EncodeItem *eItems, uint32_t itemNum, uint8_t *e
         EncodeLength(eItems[i].lenOctetNum, contentOctetNum, encode, &offset);
         /* content */
         if (contentOctetNum != 0 && eItems[i].asn != NULL && eItems[i].asn->len != 0) {
-            EncodeContent(eItems[i].asn, contentOctetNum, encode, &offset);
+            EncodeContent(&eItems[i], contentOctetNum, encode, &offset);
         }
     }
 }
@@ -1241,16 +1284,6 @@ static int32_t CheckBslTime(BSL_ASN1_Buffer *asn)
     return BSL_SUCCESS;
 }
 
-static int32_t CheckBMPString(const BSL_ASN1_Buffer *asn)
-{
-    for (uint32_t i = 0; i < asn->len; i++) {
-        if (asn->buff[i] > 127) { // max ascii 127.
-            return BSL_INVALID_ARG;
-        }
-    }
-    return BSL_SUCCESS;
-}
-
 static int32_t CheckAsn(BSL_ASN1_Buffer *asn)
 {
     switch (asn->tag) {
@@ -1266,8 +1299,6 @@ static int32_t CheckAsn(BSL_ASN1_Buffer *asn)
         case BSL_ASN1_TAG_UTCTIME:
         case BSL_ASN1_TAG_GENERALIZEDTIME:
             return CheckBslTime(asn);
-        case BSL_ASN1_TAG_BMPSTRING:
-            return CheckBMPString(asn);
         default:
             return BSL_SUCCESS;
     }
@@ -1469,20 +1500,6 @@ int32_t BSL_ASN1_GetEncodeLen(uint32_t contentLen, uint32_t *encodeLen)
 
     *encodeLen = 1 + lenOctetNum + contentLen;
     return BSL_SUCCESS;
-}
-
-static bool IsUnicodeScalarValue(uint32_t codePoint)
-{
-    /* Unicode code space range: U+0000 .. U+10FFFF */
-    if (codePoint > 0x10FFFFU) {
-        return false;
-    }
-    /* UTF-16 surrogate code point range: 0xD800 .. 0xDFFF
-       These values are NOT valid Unicode scalar values */
-    if (codePoint >= 0xD800U && codePoint <= 0xDFFFU) {
-        return false;
-    }
-    return true;
 }
 
 typedef struct {

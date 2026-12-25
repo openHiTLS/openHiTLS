@@ -16,7 +16,11 @@
 
 /* BEGIN_HEADER */
 #include <stdio.h>
+#include <string.h>
 #include "test.h"
+#include "stub_utils.h"
+#include "crypt_eal_rand.h"
+#include "bsl_asn1.h"
 #include "bsl_uio.h"
 #include "bsl_types.h"
 #include "bsl_errno.h"
@@ -277,5 +281,66 @@ void UT_HITLS_APP_X509_EmptyExtensionName_TC001(void)
 EXIT:
     AppPrintErrorUioUnInit();
     remove("./x509-empty-ext.out");
+}
+/* END_CASE */
+
+STUB_DEFINE_RET3(int32_t, CRYPT_EAL_RandbytesEx, CRYPT_EAL_LibCtx *, uint8_t *, uint32_t);
+
+static int32_t StubSerialRand(CRYPT_EAL_LibCtx *libCtx, uint8_t *buf, uint32_t len)
+{
+    const uint8_t serial[20] = {0x81};
+    if (libCtx != NULL || len != sizeof(serial)) {
+        real_CRYPT_EAL_RandbytesEx_func_t randBytes = get_real_CRYPT_EAL_RandbytesEx();
+        return randBytes == NULL ? HITLS_APP_CRYPTO_FAIL : randBytes(libCtx, buf, len);
+    }
+    STUB_RESTORE(CRYPT_EAL_RandbytesEx);
+    memcpy(buf, serial, sizeof(serial));
+    return CRYPT_SUCCESS;
+}
+
+/**
+ * @test   UT_HITLS_APP_X509_RandomSerial_TC001
+ * @title  Test the DER length of a randomly generated serial number.
+ * @brief  Verify that clearing the high bit avoids a leading zero in the DER INTEGER.
+ */
+/* BEGIN_CASE */
+void UT_HITLS_APP_X509_RandomSerial_TC001(void)
+{
+    char *argv[] = {"x509",
+                     "-req",
+                     "-in",
+                     "../testdata/cert/asn1/print/rsa_pss.root.csr",
+                     "-signkey",
+                     "../testdata/cert/asn1/print/rsa_pss.root.key",
+                     "-outform",
+                     "DER",
+                     "-out",
+                     "./x509-rand-serial.crt"};
+    BSL_Buffer encode = {0};
+    ASSERT_EQ(AppPrintErrorUioInit(stderr), HITLS_APP_SUCCESS);
+    STUB_REPLACE(CRYPT_EAL_RandbytesEx, StubSerialRand);
+    ASSERT_EQ(HITLS_X509Main(sizeof(argv) / sizeof(argv[0]), argv), HITLS_APP_SUCCESS);
+    ASSERT_EQ(BSL_SAL_ReadFile("./x509-rand-serial.crt", &encode.data, &encode.dataLen), BSL_SUCCESS);
+
+    uint8_t *p = encode.data;
+    uint8_t seq = BSL_ASN1_TAG_CONSTRUCTED | BSL_ASN1_TAG_SEQUENCE;
+    uint32_t certLen, tbsLen, serialLen;
+    ASSERT_EQ(BSL_ASN1_DecodeTagLen(seq, &p, &encode.dataLen, &certLen), BSL_SUCCESS);
+    ASSERT_EQ(BSL_ASN1_DecodeTagLen(seq, &p, &certLen, &tbsLen), BSL_SUCCESS);
+    if (tbsLen > 0 && *p == 0xA0) {
+        uint32_t versionLen;
+        ASSERT_EQ(BSL_ASN1_DecodeTagLen(0xA0, &p, &tbsLen, &versionLen), BSL_SUCCESS);
+        p += versionLen;
+        tbsLen -= versionLen;
+    }
+    ASSERT_EQ(BSL_ASN1_DecodeTagLen(BSL_ASN1_TAG_INTEGER, &p, &tbsLen, &serialLen), BSL_SUCCESS);
+    uint8_t expected[20] = {0x01};
+    ASSERT_COMPARE("serial number", p, serialLen, expected, sizeof(expected));
+
+EXIT:
+    STUB_RESTORE(CRYPT_EAL_RandbytesEx);
+    BSL_SAL_Free(encode.data);
+    AppPrintErrorUioUnInit();
+    remove("./x509-rand-serial.crt");
 }
 /* END_CASE */

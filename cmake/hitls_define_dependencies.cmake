@@ -75,6 +75,9 @@ hitls_define_dependency(HITLS_BSL_OBJ_DEFAULT           DEPS HITLS_BSL_OBJ)
 hitls_define_dependency(HITLS_BSL_OBJ_CUSTOM            DEPS HITLS_BSL_OBJ HITLS_BSL_HASH)
 hitls_define_dependency(HITLS_BSL_PARAMS            DEPS HITLS_BSL HITLS_BSL_SAL HITLS_BSL_LIST)
 hitls_define_dependency(HITLS_BSL_PEM               DEPS HITLS_BSL HITLS_BSL_SAL HITLS_BSL_BASE64)
+hitls_define_dependency(HITLS_BSL_PEM_ENCRYPTED
+    DEPS HITLS_BSL_PEM HITLS_CRYPTO_KEY_DECODE HITLS_CRYPTO_EAL HITLS_CRYPTO_MD5 HITLS_CRYPTO_CIPHER
+)
 hitls_define_dependency(HITLS_BSL_PRINT             DEPS HITLS_BSL HITLS_BSL_SAL HITLS_BSL_UIO_PLT)
 hitls_define_dependency(HITLS_BSL_TLV               DEPS HITLS_BSL HITLS_BSL_SAL)
 hitls_define_dependency(HITLS_BSL_UI                DEPS HITLS_BSL HITLS_BSL_SAL HITLS_BSL_SAL_FILE)

@@ -376,6 +376,52 @@ bool BSL_DateTimeCheck(const BSL_TIME *dateTime)
     return BslYearMonthDayCheck(dateTime) && BslHourMinSecCheck(dateTime);
 }
 
+#if defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN) || defined(HITLS_BSL_SAL_WINDOWS)
+/* Proleptic Gregorian calendar: days of a 400-year cycle and the day number of
+ * 0000-03-01 relative to the Unix epoch. */
+#define BSL_DAYS_PER_400_YEARS       146097
+#define BSL_DAYS_PER_100_YEARS       36524
+#define BSL_DAYS_PER_4_YEARS         1460
+#define BSL_DAYS_0000_03_01_TO_EPOCH 719468
+
+int32_t SAL_TIME_UtcTimeToDateConvert(int64_t utcTime, BSL_TIME *sysTime)
+{
+    /* Compute the calendar date directly to avoid platform time_t range limits. */
+    int64_t days = utcTime / BSL_TIME_SECS_PER_DAY;
+    int64_t secOfDay = utcTime % BSL_TIME_SECS_PER_DAY;
+    if (secOfDay < 0) {
+        secOfDay += BSL_TIME_SECS_PER_DAY;
+        days--;
+    }
+
+    /* Count from 0000-03-01 so that the leap day is the last day of a (shifted) year. */
+    int64_t shifted = days + BSL_DAYS_0000_03_01_TO_EPOCH;
+    int64_t era = ((shifted >= 0) ? shifted : shifted - (BSL_DAYS_PER_400_YEARS - 1)) / BSL_DAYS_PER_400_YEARS;
+    uint32_t dayOfEra = (uint32_t)(shifted - era * BSL_DAYS_PER_400_YEARS);
+    uint32_t yearOfEra = (dayOfEra - dayOfEra / BSL_DAYS_PER_4_YEARS + dayOfEra / BSL_DAYS_PER_100_YEARS -
+                          dayOfEra / (BSL_DAYS_PER_400_YEARS - 1)) /
+                         BSL_TIME_DAY_PER_NONLEAP_YEAR;
+    uint32_t dayOfYear = dayOfEra - (BSL_TIME_DAY_PER_NONLEAP_YEAR * yearOfEra + yearOfEra / 4 - yearOfEra / 100);
+    uint32_t shiftedMonth = (5 * dayOfYear + 2) / 153; /* 0 is March, 11 is February */
+    uint32_t day = dayOfYear - (153 * shiftedMonth + 2) / 5 + 1;
+    uint32_t month = (shiftedMonth < 10) ? shiftedMonth + 3 : shiftedMonth - 9;
+    int64_t year = (int64_t)yearOfEra + era * 400 + ((month <= 2) ? 1 : 0);
+    if (year < 0 || year > UINT16_MAX) {
+        return BSL_SAL_TIME_BAD_PARAM;
+    }
+
+    sysTime->year = (uint16_t)year;
+    sysTime->month = (uint8_t)month;
+    sysTime->day = (uint8_t)day;
+    sysTime->hour = (uint8_t)(secOfDay / 3600);
+    sysTime->minute = (uint8_t)((secOfDay % 3600) / 60);
+    sysTime->second = (uint8_t)(secOfDay % 60);
+    sysTime->millSec = 0U;
+    sysTime->microSec = 0U;
+    return BSL_SUCCESS;
+}
+#endif
+
 int32_t BSL_SAL_UtcTimeToDateConvert(int64_t utcTime, BSL_TIME *sysTime)
 {
     if (sysTime == NULL || utcTime > BSL_UTCTIME_MAX) {

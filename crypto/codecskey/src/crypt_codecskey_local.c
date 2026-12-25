@@ -2798,6 +2798,16 @@ static int32_t CheckEncodeParam(const CRYPT_EncodeParam *encodeParam)
         BSL_ERR_PUSH_ERROR(CRYPT_ERR_ALGID);
         return CRYPT_ERR_ALGID;
     }
+    /* The PBES2 encoder does not store AEAD authentication tags. */
+    uint32_t isAead = 0;
+    int32_t ret = CRYPT_EAL_CipherGetInfo(pkcsParam->symId, CRYPT_INFO_IS_AEAD, &isAead);
+    if (ret != CRYPT_SUCCESS) {
+        return ret;
+    }
+    if (isAead != 0) {
+        BSL_ERR_PUSH_ERROR(CRYPT_ENCODE_NO_SUPPORT_TYPE);
+        return CRYPT_ENCODE_NO_SUPPORT_TYPE;
+    }
     return CRYPT_SUCCESS;
 }
 
@@ -2877,7 +2887,6 @@ int32_t EncodePk8EncPriKeyBuff(CRYPT_EAL_LibCtx *libCtx, const char *attrName, C
     /* EncAlgid */
     int32_t ret = CheckEncodeParam(encodeParam);
     if (ret != CRYPT_SUCCESS) {
-        BSL_ERR_PUSH_ERROR(ret);
         return ret;
     }
     CRYPT_Pbkdf2Param *pkcs8Param = (CRYPT_Pbkdf2Param *)encodeParam->param;
@@ -3214,16 +3223,10 @@ int32_t CRYPT_EAL_ParseAsn1PKCS7EncryptedData(CRYPT_EAL_LibCtx *libCtx, const ch
 static int32_t EncodePKCS7EncryptedContentInfo(CRYPT_EAL_LibCtx *libCtx, const char *attrName, BSL_Buffer *data,
     const CRYPT_EncodeParam *encodeParam, BSL_Buffer *encode)
 {
-    /* EncAlgid */
-    int32_t ret = CheckEncodeParam(encodeParam);
-    if (ret != CRYPT_SUCCESS) {
-        BSL_ERR_PUSH_ERROR(ret);
-        return ret;
-    }
     CRYPT_Pbkdf2Param *pkcs7Param = (CRYPT_Pbkdf2Param *)encodeParam->param;
     BSL_ASN1_Buffer asn1[CRYPT_PKCS_ENCPRIKEY_MAX] = {0};
 
-    ret = CRYPT_ENCODE_PkcsEncryptedBuff(libCtx, attrName, pkcs7Param, data, asn1);
+    int32_t ret = CRYPT_ENCODE_PkcsEncryptedBuff(libCtx, attrName, pkcs7Param, data, asn1);
     if (ret != CRYPT_SUCCESS) {
         BSL_ERR_PUSH_ERROR(ret);
         return ret;
@@ -3265,8 +3268,12 @@ int32_t CRYPT_EAL_EncodePKCS7EncryptDataBuff(CRYPT_EAL_LibCtx *libCtx, const cha
         BSL_ERR_PUSH_ERROR(CRYPT_NULL_INPUT);
         return CRYPT_NULL_INPUT;
     }
+    int32_t ret = CheckEncodeParam(encodeParam);
+    if (ret != CRYPT_SUCCESS) {
+        return ret;
+    }
     BSL_Buffer contentInfo = {0};
-    int32_t ret = EncodePKCS7EncryptedContentInfo(libCtx, attrName, data, encodeParam, &contentInfo);
+    ret = EncodePKCS7EncryptedContentInfo(libCtx, attrName, data, encodeParam, &contentInfo);
     if (ret != CRYPT_SUCCESS) {
         BSL_ERR_PUSH_ERROR(ret);
         return ret;

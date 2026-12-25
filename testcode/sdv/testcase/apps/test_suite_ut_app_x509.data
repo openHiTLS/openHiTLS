@@ -354,3 +354,6 @@ UT_HITLS_APP_X509_StateReset_TC001
 
 Ignore an empty first extension list and later extension options
 UT_HITLS_APP_X509_EmptyExtensionName_TC001
+
+Random serial number must stay within 20 octets in DER encoding (RFC 5280 4.1.2.2)
+UT_HITLS_APP_X509_RandomSerial_TC001

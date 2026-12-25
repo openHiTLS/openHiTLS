@@ -36,12 +36,6 @@
 #define WIN_NS_PER_SEC                1000000000ULL
 #define WIN_SLEEP_MAX_MS              0xFFFFFFFEUL /* 0xFFFFFFFF is INFINITE */
 
-/* Proleptic Gregorian calendar: days of a 400-year cycle and the day number of
- * 0000-03-01 relative to the Unix epoch. */
-#define WIN_DAYS_PER_400_YEARS       146097
-#define WIN_DAYS_PER_100_YEARS       36524
-#define WIN_DAYS_PER_4_YEARS         1460
-#define WIN_DAYS_0000_03_01_TO_EPOCH 719468
 #define WIN_ASCTIME_LEN              26 /* "Sun Jan  1 00:00:00 1970\n" and the terminator */
 
 int64_t SAL_TIME_GetSysTime(void)
@@ -84,44 +78,6 @@ int32_t SAL_TIME_SysTimeGet(BSL_TIME *sysTime)
     }
 
     return ret;
-}
-
-int32_t SAL_TIME_UtcTimeToDateConvert(int64_t utcTime, BSL_TIME *sysTime)
-{
-    /* The gmtime family of the Windows C runtime rejects times before 1970, which are
-     * valid here, so the civil date is computed directly. */
-    int64_t days = utcTime / BSL_TIME_SECS_PER_DAY;
-    int64_t secOfDay = utcTime % BSL_TIME_SECS_PER_DAY;
-    if (secOfDay < 0) {
-        secOfDay += BSL_TIME_SECS_PER_DAY;
-        days--;
-    }
-
-    /* Count from 0000-03-01 so that the leap day is the last day of a (shifted) year. */
-    int64_t shifted = days + WIN_DAYS_0000_03_01_TO_EPOCH;
-    int64_t era = ((shifted >= 0) ? shifted : shifted - (WIN_DAYS_PER_400_YEARS - 1)) / WIN_DAYS_PER_400_YEARS;
-    uint32_t dayOfEra = (uint32_t)(shifted - era * WIN_DAYS_PER_400_YEARS);
-    uint32_t yearOfEra = (dayOfEra - dayOfEra / WIN_DAYS_PER_4_YEARS + dayOfEra / WIN_DAYS_PER_100_YEARS -
-                          dayOfEra / (WIN_DAYS_PER_400_YEARS - 1)) /
-                         BSL_TIME_DAY_PER_NONLEAP_YEAR;
-    uint32_t dayOfYear = dayOfEra - (BSL_TIME_DAY_PER_NONLEAP_YEAR * yearOfEra + yearOfEra / 4 - yearOfEra / 100);
-    uint32_t shiftedMonth = (5 * dayOfYear + 2) / 153; /* 0 is March, 11 is February */
-    uint32_t day = dayOfYear - (153 * shiftedMonth + 2) / 5 + 1;
-    uint32_t month = (shiftedMonth < 10) ? shiftedMonth + 3 : shiftedMonth - 9;
-    int64_t year = (int64_t)yearOfEra + era * 400 + ((month <= 2) ? 1 : 0);
-    if (year < 0 || year > UINT16_MAX) {
-        return BSL_SAL_TIME_BAD_PARAM;
-    }
-
-    sysTime->year = (uint16_t)year;
-    sysTime->month = (uint8_t)month;
-    sysTime->day = (uint8_t)day;
-    sysTime->hour = (uint8_t)(secOfDay / 3600);
-    sysTime->minute = (uint8_t)((secOfDay % 3600) / 60);
-    sysTime->second = (uint8_t)(secOfDay % 60);
-    sysTime->millSec = 0U;
-    sysTime->microSec = 0U;
-    return BSL_SUCCESS;
 }
 
 void SAL_TIME_Sleep(uint32_t time)
