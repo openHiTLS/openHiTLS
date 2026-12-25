@@ -22,6 +22,9 @@ UT_HITLS_APP_MAC_NormalOpt_TC001:"mac -name hmac_sha256 -key 123456 -in ../testd
 normal mac with hexkey
 UT_HITLS_APP_MAC_NormalOpt_TC001:"mac -name hmac_sha256 -hexkey 0x313233343536 -in ../testdata/apps/mac/test.txt -out mac_out.out":"mac_out.out":"f959b969e71d0f3778b6265a2b06a032c9ac9dd20b51d33a7adc700a3e5df20b"
 
+normal mac with hexkey containing leading zero bytes
+UT_HITLS_APP_MAC_NormalOpt_TC001:"mac -name hmac_sha256 -hexkey 0x00313233343536 -in ../testdata/apps/mac/test.txt -out mac_out.out":"mac_out.out":"20ff0bc320c96a0a98a91971ce8207aa1b1c00b421c88e3f0bbe54533a0d8dd7"
+
 normal CBC-SM4
 UT_HITLS_APP_MAC_NormalOpt_TC001:"mac -name sm4_cbc_mac -hexkey 0x35390bae65be0105132142c864b013db -in ../testdata/apps/mac/test.txt -out mac_out.out":"mac_out.out":"19cb130d3019744a2fc427f4bc2c90f4"
 

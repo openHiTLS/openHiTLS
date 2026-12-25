@@ -106,6 +106,8 @@ Common CMake parameters are as follows:
 | `HITLS_PLATFORM_BITS` | Manually specify the platform bit width (auto-detected by default). | `cmake .. -DHITLS_PLATFORM_BITS=64` |
 | `HITLS_PLATFORM_INT128` | Manually specify whether 128-bit integer is supported (enabled by default). | `cmake .. -DHITLS_PLATFORM_INT128=OFF` |
 
+> **Note:** `HITLS_ASM_X8664` (and `HITLS_ASM` when it auto-detects x86_64) requires a CPU supporting AVX, AVX2, BMI1, BMI2, AES-NI, MOVBE, and SSE2, i.e. Intel Haswell (4th-generation Core) or later, or a CPU with equivalent instruction support. On older CPUs, `CRYPT_EAL_Init(CRYPT_EAL_INIT_ALL)` fails and returns `CRYPT_EAL_ERR_DRBG_INIT_FAIL` (the assembly capability check also records `CRYPT_EAL_ALG_ASM_NOT_SUPPORT` on the error stack); subsequent calls to `CRYPT_EAL_MdNewCtx`, `CRYPT_EAL_CipherNewCtx`, etc. return NULL with `CRYPT_EAL_ALG_ASM_NOT_SUPPORT` as the last error code. The build may also fail if the toolchain assembler does not support the required instruction set. `HITLS_ASM_X8664_AVX512` additionally requires AVX-512 support from both the CPU and the OS. This version has no runtime CPU check for AVX-512: on machines without AVX-512, ChaCha20 and Poly1305 terminate the process with an illegal instruction error rather than returning an error code, so use it only on machines confirmed to support AVX-512.
+
 #### 3.1.1 Common Configuration Commands
 
 ```bash

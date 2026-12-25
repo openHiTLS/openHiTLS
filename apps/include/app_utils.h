@@ -264,19 +264,21 @@ int32_t HITLS_APP_PrintText(const BSL_Buffer *csrBuf, const char *outFileName);
  * @brief Parse hexadecimal string to byte array (with optional "0x" prefix support)
  *
  * @param hexStr        [IN] Hexadecimal string (e.g., "0x1a2b" or "1a2b")
- * @param expectPrefix  [IN] Whether to expect "0x" prefix (true: must have "0x", false: no prefix)
- * @param bytes         [OUT] Allocated byte array (caller must free)
- * @param bytesLen      [OUT] Length of byte array
+ * @param expectPrefix     [IN] Whether to expect "0x" prefix (true: must have "0x", false: no prefix)
+ * @param skipLeadingZeros [IN] Whether to skip leading '0' characters (e.g. for numeric values)
+ * @param bytes            [OUT] Allocated byte array (caller must free)
+ * @param bytesLen         [OUT] Length of byte array
  *
  * @retval HITLS_APP_SUCCESS on success
  * @retval HITLS_APP_OPT_VALUE_INVALID if format is invalid
  * @retval HITLS_APP_MEM_ALLOC_FAIL if memory allocation fails
  *
  * @note This function allocates memory internally. Caller must free the returned bytes.
- * @note Leading zeros are automatically skipped.
+ * @note Set skipLeadingZeros to false when leading zero bytes are significant (keys, passwords, salts).
  * @note Odd-length hex strings are handled by prepending '0'.
  */
-int32_t HITLS_APP_ParseHex(const char *hexStr, bool expectPrefix, uint8_t **bytes, uint32_t *bytesLen);
+int32_t HITLS_APP_ParseHex(const char *hexStr, bool expectPrefix, bool skipLeadingZeros,
+    uint8_t **bytes, uint32_t *bytesLen);
 
 CRYPT_EAL_PkeyCtx *HITLS_APP_GenRsaPkeyCtx(uint32_t bits);
 

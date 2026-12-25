@@ -40,6 +40,9 @@ UT_HITLS_APP_KDF_InvalidOpt_TC001:"kdf -mac hmac_sha256 -pass 123456 -salt abcde
 normal pbkdf2 with hexpass/hexsalt
 UT_HITLS_APP_KDF_NormalOpt_TC001:"kdf -mac hmac_sha1 -hexpass 0x70617373776f7264 -hexsalt 0x73616c74 -keylen 20 -out ./kdf.out -iter 1 pbkdf2":"./kdf.out":"0c60c80f961f0e71f3a9b524af6012062fe037a6"
 
+normal pbkdf2 with hexpass/hexsalt containing leading zero bytes
+UT_HITLS_APP_KDF_NormalOpt_TC001:"kdf -mac hmac_sha1 -hexpass 0x0070617373776f7264 -hexsalt 0x0073616c74 -keylen 20 -out ./kdf.out -iter 1 pbkdf2":"./kdf.out":"c0fcb6cce8580029ead90f6da3989afc3e4c8bb1"
+
 normal pbkdf2
 UT_HITLS_APP_KDF_NormalOpt_TC001:"kdf -mac hmac_sha256 -pass 123456 -salt abcdef -keylen 32 -out ./kdf.out -iter 1000 pbkdf2":"./kdf.out":"91d1b0b6b1a8b67396d878f5a2b4b844387672ce358039d5caad1350e96a14f9"
 

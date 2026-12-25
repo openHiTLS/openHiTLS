@@ -318,7 +318,7 @@ static int32_t KdfParsePass(KdfOpt *kdfOpt, uint8_t **pass, uint32_t *passLen)
         *passLen = (uint32_t)len;
         *pass = (uint8_t *)kdfOpt->pass;
     } else {
-        int32_t ret = HITLS_APP_ParseHex(kdfOpt->hexPass, true, pass, passLen);
+        int32_t ret = HITLS_APP_ParseHex(kdfOpt->hexPass, true, false, pass, passLen);
         if (ret != HITLS_APP_SUCCESS) {
             AppPrintError("kdf:Invalid hexpass input.\n");
             return ret;
@@ -338,7 +338,7 @@ static int32_t KdfParseSalt(KdfOpt *kdfOpt, uint8_t **salt, uint32_t *saltLen)
         *saltLen = (uint32_t)len;
         *salt = (uint8_t *)kdfOpt->salt;
     } else {
-        int32_t ret = HITLS_APP_ParseHex(kdfOpt->hexSalt, true, salt, saltLen);
+        int32_t ret = HITLS_APP_ParseHex(kdfOpt->hexSalt, true, false, salt, saltLen);
         if (ret != HITLS_APP_SUCCESS) {
             AppPrintError("kdf:Invalid salt: %s.\n", kdfOpt->hexSalt);
             return ret;

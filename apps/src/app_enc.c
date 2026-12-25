@@ -797,21 +797,22 @@ static int32_t ParseHeaderPrefix(EncCmdOpt *encOpt, uint32_t *offset)
         AppPrintError("enc: Cipher ID is %d, cipher ID read from file is %d.\n", encOpt->cipherId, rCipherId);
         return HITLS_APP_INFO_CMP_FAIL;
     }
-    encOpt->keySet->saltLen = ReadUint32Be(encOpt->decBuf + *offset);
+    uint32_t saltLen = ReadUint32Be(encOpt->decBuf + *offset);
     *offset += HITLS_APP_ENC_U32_SIZE;
-    if (encOpt->keySet->saltLen != REC_SALT_LEN) {
-        AppPrintError("enc: Salt length is error, Salt length read from file is %u.\n", encOpt->keySet->saltLen);
+    if (saltLen != REC_SALT_LEN) {
+        AppPrintError("enc: Salt length is error, Salt length read from file is %u.\n", saltLen);
         return HITLS_APP_INFO_CMP_FAIL;
     }
-    if (*offset + encOpt->keySet->saltLen > encOpt->decBufLen) {
+    if (*offset + saltLen > encOpt->decBufLen) {
         AppPrintError("enc: Invalid salt length.\n");
         return HITLS_APP_ENCODE_FAIL;
     }
-    if (AppCopyData(encOpt->keySet->salt, encOpt->keySet->saltLen,
-        encOpt->decBuf + *offset, encOpt->keySet->saltLen) != HITLS_APP_SUCCESS) {
+    if (AppCopyData(encOpt->keySet->salt, saltLen,
+        encOpt->decBuf + *offset, saltLen) != HITLS_APP_SUCCESS) {
         return HITLS_APP_COPY_ARGS_FAILED;
     }
-    *offset += encOpt->keySet->saltLen;
+    encOpt->keySet->saltLen = saltLen;
+    *offset += saltLen;
     if (*offset + HITLS_APP_ENC_U32_SIZE > encOpt->decBufLen) {
         AppPrintError("enc: Invalid input length.\n");
         return HITLS_APP_ENCODE_FAIL;

@@ -25,6 +25,7 @@
 #include "app_help.h"
 #include "app_print.h"
 #include "app_opt.h"
+#include "app_list.h"
 #include "app_utils.h"
 #include "app_provider.h"
 #include "bsl_uio.h"
@@ -378,6 +379,51 @@ EXIT:
     (void)unsetenv("HITLS_APP_TEST_MISSING_ENC_PASSWD");
     (void)remove("env_pass_enc_tmpfile");
     (void)remove("env_pass_dec_tmpfile");
+    AppUninit();
+    return;
+}
+/* END_CASE */
+
+/**
+ * @test UT_HITLS_APP_ENC_TC008
+ * @spec  -
+ * @title  Test enc decryption rejects invalid salt length in header without polluting the context
+ */
+/* BEGIN_CASE */
+void UT_HITLS_APP_ENC_TC008(void)
+{
+    char inFile[] = "enc_bad_salt_infile";
+    char outFile[] = "enc_bad_salt_outfile";
+    char *argv[] = {"enc", "-dec", "-cipher", "aes128_cbc", "-in", inFile,
+        "-pass", "pass:12345678", "-out", outFile};
+    int32_t cipherId = HITLS_APP_GetCidByName("aes128_cbc", HITLS_APP_LIST_OPT_CIPHER_ALG);
+    ASSERT_TRUE(cipherId >= 0);
+    uint8_t header[64] = {0};
+    header[3] = 1;
+    header[4] = (uint8_t)((uint32_t)cipherId >> 24);
+    header[5] = (uint8_t)((uint32_t)cipherId >> 16);
+    header[6] = (uint8_t)((uint32_t)cipherId >> 8);
+    header[7] = (uint8_t)cipherId;
+    header[8] = 0xFF;
+    header[9] = 0xFF;
+    header[10] = 0xFF;
+    header[11] = 0xFF;
+
+    FILE *fp = fopen(inFile, "wb");
+    ASSERT_NE(fp, NULL);
+    ASSERT_EQ(fwrite(header, 1, sizeof(header), fp), sizeof(header));
+    ASSERT_EQ(fclose(fp), 0);
+    fp = NULL;
+
+    ASSERT_EQ(AppInit(), HITLS_APP_SUCCESS);
+    ASSERT_EQ(HITLS_EncMain((int)(sizeof(argv) / sizeof(argv[0])), argv), HITLS_APP_INFO_CMP_FAIL);
+
+EXIT:
+    if (fp != NULL) {
+        (void)fclose(fp);
+    }
+    (void)remove(inFile);
+    (void)remove(outFile);
     AppUninit();
     return;
 }

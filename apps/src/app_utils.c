@@ -1109,7 +1109,8 @@ CRYPT_EAL_PkeyCtx *HITLS_APP_GenRsaPkeyCtx(uint32_t bits)
     return pkey;
 }
 
-int32_t HITLS_APP_ParseHex(const char *hexStr, bool expectPrefix, uint8_t **bytes, uint32_t *bytesLen)
+int32_t HITLS_APP_ParseHex(const char *hexStr, bool expectPrefix, bool skipLeadingZeros,
+    uint8_t **bytes, uint32_t *bytesLen)
 {
     if (hexStr == NULL || bytes == NULL || bytesLen == NULL) {
         AppPrintError("Invalid input parameters.\n");
@@ -1126,12 +1127,13 @@ int32_t HITLS_APP_ParseHex(const char *hexStr, bool expectPrefix, uint8_t **byte
         num += prefixLen;
     }
     uint32_t hexLen = strlen(num);
-    // Skip the preceding zeros.
-    for (uint32_t i = 0; i < hexLen; ++i) {
-        if (num[i] != '0' && (i + 1) != hexLen) {
-            num += i;
-            hexLen -= i;
-            break;
+    if (skipLeadingZeros) {
+        for (uint32_t i = 0; i < hexLen; ++i) {
+            if (num[i] != '0' && (i + 1) != hexLen) {
+                num += i;
+                hexLen -= i;
+                break;
+            }
         }
     }
     *bytesLen = (hexLen + 1) / APP_HEX_TO_BYTE;
