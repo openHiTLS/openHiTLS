@@ -197,6 +197,14 @@ set(HITLS_SHARED_LINKER_FLAGS "${_hitls_shared_link_flags_list}" CACHE STRING
 set(HITLS_EXE_LINKER_FLAGS "${_hitls_exe_link_flags_list}" CACHE STRING
     "Linker flags applied only to HiTLS executable targets via target_link_options.")
 
+if(HITLS_COMPILE_CONFIG_FILE)
+    get_filename_component(_abs_compile_path "${HITLS_COMPILE_CONFIG_FILE}" ABSOLUTE)
+    include("${_abs_compile_path}"   RESULT_VARIABLE _compile_file)
+    if(NOT _compile_file)
+        message(FATAL_ERROR "Cannot load HITLS_COMPILE_CONFIG_FILE: ${_abs_compile_path}")
+    endif()
+endif()
+
 # Allow users to add or remove compile options via cache variables.
 set(_HITLS_COMPILE_OPTIONS_DEL "" CACHE STRING "Compile options to remove from defaults (optional)")
 if(_HITLS_COMPILE_OPTIONS_DEL)

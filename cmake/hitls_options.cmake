@@ -45,6 +45,8 @@ option(HITLS_SKIP_CONFIG_CHECK "Skip configuration checks for unsatisfied depend
 
 # preset profile (full, iso19790, none)
 set(HITLS_BUILD_PROFILE       "full" CACHE STRING "Build profile (full, iso19790, none)")
+set(HITLS_FEATURE_CONFIG_FILE "" CACHE STRING "Feature configuration file (absolute or relative to the source root)")
+set(HITLS_COMPILE_CONFIG_FILE "" CACHE STRING "Compile and link options file (absolute or relative to the source root)")
 
 # Compile/link options (Will be initialized in hitls_compile_options.cmake)
 set(HITLS_COMPILE_OPTIONS     "" CACHE STRING "Compile options applied to all HiTLS targets (via add_compile_options).")

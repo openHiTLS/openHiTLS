@@ -87,6 +87,8 @@ Common CMake parameters are as follows:
 | **CMake Parameter** | **Description** | **Example** |
 | ------------- | ------------ | -------- |
 | `HITLS_BUILD_PROFILE` | Use a build profile. Options: `full`, `iso19790`, `none`. The `none` profile skips built-in preset loading and uses explicitly supplied feature flags. | `cmake .. -DHITLS_BUILD_PROFILE=full` |
+| `HITLS_FEATURE_CONFIG_FILE` | Replaces the built-in profile on initial configuration. After editing or switching feature files, use a new build directory or clear the CMake cache, then configure again with this option. | `-DHITLS_FEATURE_CONFIG_FILE=feature_config.cmake` |
+| `HITLS_COMPILE_CONFIG_FILE` | Compile and link options file | `-DHITLS_COMPILE_CONFIG_FILE=compile_config.cmake` |
 | `HITLS_BSL` / `HITLS_CRYPTO` / `HITLS_TLS` / `HITLS_PKI` / `HITLS_AUTH` | Enable or disable the corresponding component (ON/OFF). | `cmake .. -DHITLS_TLS=OFF` |
 | `HITLS_CRYPTO_<ALGO>` | Enable or disable a specific algorithm feature. Refer to [Feature Description](./4_Configuration%20guide.md#1-Feature-Description). | `cmake .. -DHITLS_CRYPTO_SHA256=ON` |
 | `HITLS_BUILD_STATIC` | Build static libraries (ON by default). | `cmake .. -DHITLS_BUILD_STATIC=ON` |
@@ -99,8 +101,8 @@ Common CMake parameters are as follows:
 | `HITLS_ASM_ARMV7` | Enable ARMv7 assembly optimizations. | `cmake .. -DHITLS_ASM_ARMV7=ON` |
 | `HITLS_ASM_X8664_AVX512` | Enable x86_64 AVX512 assembly optimizations. Enabling this automatically enables `HITLS_ASM_X8664` as the fallback optimization for features where AVX512 is not yet implemented. | `cmake .. -DHITLS_ASM_X8664_AVX512=ON` |
 | `HITLS_COMPILE_OPTIONS` | Override compile options completely (semicolon-separated CMake list). | `cmake .. -DHITLS_COMPILE_OPTIONS="-O0;-g"` |
-| `HITLS_SHARED_LINK_FLAGS` | Override shared library link flags completely (semicolon-separated CMake list). | `cmake .. -DHITLS_SHARED_LINK_FLAGS="-shared;-Wl,-z,now"` |
-| `HITLS_EXE_LINK_FLAGS` | Override executable link flags completely (semicolon-separated CMake list). | `cmake .. -DHITLS_EXE_LINK_FLAGS="-pie;-Wl,-z,now"` |
+| `HITLS_SHARED_LINKER_FLAGS` | Override shared library link flags completely (semicolon-separated CMake list). | `cmake .. -DHITLS_SHARED_LINKER_FLAGS="-shared;-Wl,-z,now"` |
+| `HITLS_EXE_LINKER_FLAGS` | Override executable link flags completely (semicolon-separated CMake list). | `cmake .. -DHITLS_EXE_LINKER_FLAGS="-pie;-Wl,-z,now"` |
 | `HITLS_BUILD_GEN_INFO` | Generate build information files (macros.txt, sources.txt, include_dirs.txt). | `cmake .. -DHITLS_BUILD_GEN_INFO=ON` |
 | `HITLS_PLATFORM_ENDIAN` | Manually specify the endianness (auto-detected by default). | `cmake .. -DHITLS_PLATFORM_ENDIAN=little` |
 | `HITLS_PLATFORM_BITS` | Manually specify the platform bit width (auto-detected by default). | `cmake .. -DHITLS_PLATFORM_BITS=64` |
@@ -148,10 +150,10 @@ cmake .. -DHITLS_BUILD_PROFILE=full -DHITLS_ASM_X8664=ON
 cmake .. -DHITLS_COMPILE_OPTIONS="-O0;-g"
 
 # Override shared library link flags
-cmake .. -DHITLS_SHARED_LINK_FLAGS="-shared;-Wl,-z,now"
+cmake .. -DHITLS_SHARED_LINKER_FLAGS="-shared;-Wl,-z,now"
 
 # Override executable link flags
-cmake .. -DHITLS_EXE_LINK_FLAGS="-pie;-Wl,-z,now"
+cmake .. -DHITLS_EXE_LINKER_FLAGS="-pie;-Wl,-z,now"
 
 # Append compile flags
 cmake .. -DCMAKE_C_FLAGS="-O0 -g"
@@ -166,6 +168,15 @@ cmake .. -DCMAKE_BUILD_TYPE=Debug/Release/RelWithDebInfo/MinSizeRel
 #     set(HITLS_COMPILE_OPTIONS  "-O0;-g" CACHE STRING "" FORCE)
 #     set(HITLS_PRESET_LOADED    ON CACHE BOOL "" FORCE) # must be included to mark preset as loaded
 cmake .. -C ../path/to/your_feature_config.cmake
+
+# Load separate feature and compile settings from the source root
+# feature_config.cmake
+#   set(HITLS_CRYPTO_SHA256 ON CACHE BOOL "" FORCE)
+# compile_config.cmake
+#   set(HITLS_COMPILE_OPTIONS -O2 -Wall -fstack-protector-strong)
+#   set(HITLS_SHARED_LINKER_FLAGS -Wl,-z,relro -Wl,-z,now)
+cmake .. -DHITLS_FEATURE_CONFIG_FILE=feature_config.cmake \
+         -DHITLS_COMPILE_CONFIG_FILE=compile_config.cmake
 ```
 
 **Default CA directory**

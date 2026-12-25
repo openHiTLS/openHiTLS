@@ -14,18 +14,9 @@
 
 include_guard(GLOBAL)
 
-# Save user -D flags before preset loading (to restore after)
-get_cmake_property(_all_cache_vars CACHE_VARIABLES)
-
-# Check if a preset has already been loaded (e.g., via -C option)
-# If HITLS_PRESET_LOADED is already set by a preset file (via -C), skip default profile loading
 if(NOT HITLS_PRESET_LOADED)
-    # No preset has been loaded yet, use the default build profile unless the user selected one explicitly.
-    if(NOT HITLS_BUILD_PROFILE)
-        set(HITLS_BUILD_PROFILE "full" CACHE STRING "Build profile")
-    endif()
-    set(HITLS_PRESET_LOADED ON CACHE BOOL "" FORCE)
-
+    # Save user -D flags before preset loading (to restore after)
+    get_cmake_property(_all_cache_vars CACHE_VARIABLES)
     set(_user_overrides "")
     foreach(_var ${_all_cache_vars})
         if("${_var}" MATCHES "^HITLS_" AND NOT "${_var}" STREQUAL "HITLS_BUILD_PROFILE" AND NOT "${_var}" STREQUAL "HITLS_PRESET_LOADED")
@@ -36,9 +27,18 @@ if(NOT HITLS_PRESET_LOADED)
         endif()
     endforeach()
 
-    if(HITLS_BUILD_PROFILE STREQUAL "none")
+    if(HITLS_FEATURE_CONFIG_FILE)
+        include("${HITLS_FEATURE_CONFIG_FILE}" OPTIONAL RESULT_VARIABLE _feature_file)
+        if(NOT _feature_file)
+            message(FATAL_ERROR "Cannot load HITLS_FEATURE_CONFIG_FILE: ${HITLS_FEATURE_CONFIG_FILE}")
+        endif()
+        set(HITLS_BUILD_PROFILE "none" CACHE STRING "Build profile" FORCE)
+    elseif(HITLS_BUILD_PROFILE STREQUAL "none")
         message(STATUS "Using manual build profile: none")
     else()
+        if(NOT HITLS_BUILD_PROFILE)
+            set(HITLS_BUILD_PROFILE "full" CACHE STRING "Build profile")
+        endif()
         set(_profile_file "${CMAKE_CURRENT_LIST_DIR}/presets/${HITLS_BUILD_PROFILE}.cmake")
         if(EXISTS "${_profile_file}")
             message(STATUS "Loading default build profile: ${HITLS_BUILD_PROFILE}")
@@ -48,6 +48,7 @@ if(NOT HITLS_PRESET_LOADED)
                 "Available profiles: full, iso19790, none")
         endif()
     endif()
+    set(HITLS_PRESET_LOADED ON CACHE BOOL "" FORCE)
 
     # Restore user -D flags (priority over preset)
     foreach(_var ${_user_overrides})
