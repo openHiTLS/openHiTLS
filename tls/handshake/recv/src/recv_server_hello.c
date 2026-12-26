@@ -1132,17 +1132,15 @@ static int32_t CheckDowngradeRandom(TLS_Ctx *ctx, const ServerHelloMsg *serverHe
         BSL_ERR_PUSH_ERROR(HITLS_MSG_HANDLE_UNSUPPORT_VERSION);
         return HITLS_MSG_HANDLE_UNSUPPORT_VERSION;
     }
-
-    return HITLS_SUCCESS;
 #else
     (void)serverHello;
     (void)negotiatedVersion;
-    BSL_LOG_BINLOG_FIXLEN(BINLOG_ID15286, BSL_LOG_LEVEL_ERR, BSL_LOG_BINLOG_TYPE_RUN,
-        "server hello without supported versions.", 0, 0, 0, 0);
+#endif /* HITLS_TLS_PROTO_TLS_BASIC */
+    BSL_LOG_BINLOG_FIXLEN(BINLOG_ID15424, BSL_LOG_LEVEL_ERR, BSL_LOG_BINLOG_TYPE_RUN,
+        "server hello without supported_versions carries legacy version 0x%04x.", serverHello->version, 0, 0, 0);
     ctx->method.sendAlert(ctx, ALERT_LEVEL_FATAL, ALERT_PROTOCOL_VERSION);
     BSL_ERR_PUSH_ERROR(HITLS_MSG_HANDLE_UNSUPPORT_VERSION);
     return HITLS_MSG_HANDLE_UNSUPPORT_VERSION;
-#endif /* HITLS_TLS_PROTO_TLS_BASIC */
 }
 static int32_t GetNegotiatedVersion(TLS_Ctx *ctx, const ServerHelloMsg *serverHello, uint16_t *negotiatedVersion)
 {

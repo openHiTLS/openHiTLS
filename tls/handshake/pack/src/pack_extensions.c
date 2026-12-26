@@ -1483,7 +1483,7 @@ static int32_t PackServerExtensions(const TLS_Ctx *ctx, PackPacket *pkt)
 #endif
 #ifdef HITLS_TLS_FEATURE_ALPN
         { .exMsgType = HS_EX_TYPE_APP_LAYER_PROTOCOLS,
-          .needPack = (negoInfo->alpnSelected != NULL
+          .needPack = (negoInfo->alpnSelected != NULL && !negoInfo->isRenegotiation
 #if defined(HITLS_TLS_PROTO_TLS13_FAMILY)
             && !isTls13
 #endif

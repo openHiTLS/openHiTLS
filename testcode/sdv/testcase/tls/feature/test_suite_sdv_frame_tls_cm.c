@@ -55,6 +55,8 @@
 #include <time.h>
 #include "bsl_err_internal.h"
 #include "simulate_io.h"
+#include "frame_msg.h"
+#include "alert.h"
 /* END_HEADER */
 
 /* @
@@ -820,6 +822,52 @@ void HITLS_clear_SDV_23_1_0_007(void)
         ASSERT_EQ(count, 0);
     }
 EXIT:
+    FRAME_FreeLink(client);
+    FRAME_FreeLink(server);
+    HITLS_CFG_FreeConfig(config);
+}
+/* END_CASE */
+
+/**
+ * @test SDV_TLS13_SH_LEGACY_VERSION_FUNC_TC001
+ * @precon The client offers TLS 1.3.
+ * @brief Receive an invalid legacy_version without supported_versions in ServerHello.
+ * @expect The client sends a fatal protocol_version alert.
+ */
+/* BEGIN_CASE */
+void SDV_TLS13_SH_LEGACY_VERSION_FUNC_TC001(int tls13Only, int legacyVersion)
+{
+    FRAME_Init();
+    FRAME_LinkObj *client = NULL;
+    FRAME_LinkObj *server = NULL;
+    FRAME_Msg msg = {0};
+    FRAME_Type type = { .versionType = HITLS_VERSION_TLS13, .recordType = REC_TYPE_HANDSHAKE,
+        .handshakeType = SERVER_HELLO, .keyExType = HITLS_KEY_EXCH_ECDHE };
+    HITLS_Config *config = tls13Only ? HITLS_CFG_NewTLS13Config() : HITLS_CFG_NewTLSConfig();
+    ASSERT_TRUE(config != NULL);
+    client = FRAME_CreateLink(config, BSL_UIO_TCP);
+    server = FRAME_CreateLink(config, BSL_UIO_TCP);
+    ASSERT_TRUE(client != NULL && server != NULL);
+    ASSERT_EQ(FRAME_CreateConnection(client, server, true, TRY_RECV_SERVER_HELLO), HITLS_SUCCESS);
+
+    FrameUioUserData *io = BSL_UIO_GetUserData(client->io);
+    uint32_t parsedLen = 0;
+    ASSERT_EQ(FRAME_ParseMsg(&type, io->recMsg.msg, io->recMsg.len, &msg, &parsedLen), HITLS_SUCCESS);
+    FRAME_ServerHelloMsg *hello = &msg.body.hsMsg.body.serverHello;
+    hello->version.data = (uint16_t)legacyVersion;
+    hello->supportedVersion.exState = MISSING_FIELD;
+    hello->keyShare.exState = MISSING_FIELD;
+    io->recMsg.len = 0;
+    ASSERT_EQ(FRAME_PackMsg(&type, &msg, io->recMsg.msg, sizeof(io->recMsg.msg), &io->recMsg.len), HITLS_SUCCESS);
+
+    ASSERT_EQ(HITLS_Connect(client->ssl), HITLS_MSG_HANDLE_UNSUPPORT_VERSION);
+    ALERT_Info info = {0};
+    ALERT_GetInfo(client->ssl, &info);
+    ASSERT_EQ(info.flag, ALERT_FLAG_SEND);
+    ASSERT_EQ(info.level, ALERT_LEVEL_FATAL);
+    ASSERT_EQ(info.description, ALERT_PROTOCOL_VERSION);
+EXIT:
+    FRAME_CleanMsg(&type, &msg);
     FRAME_FreeLink(client);
     FRAME_FreeLink(server);
     HITLS_CFG_FreeConfig(config);
