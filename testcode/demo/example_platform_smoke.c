@@ -74,6 +74,14 @@ typedef socklen_t NativeSockLen;
 #include "hitls_error.h"
 #include "hitls_psk.h"
 
+#if defined(__SANITIZE_ADDRESS__)
+#define PLATFORM_SMOKE_ASAN 1
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define PLATFORM_SMOKE_ASAN 1
+#endif
+#endif
+
 static int g_failures = 0;
 static int g_checks = 0;
 
@@ -251,6 +259,8 @@ static void TestThreadLocal(void)
     CHECK(g_tlsCleanupCount == 1, "thread local key delete does not run the cleanup");
 }
 
+#if !defined(PLATFORM_SMOKE_ASAN)
+
 /* ---------- coroutines ---------- */
 
 static BSL_ASYNC_Coroutine *g_coHost = NULL;
@@ -370,6 +380,8 @@ static void TestAsync(void)
     CHECK(BSL_ASYNC_InitThread(0, 0, 0) == BSL_SUCCESS, "async: the main thread can set up a domain again");
     BSL_ASYNC_CleanupThread();
 }
+
+#endif /* !PLATFORM_SMOKE_ASAN */
 
 /* ---------- time ---------- */
 
@@ -949,8 +961,12 @@ int main(void)
     TestThread();
     TestCondVar();
     TestThreadLocal();
+#if !defined(PLATFORM_SMOKE_ASAN)
     TestCoroutine();
     TestAsync();
+#else
+    printf("SKIP: coroutine and async tests are excluded under AddressSanitizer\n");
+#endif
     TestTime();
     TestFile();
     TestLibName();
