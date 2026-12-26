@@ -982,9 +982,9 @@ int32_t Tls13ClientRecvHelloRetryRequestProcess(TLS_Ctx *ctx, const HS_Msg *msg)
 
     return HS_ChangeState(ctx, TRY_SEND_CLIENT_HELLO);
 }
-#ifdef HITLS_TLS_PROTO_TLS_BASIC
 static int32_t CheckDowngradeRandom(TLS_Ctx *ctx, const ServerHelloMsg *serverHello, uint16_t *negotiatedVersion)
 {
+#ifdef HITLS_TLS_PROTO_TLS_BASIC
     const uint8_t *downgradeArr = NULL;
     uint32_t downgradeArrLen = 0;
 
@@ -1001,10 +1001,16 @@ static int32_t CheckDowngradeRandom(TLS_Ctx *ctx, const ServerHelloMsg *serverHe
         BSL_ERR_PUSH_ERROR(HITLS_MSG_HANDLE_UNSUPPORT_VERSION);
         return HITLS_MSG_HANDLE_UNSUPPORT_VERSION;
     }
-
-    return HITLS_SUCCESS;
-}
+#else
+    (void)serverHello;
+    (void)negotiatedVersion;
 #endif /* HITLS_TLS_PROTO_TLS_BASIC */
+    BSL_LOG_BINLOG_FIXLEN(BINLOG_ID15424, BSL_LOG_LEVEL_ERR, BSL_LOG_BINLOG_TYPE_RUN,
+        "server hello without supported_versions carries legacy version 0x%04x.", serverHello->version, 0, 0, 0);
+    ctx->method.sendAlert(ctx, ALERT_LEVEL_FATAL, ALERT_PROTOCOL_VERSION);
+    BSL_ERR_PUSH_ERROR(HITLS_MSG_HANDLE_UNSUPPORT_VERSION);
+    return HITLS_MSG_HANDLE_UNSUPPORT_VERSION;
+}
 static int32_t GetNegotiatedVersion(TLS_Ctx *ctx, const ServerHelloMsg *serverHello, uint16_t *negotiatedVersion)
 {
     /* As a client that supports TLS1.3, if the received server hello message does not contain the supported version

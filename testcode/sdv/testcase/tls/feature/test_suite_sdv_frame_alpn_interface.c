@@ -30,6 +30,7 @@
 #include "hitls.h"
 #include "frame_tls.h"
 #include "cert_callback.h"
+#include "hitls_alpn.h"
 /* END_HEADER */
 
 /* UserData structure transferred from the server to the alpnCb callback */
@@ -295,3 +296,63 @@ EXIT:
 }
 /* END_CASE */
 
+/**
+ * @test SDV_TLS12_ALPN_RENEGOTIATION_FUNC_TC001
+ * @precon Both peers support TLS 1.2 renegotiation.
+ * @brief Renegotiate after selecting ALPN in the initial handshake.
+ * @expect Both peers omit ALPN and retain the selected protocol.
+ */
+/* BEGIN_CASE */
+void SDV_TLS12_ALPN_RENEGOTIATION_FUNC_TC001(int clientInitiated)
+{
+#if !defined(HITLS_TLS_PROTO_TLS12) || !defined(HITLS_TLS_FEATURE_RENEGOTIATION)
+    (void)clientInitiated;
+    SKIP_TEST();
+#else
+    FRAME_Init();
+    RegDefaultMemCallback();
+    FRAME_LinkObj *client = NULL;
+    FRAME_LinkObj *server = NULL;
+    HITLS_Config *config = HITLS_CFG_NewTLS12Config();
+    ASSERT_TRUE(config != NULL);
+    ASSERT_EQ(ConfigAlpn(config, "spdy", true), HITLS_SUCCESS);
+    ASSERT_EQ(ConfigAlpn(config, "spdy", false), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_CFG_SetRenegotiationSupport(config, true), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_CFG_SetClientRenegotiateSupport(config, true), HITLS_SUCCESS);
+    client = FRAME_CreateLink(config, BSL_UIO_TCP);
+    server = FRAME_CreateLink(config, BSL_UIO_TCP);
+    ASSERT_TRUE(client != NULL && server != NULL);
+    ASSERT_EQ(FRAME_CreateConnection(client, server, true, HS_STATE_BUTT), HITLS_SUCCESS);
+
+    uint8_t *selected = NULL;
+    uint32_t selectedLen = 0;
+    ASSERT_EQ(HITLS_GetSelectedAlpnProto(client->ssl, &selected, &selectedLen), HITLS_SUCCESS);
+    ASSERT_COMPARE("initial ALPN", selected, selectedLen, "spdy", 4);
+    if (clientInitiated) {
+        ASSERT_EQ(HITLS_Renegotiate(client->ssl), HITLS_SUCCESS);
+        ASSERT_EQ(FRAME_CreateRenegotiationState(client, server, true, TRY_RECV_SERVER_HELLO), HITLS_SUCCESS);
+        ASSERT_TRUE(client->ssl->hsCtx != NULL && server->ssl->hsCtx != NULL);
+        ASSERT_TRUE(!client->ssl->hsCtx->extFlag.haveAlpn);
+        ASSERT_TRUE(!server->ssl->hsCtx->extFlag.haveAlpn);
+        ASSERT_EQ(FRAME_CreateRenegotiation(client, server), HITLS_SUCCESS);
+    } else {
+        ASSERT_EQ(HITLS_Renegotiate(server->ssl), HITLS_SUCCESS);
+        ASSERT_EQ(FRAME_CreateRenegotiationServer(server, client), HITLS_SUCCESS);
+    }
+
+    HITLS_Ctx *peers[] = {client->ssl, server->ssl};
+    for (size_t i = 0; i < sizeof(peers) / sizeof(peers[0]); i++) {
+        uint32_t count = 0;
+        ASSERT_EQ(HITLS_ClearRenegotiationNum(peers[i], &count), HITLS_SUCCESS);
+        ASSERT_EQ(count, 1);
+        ASSERT_EQ(HITLS_GetSelectedAlpnProto(peers[i], &selected, &selectedLen), HITLS_SUCCESS);
+        ASSERT_COMPARE("ALPN after renegotiation", selected, selectedLen, "spdy", 4);
+    }
+
+EXIT:
+    FRAME_FreeLink(client);
+    FRAME_FreeLink(server);
+    HITLS_CFG_FreeConfig(config);
+#endif
+}
+/* END_CASE */
