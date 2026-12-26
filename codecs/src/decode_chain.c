@@ -109,6 +109,16 @@ void CRYPT_DECODE_PoolFreeCtx(CRYPT_DECODER_PoolCtx *poolCtx)
     BSL_SAL_Free(poolCtx);
 }
 
+static void ResetDecoderPool(CRYPT_DECODER_PoolCtx *poolCtx)
+{
+    if (poolCtx->decoderPath != NULL) {
+        BSL_LIST_DeleteAll(poolCtx->decoderPath, (BSL_LIST_PFUNC_FREE)FreeDecoderNode);
+    }
+    if (poolCtx->decoders != NULL) {
+        BSL_LIST_DeleteAll(poolCtx->decoders, (BSL_LIST_PFUNC_FREE)CRYPT_DECODE_Free);
+    }
+}
+
 static int32_t SetDecodeType(void *val, int32_t valLen, const char **targetValue)
 {
     if (valLen <= 0 || valLen > MAX_CRYPT_DECODE_FORMAT_TYPE_SIZE) {
@@ -460,6 +470,7 @@ int32_t CRYPT_DECODE_PoolDecode(CRYPT_DECODER_PoolCtx *poolCtx, const BSL_Param 
         BSL_ERR_PUSH_ERROR(CRYPT_INVALID_ARG);
         return CRYPT_INVALID_ARG;
     }
+    ResetDecoderPool(poolCtx);
     int32_t ret = CRYPT_DECODE_ProviderProcessAll(poolCtx->libCtx, CollectDecoder, poolCtx);
     if (ret != CRYPT_SUCCESS) {
         return ret;

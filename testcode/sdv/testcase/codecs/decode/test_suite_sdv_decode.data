@@ -45,3 +45,6 @@ SDV_CRYPT_DECODE_CHAIN_BACKTRACK_TC001
 
 Decoder chain skips a decoder occupied on the active path
 SDV_CRYPT_DECODE_CHAIN_ACTIVE_REUSE_TC001
+
+Decoder pool resets state between repeated PoolDecode calls
+SDV_CRYPT_DECODE_POOL_REUSE_TC001
