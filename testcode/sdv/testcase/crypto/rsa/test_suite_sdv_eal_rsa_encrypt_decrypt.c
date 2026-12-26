@@ -21,6 +21,15 @@
 #include "crypt_params_key.h"
 #include "crypt_local_types.h"
 #include "crypt_rsa.h"
+
+#if defined(HITLS_CT_VALIDATION)
+#include <valgrind/memcheck.h>
+#define HITLS_CT_SECRET_MARK(ptr, len) VALGRIND_MAKE_MEM_UNDEFINED((ptr), (len))
+#define HITLS_CT_SECRET_UNMARK(ptr, len) VALGRIND_MAKE_MEM_DEFINED((ptr), (len))
+#else
+#define HITLS_CT_SECRET_MARK(ptr, len) ((void)0)
+#define HITLS_CT_SECRET_UNMARK(ptr, len) ((void)0)
+#endif
 /* END_HEADER */
 
 STUB_DEFINE_RET6(int32_t, CRYPT_CalcHash, void *, const EAL_MdMethod *, const CRYPT_ConstData *, uint32_t, uint8_t *, uint32_t *);
@@ -932,6 +941,56 @@ EXIT:
 }
 /* END_CASE */
 
+/**
+ * @precon RSA OAEP with SHA-256.
+ * @brief Decode a secret encoded block into a prefilled output buffer.
+ * @expect Only a valid message changes the output, and only up to its length.
+ */
+/* BEGIN_CASE */
+void SDV_CRYPTO_RSA_VERIFY_OAEP_OUTPUT_TC001(int msgLen, int capacity)
+{
+#if !defined(HITLS_CRYPTO_SHA256) || !defined(HITLS_CRYPTO_RSAES_OAEP) || \
+    !defined(HITLS_CRYPTO_RSA_ENCRYPT) || !defined(HITLS_CRYPTO_RSA_DECRYPT)
+    (void)msgLen;
+    (void)capacity;
+    SKIP_TEST();
+#else
+    CRYPT_MD_AlgId hashId = CRYPT_MD_SHA256;
+    BSL_Param params[] = {
+        {CRYPT_PARAM_RSA_MD_ID, BSL_PARAM_TYPE_INT32, &hashId, sizeof(hashId), 0},
+        {CRYPT_PARAM_RSA_MGF1_ID, BSL_PARAM_TYPE_INT32, &hashId, sizeof(hashId), 0},
+        BSL_PARAM_END};
+    uint8_t block[128];
+    uint8_t msg[62] = {1, 0, 2, 3};
+    uint8_t out[64];
+    uint32_t outLen = capacity;
+    memset(out, 0xa5, sizeof(out));
+    TestMemInit();
+    CRYPT_RSA_Ctx *ctx = CRYPT_RSA_NewCtx();
+    ASSERT_TRUE(ctx != NULL);
+    ASSERT_EQ(CRYPT_RSA_Ctrl(ctx, CRYPT_CTRL_SET_RSA_RSAES_OAEP, params, 0), CRYPT_SUCCESS);
+    STUB_REPLACE(CRYPT_RandEx, RandFuncEx);
+    ASSERT_EQ(CRYPT_RSA_SetPkcs1Oaep(ctx, msg, msgLen, block, sizeof(block)), CRYPT_SUCCESS);
+    HITLS_CT_SECRET_MARK(block, sizeof(block));
+    int32_t ret = CRYPT_RSA_VerifyPkcs1Oaep(&ctx->pad.para.oaep, block, sizeof(block), NULL, 0, out, &outLen);
+    HITLS_CT_SECRET_UNMARK(block, sizeof(block));
+    HITLS_CT_SECRET_UNMARK(&ret, sizeof(ret));
+    HITLS_CT_SECRET_UNMARK(&outLen, sizeof(outLen));
+    HITLS_CT_SECRET_UNMARK(out, sizeof(out));
+    ASSERT_EQ(ret, msgLen <= capacity ? CRYPT_SUCCESS : CRYPT_RSA_NOR_VERIFY_FAIL);
+    ASSERT_EQ(outLen, msgLen <= capacity ? msgLen : capacity);
+    uint32_t written = ret == CRYPT_SUCCESS ? outLen : 0;
+    ASSERT_EQ(memcmp(out, msg, written), 0);
+    for (uint32_t i = written; i < sizeof(out); i++) {
+        ASSERT_EQ(out[i], 0xa5);
+    }
+EXIT:
+    STUB_RESTORE(CRYPT_RandEx);
+    CRYPT_RSA_FreeCtx(ctx);
+#endif
+}
+/* END_CASE */
+
 /* BEGIN_CASE */
 void SDV_CRYPTO_RSA_VERIFY_PKCSV15_TYPE2_TLS_BOUNDARY_TC001(void)
 {
@@ -1021,15 +1080,24 @@ void SDV_CRYPTO_RSA_VERIFY_PKCSV15_TYPE2_BOUNDARY_TC001(void)
     memcpy(tooLongIn + 11, expected, sizeof(expected));
     tooLongIn[16] = 6;
 
-    /* The decoder zero-fills the whole covered output range (the caller's
-     * input capacity), so the sentinel survives only past that range. */
-    outLen = sizeof(out);
-    memset(out, 0xa5, sizeof(out));
-    ASSERT_EQ(CRYPT_RSA_VerifyPkcsV15Type2(validIn, sizeof(validIn), out, &outLen), CRYPT_SUCCESS);
-    ASSERT_EQ(outLen, sizeof(expected));
-    ASSERT_EQ(memcmp(out, expected, sizeof(expected)), 0);
-    for (uint32_t i = outLen; i < sizeof(out); i++) {
-        ASSERT_EQ(out[i], 0);
+    /* Move the separator from the minimum padding boundary to the end of the block. */
+    for (uint32_t skip = 0; skip <= sizeof(expected); skip++) {
+        memset(validIn + 10, 0xff, skip);
+        validIn[10 + skip] = 0;
+        outLen = sizeof(out);
+        memset(out, 0xa5, sizeof(out));
+        HITLS_CT_SECRET_MARK(validIn, sizeof(validIn));
+        int32_t ret = CRYPT_RSA_VerifyPkcsV15Type2(validIn, sizeof(validIn), out, &outLen);
+        HITLS_CT_SECRET_UNMARK(validIn, sizeof(validIn));
+        HITLS_CT_SECRET_UNMARK(&ret, sizeof(ret));
+        HITLS_CT_SECRET_UNMARK(&outLen, sizeof(outLen));
+        HITLS_CT_SECRET_UNMARK(out, sizeof(out));
+        ASSERT_EQ(ret, CRYPT_SUCCESS);
+        ASSERT_EQ(outLen, sizeof(expected) - skip);
+        ASSERT_EQ(memcmp(out, expected + skip, outLen), 0);
+        for (uint32_t i = outLen; i < sizeof(out); i++) {
+            ASSERT_EQ(out[i], 0);
+        }
     }
 
     /* On failure the capacity is preserved and the covered range is zeroed. */

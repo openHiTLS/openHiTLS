@@ -568,6 +568,21 @@ int32_t CRYPT_RSA_UnPackPkcsV15Type1(CRYPT_MD_AlgId mdId, const uint8_t *emMsg, 
 #endif // HITLS_CRYPTO_RSA_RECOVER
 #endif // HITLS_CRYPTO_RSA_EMSA_PKCSV15
 
+#if defined(HITLS_CRYPTO_RSA_DECRYPT) && (defined(HITLS_CRYPTO_RSAES_OAEP) || \
+    defined(HITLS_CRYPTO_RSAES_PKCSV15) || defined(HITLS_CRYPTO_RSAES_PKCSV15_TLS))
+/* Move the last msgLen bytes to the front. Only len is public. */
+static void RsaAlignMessage(uint8_t *buf, uint32_t len, uint32_t msgLen)
+{
+    uint32_t shift = len - msgLen;
+    for (uint32_t step = 1; step != 0 && step < len; step <<= 1) {
+        uint32_t mask = ~Uint32ConstTimeIsZero(shift & step);
+        for (uint32_t i = 0; i < len - step; i++) {
+            buf[i] ^= (uint8_t)(mask & (buf[i + step] ^ buf[i]));
+        }
+    }
+}
+#endif
+
 #ifdef HITLS_CRYPTO_RSAES_OAEP
 #ifdef HITLS_CRYPTO_RSA_ENCRYPT
 static int32_t OaepSetLengthCheck(uint32_t outLen, uint32_t inLen, uint32_t hashLen)
@@ -824,21 +839,17 @@ static int32_t OaepVerifyHashMaskDB(void *provCtx, const EAL_MdMethod *hashMetho
     }
     // if hashVal == lHash, valid = 0xFFFFFFFF, else valid = 0
     *valid &= ConstTimeMemcmp(dbMaskData->data, hashVal, hashLen);
-    uint32_t firstFind = 0;
-    uint32_t index = 0;
-    // Scan from end of lHash to end of DB
+    uint32_t looking = RSA_MASK;
+    uint32_t foundOne = 0;
+    *offset = dbMaskData->len;
     for (uint32_t i = hashLen; i < dbMaskData->len; i++) {
-        // if data != 0x00, return 0xFFFFFFFF
-        uint32_t notZero = ~Uint32ConstTimeIsZero(dbMaskData->data[i]);
-        firstFind = Uint32ConstTimeIsZero(index);
-        index = Uint32ConstTimeSelect(firstFind, notZero & i, index);
+        uint8_t byte = dbMaskData->data[i];
+        uint32_t isZero = Uint32ConstTimeIsZero(byte);
+        foundOne |= looking & Uint32ConstTimeEqual(byte, 1);
+        *offset = Uint32ConstTimeSelect(looking & ~isZero, i + 1, *offset);
+        looking &= isZero;
     }
-    *valid &= ~Uint32ConstTimeIsZero(index);
-    // if len >= dbMaskData->len, return 0.
-    *valid &= Uint32ConstTimeLt(index, dbMaskData->len);
-    // if index == 0, return err.
-    *valid &= Uint32ConstTimeEqual(dbMaskData->data[index], 0x01);
-    *offset = index + 1; // point to the message.
+    *valid &= foundOne;
     return CRYPT_SUCCESS;
 }
 
@@ -858,8 +869,9 @@ int32_t CRYPT_RSA_VerifyPkcs1Oaep(RSA_PadingPara *pad, const uint8_t *in, uint32
     int32_t ret;
     uint32_t offset = 0;
     uint8_t seedMask[HASH_MAX_MDSIZE];
-    uint32_t copyMask;
-    uint32_t copyLen;
+    uint32_t msgSize;
+    uint32_t windowLen;
+    uint8_t *window;
     CRYPT_Data seedData = { (uint8_t *)(uintptr_t)seedMask, HASH_MAX_MDSIZE };
     CRYPT_Data paramData = { (uint8_t *)(uintptr_t)param, paramLen };
     CRYPT_Data inData = { (uint8_t *)(uintptr_t)in, inLen };
@@ -886,15 +898,17 @@ int32_t CRYPT_RSA_VerifyPkcs1Oaep(RSA_PadingPara *pad, const uint8_t *in, uint32
     GOTO_ERR_IF_EX(OaepVerifyHashMaskDB(pad->mdProvCtx, &pad->mdMeth, &paramData, &dbMaskData, hashLen, &offset,
         &valid), ret);
 
-    // find Min(msgLen, maskedDBLen - offset), to do copy of const time.
-    copyMask = Uint32ConstTimeGe(*msgLen, maskedDBLen - offset);
-    valid &= copyMask; // if msg len is not enough, valid = 0
-    copyLen = Uint32ConstTimeSelect(copyMask, maskedDBLen - offset, *msgLen);
-    for (uint32_t i = 0; i < copyLen; i++) {
-        uint8_t byte = maskDB[offset + i];
-        msg[i] = Uint8ConstTimeSelect(valid, byte, msg[i]);
+    msgSize = (maskedDBLen - offset) & valid;
+    valid &= Uint32ConstTimeGe(*msgLen, msgSize);
+    windowLen = maskedDBLen - hashLen - 1;
+    windowLen = *msgLen < windowLen ? *msgLen : windowLen;
+    window = maskDB + (maskedDBLen - windowLen);
+    RsaAlignMessage(window, windowLen, valid & msgSize);
+    for (uint32_t i = 0; i < windowLen; i++) {
+        uint32_t mask = valid & Uint32ConstTimeLt(i, msgSize);
+        msg[i] = Uint8ConstTimeSelect(mask, window[i], msg[i]);
     }
-    *msgLen = Uint32ConstTimeSelect(valid, maskedDBLen - offset, *msgLen);
+    *msgLen = Uint32ConstTimeSelect(valid, msgSize, *msgLen);
     ret = Uint32ConstTimeIsZero(valid) & CRYPT_RSA_NOR_VERIFY_FAIL;
 ERR:
     BSL_SAL_CleanseData(maskDB, maskedDBLen);
@@ -979,10 +993,22 @@ int32_t CRYPT_RSA_VerifyPkcsV15Type2(const uint8_t *in, uint32_t inLen, uint8_t 
     zeroIndex++;
     uint32_t secretLen = inLen - zeroIndex;
     valid &= ~(Uint32ConstTimeGt(secretLen, *outLen));
-    for (uint32_t i = 0; i < masterSecretLen; i++) {
-        uint32_t mask = valid & Uint32ConstTimeLt(i, secretLen);
-        uint32_t inIndex = Uint32ConstTimeSelect(mask, zeroIndex + i, 0);
-        out[i] = Uint8ConstTimeSelect(mask, in[inIndex], 0);
+
+    /* Any message that fits must be in this public suffix. Stage only message bytes in out. */
+    uint32_t maxLen = inLen > 11 ? inLen - 11 : 0;
+    uint32_t windowLen = masterSecretLen < maxLen ? masterSecretLen : maxLen;
+    const uint8_t *window = in + (inLen - windowLen);
+    uint32_t msgSize = valid & secretLen;
+    for (uint32_t i = 0; i < windowLen; i++) {
+        uint32_t mask = Uint32ConstTimeGe(i, windowLen - msgSize);
+        out[i] = Uint8ConstTimeSelect(mask, window[i], 0);
+    }
+    RsaAlignMessage(out, windowLen, msgSize);
+    for (uint32_t i = 0; i < windowLen; i++) {
+        out[i] &= Uint32ConstTimeGe(msgSize, i + 1);
+    }
+    if (masterSecretLen > windowLen) {
+        (void)memset_s(out + windowLen, masterSecretLen - windowLen, 0, masterSecretLen - windowLen);
     }
     *outLen = Uint32ConstTimeSelect(valid, secretLen, masterSecretLen);
 
