@@ -176,21 +176,24 @@ int32_t CRYPT_EAL_KdfCopyCtx(CRYPT_EAL_KdfCtx *to, const CRYPT_EAL_KdfCtx *from)
         EAL_ERR_REPORT(CRYPT_EVENT_ERR, CRYPT_ALGO_KDF, CRYPT_KDF_MAX, CRYPT_NULL_INPUT);
         return CRYPT_NULL_INPUT;
     }
-    if (to->data != NULL) {
-        if (to->method.freeCtx == NULL) {
-            EAL_ERR_REPORT(CRYPT_EVENT_ERR, CRYPT_ALGO_KDF, from->id, CRYPT_INVALID_ARG);
-            return CRYPT_INVALID_ARG;
-        }
-        to->method.freeCtx(to->data);
-        to->data = NULL;
+    if (to == from) {
+        EAL_ERR_REPORT(CRYPT_EVENT_ERR, CRYPT_ALGO_KDF, from->id, CRYPT_INVALID_ARG);
+        return CRYPT_INVALID_ARG;
     }
-    void *newData = from->method.dupCtx(from->data);
-    if (newData == NULL) {
+    if (to->data != NULL && to->method.freeCtx == NULL) {
+        EAL_ERR_REPORT(CRYPT_EVENT_ERR, CRYPT_ALGO_KDF, from->id, CRYPT_INVALID_ARG);
+        return CRYPT_INVALID_ARG;
+    }
+    CRYPT_EAL_KdfCtx tmp = *from;
+    tmp.data = from->method.dupCtx(from->data);
+    if (tmp.data == NULL) {
         EAL_ERR_REPORT(CRYPT_EVENT_ERR, CRYPT_ALGO_KDF, from->id, CRYPT_MEM_ALLOC_FAIL);
         return CRYPT_MEM_ALLOC_FAIL;
     }
-    memcpy(to, from, sizeof(CRYPT_EAL_KdfCTX));
-    to->data = newData;
+    if (to->data != NULL) {
+        to->method.freeCtx(to->data);
+    }
+    *to = tmp;
     return CRYPT_SUCCESS;
 }
 

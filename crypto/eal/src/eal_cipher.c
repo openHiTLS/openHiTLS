@@ -449,22 +449,25 @@ int32_t CRYPT_EAL_CipherCopyCtx(CRYPT_EAL_CipherCtx *to, const CRYPT_EAL_CipherC
         EAL_ERR_REPORT(CRYPT_EVENT_ERR, CRYPT_ALGO_CIPHER, CRYPT_CIPHER_MAX, CRYPT_NULL_INPUT);
         return CRYPT_NULL_INPUT;
     }
-
-    if (to->ctx != NULL) {
-        if (to->method.freeCtx == NULL) {
-            EAL_ERR_REPORT(CRYPT_EVENT_ERR, CRYPT_ALGO_CIPHER, from->id, CRYPT_INVALID_ARG);
-            return CRYPT_INVALID_ARG;
-        }
-        to->method.freeCtx(to->ctx);
-        to->ctx = NULL;
+    if (to == from) {
+        EAL_ERR_REPORT(CRYPT_EVENT_ERR, CRYPT_ALGO_CIPHER, from->id, CRYPT_INVALID_ARG);
+        return CRYPT_INVALID_ARG;
     }
-    void *ctx = from->method.dupCtx(from->ctx);
-    if (ctx == NULL) {
+
+    if (to->ctx != NULL && to->method.freeCtx == NULL) {
+        EAL_ERR_REPORT(CRYPT_EVENT_ERR, CRYPT_ALGO_CIPHER, from->id, CRYPT_INVALID_ARG);
+        return CRYPT_INVALID_ARG;
+    }
+    CRYPT_EAL_CipherCtx tmp = *from;
+    tmp.ctx = from->method.dupCtx(from->ctx);
+    if (tmp.ctx == NULL) {
         EAL_ERR_REPORT(CRYPT_EVENT_ERR, CRYPT_ALGO_CIPHER, from->id, CRYPT_MEM_ALLOC_FAIL);
         return CRYPT_MEM_ALLOC_FAIL;
     }
-    memcpy(to, from, sizeof(CRYPT_EAL_CipherCtx));
-    to->ctx = ctx;
+    if (to->ctx != NULL) {
+        to->method.freeCtx(to->ctx);
+    }
+    *to = tmp;
     return CRYPT_SUCCESS;
 }
 

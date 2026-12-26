@@ -234,9 +234,9 @@ int32_t BSL_SAL_ReadFile(const char *path, uint8_t **buff, uint32_t *len)
         BSL_SAL_FREE(fileBuff);
         return ret;
     }
-    fileBuff[fileLen] = '\0';
+    fileBuff[readLen] = '\0';
     *buff = fileBuff;
-    *len = (uint32_t)fileLen;
+    *len = (uint32_t)readLen;
     return ret;
 }
 

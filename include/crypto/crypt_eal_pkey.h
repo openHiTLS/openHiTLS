@@ -251,6 +251,10 @@ int32_t CRYPT_EAL_PkeySetParaById(CRYPT_EAL_PkeyCtx *pkey, CRYPT_PKEY_ParaId id)
  * @ingroup crypt_eal_pkey
  * @brief   Generate the key data.
  *
+ * @warning If key generation fails, the key state in pkey is unspecified. Do not use this context
+ *          for cryptographic operations. Release it with CRYPT_EAL_PkeyFreeCtx and create a new
+ *          context before retrying.
+ *
  * @param   pkey [IN/OUT] Key pair structure for receiving key data.
  *
  * @retval  CRYPT_SUCCESS

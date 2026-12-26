@@ -460,6 +460,7 @@ static void TestForCopyCtx(int32_t algId, int isProvider)
     ctxB = TestCipherNewCtx(NULL, algId, "provider=default", isProvider);
     ASSERT_TRUE(ctxB != NULL);
 
+    ASSERT_EQ(CRYPT_EAL_CipherCopyCtx(srcCtx, srcCtx), CRYPT_INVALID_ARG);
     ASSERT_EQ(CRYPT_EAL_CipherCopyCtx(&ctxA, srcCtx), CRYPT_SUCCESS);
     // Create ctxC from srcCtx.
     ctxC = CRYPT_EAL_CipherDupCtx(srcCtx);

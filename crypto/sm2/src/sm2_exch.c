@@ -286,7 +286,7 @@ ERR:
 static int32_t SM2_PKGComputeKey(const CRYPT_SM2_Ctx *selfCtx, const CRYPT_SM2_Ctx *peerCtx,
     uint8_t *out, uint32_t *outlen)
 {
-    if (selfCtx->pkey == NULL || peerCtx->pkey == NULL) {
+    if (selfCtx->pkey == NULL || peerCtx->pkey == NULL || peerCtx->pkey->pubkey == NULL) {
         BSL_ERR_PUSH_ERROR(CRYPT_NULL_INPUT);
         return CRYPT_NULL_INPUT;
     }

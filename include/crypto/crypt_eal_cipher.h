@@ -139,6 +139,9 @@ int32_t CRYPT_EAL_CipherReinit(CRYPT_EAL_CipherCtx *ctx, uint8_t *iv, uint32_t i
  * @attention If the function is called by an external user and the error stack is concerned, it is recommended
  * that BSL_ERR_ClearError() be called before this function is called.
  *
+ * @attention If a previous ECB or CBC update left buffered data, use non-overlapping input and output
+ * buffers. Overlap may corrupt the output even if this call succeeds.
+ *
  * @param ctx [IN] Symmetric encryption and decryption handle
  * @param in [IN] Continuously input data
  * @param inLen [IN] Length of continuously input data

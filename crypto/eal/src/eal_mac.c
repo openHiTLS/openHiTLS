@@ -290,22 +290,25 @@ int32_t CRYPT_EAL_MacCopyCtx(CRYPT_EAL_MacCtx *to, const CRYPT_EAL_MacCtx *from)
         EAL_ERR_REPORT(CRYPT_EVENT_ERR, CRYPT_ALGO_MAC, CRYPT_MAC_MAX, CRYPT_NULL_INPUT);
         return CRYPT_NULL_INPUT;
     }
-
-    if (to->ctx != NULL) {
-        if (to->macMeth.freeCtx == NULL) {
-            EAL_ERR_REPORT(CRYPT_EVENT_ERR, CRYPT_ALGO_MAC, from->id, CRYPT_INVALID_ARG);
-            return CRYPT_INVALID_ARG;
-        }
-        to->macMeth.freeCtx(to->ctx);
-        to->ctx = NULL;
+    if (to == from) {
+        EAL_ERR_REPORT(CRYPT_EVENT_ERR, CRYPT_ALGO_MAC, from->id, CRYPT_INVALID_ARG);
+        return CRYPT_INVALID_ARG;
     }
-    void *ctx = from->macMeth.dupCtx(from->ctx);
-    if (ctx == NULL) {
+
+    if (to->ctx != NULL && to->macMeth.freeCtx == NULL) {
+        EAL_ERR_REPORT(CRYPT_EVENT_ERR, CRYPT_ALGO_MAC, from->id, CRYPT_INVALID_ARG);
+        return CRYPT_INVALID_ARG;
+    }
+    CRYPT_EAL_MacCtx tmp = *from;
+    tmp.ctx = from->macMeth.dupCtx(from->ctx);
+    if (tmp.ctx == NULL) {
         EAL_ERR_REPORT(CRYPT_EVENT_ERR, CRYPT_ALGO_MAC, from->id, CRYPT_MEM_ALLOC_FAIL);
         return CRYPT_INVALID_ARG;
     }
-    memcpy(to, from, sizeof(CRYPT_EAL_MacCtx));
-    to->ctx = ctx;
+    if (to->ctx != NULL) {
+        to->macMeth.freeCtx(to->ctx);
+    }
+    *to = tmp;
     return CRYPT_SUCCESS;
 }
 

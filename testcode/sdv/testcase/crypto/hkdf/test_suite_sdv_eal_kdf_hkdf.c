@@ -396,6 +396,7 @@ void SDV_CRYPTO_HKDF_COPY_CTX_API_TC002(int algId, Hex *key, Hex *salt, Hex *inf
 
     // Set parameters in ctxA, then copy to ctxB
     ASSERT_EQ(CRYPT_EAL_KdfSetParam(ctxA, params), CRYPT_SUCCESS);
+    ASSERT_EQ(CRYPT_EAL_KdfCopyCtx(ctxA, ctxA), CRYPT_INVALID_ARG);
     ASSERT_EQ(CRYPT_EAL_KdfCopyCtx(ctxB, ctxA), CRYPT_SUCCESS);
     ctxC = CRYPT_EAL_KdfDupCtx(ctxA);
     ASSERT_TRUE(ctxC != NULL);

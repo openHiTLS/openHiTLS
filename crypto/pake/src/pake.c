@@ -24,6 +24,7 @@
 #include "bsl_params.h"
 #include <string.h>
 #include "crypt_params_key.h"
+#include "crypt_utils.h"
 #include "bsl_err_internal.h"
 #include "bsl_sal.h"
 
@@ -362,7 +363,12 @@ CRYPT_EAL_KdfCtx* CRYPT_EAL_PakeGetKdfCtx(CRYPT_EAL_PakeCtx* ctx, CRYPT_PAKE_KDF
 
     switch (kdf.algId) {
         case CRYPT_KDF_PBKDF2: {
-            uint64_t totalLen64 = (uint64_t)ctx->password.dataLen + ctx->prover.dataLen + ctx->verifier.dataLen;
+            const BSL_Buffer fields[] = {ctx->password, ctx->prover, ctx->verifier};
+            const uint32_t fieldCount = sizeof(fields) / sizeof(fields[0]);
+            uint64_t totalLen64 = 0;
+            for (uint32_t i = 0; i < fieldCount; i++) {
+                totalLen64 += sizeof(uint64_t) + (uint64_t)fields[i].dataLen;
+            }
             if (totalLen64 > UINT32_MAX) {
                 BSL_ERR_PUSH_ERROR(CRYPT_PAKE_INVALID_ARG);
                 return NULL;
@@ -380,9 +386,13 @@ CRYPT_EAL_KdfCtx* CRYPT_EAL_PakeGetKdfCtx(CRYPT_EAL_PakeCtx* ctx, CRYPT_PAKE_KDF
             uint8_t *salt = kdf.param.pbkdf2.salt.data;
             int32_t ret = CRYPT_SUCCESS;
 
-            memcpy(buffer, ctx->password.data, ctx->password.dataLen);
-            memcpy(buffer + ctx->password.dataLen, ctx->prover.data, ctx->prover.dataLen);
-            memcpy(buffer + ctx->password.dataLen + ctx->prover.dataLen, ctx->verifier.data, ctx->verifier.dataLen);
+            uint32_t offset = 0;
+            for (uint32_t i = 0; i < fieldCount; i++) {
+                PUT_UINT64_LE(fields[i].dataLen, buffer, offset);
+                offset += sizeof(uint64_t);
+                memcpy(buffer + offset, fields[i].data, fields[i].dataLen);
+                offset += fields[i].dataLen;
+            }
             CRYPT_EAL_KdfCtx *kdfCtx = CRYPT_EAL_KdfNewCtx(kdf.algId);
             if (kdfCtx == NULL) {
                 BSL_SAL_ClearFree(buffer, totalLen);

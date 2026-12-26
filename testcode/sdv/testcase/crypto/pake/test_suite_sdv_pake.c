@@ -829,3 +829,90 @@ EXIT:
     TestRandDeInit();
 }
 /* END_CASE */
+
+/**
+ * @test SDV_CRYPT_EAL_SPAKE2PLUS_TC014
+ * @brief Check P-521 password registration with a leading zero in w0.
+ * @precon The verifier has the fixed-width w0 and L for the supplied PBKDF2 inputs.
+ * @expect Both shares, confirmations and independently returned keys match the reference vector.
+ */
+/* BEGIN_CASE */
+void SDV_CRYPT_EAL_SPAKE2PLUS_TC014(Hex *context, Hex *prover, Hex *verifier, Hex *password, Hex *salt, int iteration,
+    Hex *w0, Hex *L, Hex *x, Hex *y, Hex *shareP, Hex *shareV, Hex *confirmP, Hex *confirmV, Hex *kShared)
+{
+    CRYPT_EAL_PakeCtx *client = NULL;
+    CRYPT_EAL_PakeCtx *server = NULL;
+    CRYPT_EAL_KdfCtx *kdfCtx = NULL;
+    CRYPT_PAKE_CipherSuite suite = {
+        .type = CRYPT_PAKE_SPAKE2PLUS,
+        .params.spake2plus = {
+            .curve = CRYPT_ECC_NISTP521,
+            .hash = CRYPT_MD_SHA512,
+            .kdf = CRYPT_HKDF_SHA512,
+            .mac = CRYPT_MAC_HMAC_SHA512
+        }
+    };
+    CRYPT_PAKE_KDF kdf = {
+        .algId = CRYPT_KDF_PBKDF2,
+        .param.pbkdf2 = {
+            .mac = CRYPT_MAC_HMAC_SHA256,
+            .iteration = iteration,
+            .salt = {salt->x, salt->len}
+        }
+    };
+    BSL_Buffer empty = {0};
+    BSL_Buffer contextBuf = {context->x, context->len};
+    BSL_Buffer proverBuf = {prover->x, prover->len};
+    BSL_Buffer verifierBuf = {verifier->x, verifier->len};
+    BSL_Buffer passwordBuf = {password->x, password->len};
+    BSL_Buffer w0Buf = {w0->x, w0->len};
+    BSL_Buffer lBuf = {L->x, L->len};
+    BSL_Buffer xBuf = {x->x, x->len};
+    BSL_Buffer yBuf = {y->x, y->len};
+    uint8_t pointP[133] = {0};
+    uint8_t pointV[133] = {0};
+    uint8_t macP[64] = {0};
+    uint8_t macV[64] = {0};
+    uint8_t clientKey[64] = {0};
+    uint8_t serverKey[64] = {0};
+    BSL_Buffer sharePBuf = {pointP, sizeof(pointP)};
+    BSL_Buffer shareVBuf = {pointV, sizeof(pointV)};
+    BSL_Buffer confirmPBuf = {macP, sizeof(macP)};
+    BSL_Buffer confirmVBuf = {macV, sizeof(macV)};
+    BSL_Buffer clientKeyBuf = {clientKey, sizeof(clientKey)};
+    BSL_Buffer serverKeyBuf = {serverKey, sizeof(serverKey)};
+
+    ASSERT_EQ(TestRandInit(), CRYPT_SUCCESS);
+    ASSERT_EQ(w0->len, 66);
+    ASSERT_EQ(w0->x[0], 0);
+    client = CRYPT_EAL_PakeNewCtx(NULL, NULL, suite.type, CRYPT_PAKE_REQ, suite,
+        passwordBuf, proverBuf, verifierBuf, contextBuf);
+    ASSERT_TRUE(client != NULL);
+    server = CRYPT_EAL_PakeNewCtx(NULL, NULL, suite.type, CRYPT_PAKE_RESP, suite,
+        passwordBuf, proverBuf, verifierBuf, contextBuf);
+    ASSERT_TRUE(server != NULL);
+    kdfCtx = CRYPT_EAL_PakeGetKdfCtx(client, kdf);
+    ASSERT_TRUE(kdfCtx != NULL);
+    ASSERT_EQ(CRYPT_EAL_PakeCtrl(client, CRYPT_PAKE_REQ_REGISTER, kdfCtx, empty, empty, empty),
+        CRYPT_SUCCESS);
+    ASSERT_EQ(CRYPT_EAL_PakeCtrl(server, CRYPT_PAKE_RESP_REGISTER, NULL, w0Buf, empty, lBuf),
+        CRYPT_SUCCESS);
+
+    ASSERT_EQ(CRYPT_EAL_PakeReqSetup(client, xBuf, &sharePBuf), CRYPT_SUCCESS);
+    ASSERT_COMPARE("shareP", sharePBuf.data, sharePBuf.dataLen, shareP->x, shareP->len);
+    ASSERT_EQ(CRYPT_EAL_PakeRespSetup(server, yBuf, sharePBuf, &shareVBuf, &confirmVBuf), CRYPT_SUCCESS);
+    ASSERT_COMPARE("shareV", shareVBuf.data, shareVBuf.dataLen, shareV->x, shareV->len);
+    ASSERT_COMPARE("confirmV", confirmVBuf.data, confirmVBuf.dataLen, confirmV->x, confirmV->len);
+    ASSERT_EQ(CRYPT_EAL_PakeReqDerive(client, shareVBuf, confirmVBuf, &confirmPBuf, &clientKeyBuf),
+        CRYPT_SUCCESS);
+    ASSERT_COMPARE("confirmP", confirmPBuf.data, confirmPBuf.dataLen, confirmP->x, confirmP->len);
+    ASSERT_COMPARE("client key", clientKeyBuf.data, clientKeyBuf.dataLen, kShared->x, kShared->len);
+    ASSERT_EQ(CRYPT_EAL_PakeRespDerive(server, confirmPBuf, &serverKeyBuf), CRYPT_SUCCESS);
+    ASSERT_COMPARE("server key", serverKeyBuf.data, serverKeyBuf.dataLen, kShared->x, kShared->len);
+EXIT:
+    CRYPT_EAL_KdfFreeCtx(kdfCtx);
+    CRYPT_EAL_PakeFreeCtx(client);
+    CRYPT_EAL_PakeFreeCtx(server);
+    TestRandDeInit();
+}
+/* END_CASE */
