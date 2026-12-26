@@ -319,8 +319,6 @@ int32_t HITLS_X509_EncodeCanonNameList(BSL_ASN1_List *list, BSL_ASN1_Buffer *nam
 
 int32_t HITLS_X509_GetDistinguishNameStrFromList(BSL_ASN1_List *nameList, BSL_Buffer *buff);
 
-int32_t HITLS_X509_MatchPattern(uint32_t flags, const char *pattern, const char *hostname);
-
 int32_t X509_GetHashId(const HITLS_X509_Asn1AlgId *alg, int32_t *hashId);
 
 int32_t HITLS_X509_CtrlAlgInfo(CRYPT_EAL_PkeyCtx *pubKey, int32_t hashId, const HITLS_X509_Asn1AlgId *alg);

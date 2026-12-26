@@ -62,109 +62,50 @@ static int32_t WildcardMatchLabel(const char *pattern, size_t pLen, const char *
     return HITLS_PKI_SUCCESS;
 }
 
-/* ref RFC9525, If wildcards exist, only the leftmost tag with anasterisk
-  (*) will be supported, and only *.openhitls.com matches will be supported. */
+static int32_t MatchWildcardName(const char *pattern, const char *hostname, bool allowPartial)
+{
+    const char *star = strchr(pattern, '*');
+    if (star == NULL) {
+        return BSL_SAL_StrcaseCmp(pattern, hostname) == 0 ?
+            HITLS_PKI_SUCCESS : HITLS_X509_ERR_VFY_HOSTNAME_FAIL;
+    }
+
+    const char *pDot = strchr(pattern, '.');
+    const char *hDot = strchr(hostname, '.');
+    if (pDot == NULL || hDot == NULL || star > pDot || strchr(star + 1, '*') != NULL) {
+        return HITLS_X509_ERR_VFY_HOSTNAME_FAIL;
+    }
+
+    // Only the first label can vary. Compare the entire fixed suffix once.
+    const char *suffix = pDot + 1;
+    if (*suffix == '\0' || *suffix == '.' || strstr(suffix, "..") != NULL ||
+        BSL_SAL_StrcaseCmp(suffix, hDot + 1) != 0) {
+        return HITLS_X509_ERR_VFY_HOSTNAME_FAIL;
+    }
+
+    size_t pLen = (size_t)(pDot - pattern);
+    if (pLen == 1) {
+        // A trailing root dot does not count as a second suffix label.
+        const char *dot = strchr(suffix, '.');
+        return (dot != NULL && dot[1] != '\0') ? HITLS_PKI_SUCCESS : HITLS_X509_ERR_VFY_HOSTNAME_FAIL;
+    }
+
+    // RFC 6125 section 6.4.3 discourages partial wildcards inside A-labels.
+    if (!allowPartial || (pLen >= 4 && tolower((unsigned char)pattern[0]) == 'x' &&
+        tolower((unsigned char)pattern[1]) == 'n' && pattern[2] == '-' && pattern[3] == '-')) {
+        return HITLS_X509_ERR_VFY_HOSTNAME_FAIL;
+    }
+    return WildcardMatchLabel(pattern, pLen, hostname, (size_t)(hDot - hostname));
+}
+
 static int32_t MatchWithSingleWildcard(const char *pattern, const char *hostname)
 {
-    const char *pDot = strchr(pattern, '*');
-    // If no wildcard is present in the pattern, perform a simple case-insensitive exact match.
-    if (pDot == NULL) {
-        return BSL_SAL_StrcaseCmp(pattern, hostname) == 0 ?
-            HITLS_PKI_SUCCESS : HITLS_X509_ERR_VFY_HOSTNAME_FAIL;
-    }
-    //  Wildcard must be in the first label: must start with "*."
-    // due to the pDot is != NULL, so the pDot + 1 is valid.
-    if (pDot != pattern || *(pDot + 1) != '.') {
-        return HITLS_X509_ERR_VFY_HOSTNAME_FAIL;
-    }
-    pDot++; // pDot point to the first label after '*'
-    const char *hDot = strchr(hostname, '.');
-    // Hostname must have a matching domain part, and wildcard must not match a dot.
-    if (hDot == NULL || strchr(hDot + 1, '.') == NULL) {
-        // Hostname must have at least 2 labels to match a wildcard pattern (e.g., foo.bar)
-        return HITLS_X509_ERR_VFY_HOSTNAME_FAIL;
-    }
-
-    //  The domain parts must match exactly (case-insensitive).
-    if (BSL_SAL_StrcaseCmp(pDot, hDot) != 0) {
-        return HITLS_X509_ERR_VFY_HOSTNAME_FAIL;
-    }
-    return HITLS_PKI_SUCCESS;
+    return MatchWildcardName(pattern, hostname, false);
 }
 
-static int32_t CountWildcards(const char *str, size_t len)
-{
-    int32_t count = 0;
-    for (size_t i = 0; i < len; i++) {
-        if (str[i] == '*') {
-            count++;
-        }
-    }
-    return count;
-}
-
-/* ref RFC6125 to support that match rules similar to  *.a.com matches foo.a.com,
-    f*.com matches foo.com. */
 static int32_t MatchWithPartialWildcard(const char *pattern, const char *hostname)
 {
-    if (strchr(pattern, '*') == NULL) {
-        return BSL_SAL_StrcaseCmp(pattern, hostname) == 0 ?
-            HITLS_PKI_SUCCESS : HITLS_X509_ERR_VFY_HOSTNAME_FAIL;
-    }
-    const char *p = pattern;
-    const char *h = hostname;
-    int32_t labelCount = 0;
-    while (*p != '\0' && *h != '\0') {
-        int32_t wildcardCount = 0;
-        const char *pDot = strchr(p, '.');
-        const char *hDot = strchr(h, '.');
-
-        size_t pLen = (pDot == NULL) ? strlen(p) : (size_t)(pDot - p);
-        size_t hLen = (hDot == NULL) ? strlen(h) : (size_t)(hDot - h);
-
-        wildcardCount = CountWildcards(p, pLen);
-        if (wildcardCount > 1) { // only one wildcard is allowed in the pattern
-            return HITLS_X509_ERR_VFY_HOSTNAME_FAIL;
-        }
-
-        if (wildcardCount == 1) {
-            // only one wildcard is allowed in the fisrt label.
-            if (labelCount != 0 || WildcardMatchLabel(p, pLen, h, hLen) != HITLS_PKI_SUCCESS) {
-                return HITLS_X509_ERR_VFY_HOSTNAME_FAIL;
-            }
-            labelCount++;
-        } else {
-            if (pLen > 0 && BSL_SAL_StrcaseCmp(p, h) != 0) {
-                return HITLS_X509_ERR_VFY_HOSTNAME_FAIL;
-            }
-        }
-        if (pDot == NULL && hDot == NULL) {
-            return HITLS_PKI_SUCCESS;
-        }
-        if ((pDot == NULL) != (hDot == NULL)) {
-            return HITLS_X509_ERR_VFY_HOSTNAME_FAIL;
-        }
-
-        p = pDot + 1;
-        h = hDot + 1;
-
-        labelCount++;
-    }
-    if (*p == '\0' && *h == '\0') {
-        return HITLS_PKI_SUCCESS;
-    }
-    return HITLS_X509_ERR_VFY_HOSTNAME_FAIL;
-}
-
-int32_t HITLS_X509_MatchPattern(uint32_t flags, const char *pattern, const char *hostname)
-{
-    if (pattern == NULL || hostname == NULL) {
-        return HITLS_X509_ERR_VFY_HOSTNAME_FAIL;
-    }
-    if ((flags & HITLS_X509_FLAG_VFY_WITH_PARTIAL_WILDCARD) != 0) {
-        return MatchWithPartialWildcard(pattern, hostname);
-    }
-    return MatchWithSingleWildcard(pattern, hostname);
+    return MatchWildcardName(pattern, hostname, true);
 }
 
 int32_t X509_VerifyHostnameWithSan(HITLS_X509_Cert *cert, const char *hostname,
