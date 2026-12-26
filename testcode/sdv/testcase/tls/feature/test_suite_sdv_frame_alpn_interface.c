@@ -304,7 +304,7 @@ EXIT:
 /* BEGIN_CASE */
 void SDV_TLS12_ALPN_RENEGOTIATION_FUNC_TC001(int clientInitiated)
 {
-#ifndef HITLS_TLS_FEATURE_RENEGOTIATION
+#if !defined(HITLS_TLS_PROTO_TLS12) || !defined(HITLS_TLS_FEATURE_RENEGOTIATION)
     (void)clientInitiated;
     SKIP_TEST();
 #else
