@@ -230,7 +230,7 @@ typedef enum {
     Extended Master Key: Not Enabled
     Signature algorithm: All signature algorithms in the HITLS_SignHashAlgo table
     Dual-ended check: Disabled
-    Allow Client No Certificate: Not Allowed
+    Empty client certificate list: Allowed
     Renegotiation: Not supported
     This API is a version-specific API. After the configuration context is created,
     the HITLS_SetVersion, HITLS_CFG_SetVersion, HITLS_SetVersionSupport, HITLS_CFG_SetVersionSupport,
@@ -283,7 +283,7 @@ HITLS_Config *HITLS_CFG_ProviderNewDTLS13Config(HITLS_Lib_Ctx *libCtx, const cha
     Extended Master Key: Enabled
     Signature algorithm: All signature algorithms in the HITLS_SignHashAlgo table
     Dual-ended check: Disabled
-    Allow Client No Certificate: Not Allowed
+    Empty client certificate list: Allowed
     Renegotiation: Not supported
     This API is a version-specific API. After the configuration context is created,
     the HITLS_SetVersion, HITLS_CFG_SetVersion, HITLS_SetVersionSupport, HITLS_CFG_SetVersionSupport,
@@ -321,7 +321,7 @@ HITLS_Config *HITLS_CFG_ProviderNewTLCPConfig(HITLS_Lib_Ctx *libCtx, const char 
     Extended Master Key: Enabled
     Signature algorithm: All signature algorithms in the HITLS_SignHashAlgo table
     Dual-ended check: Disabled
-    Allow Client No Certificate: Not Allowed
+    Empty client certificate list: Allowed
     Renegotiation: Not supported
     This API is a version-specific API. After the configuration context is created,
     the HITLS_SetVersion, HITLS_CFG_SetVersion, HITLS_SetVersionSupport, HITLS_CFG_SetVersionSupport,
@@ -362,7 +362,7 @@ HITLS_Config *HITLS_CFG_ProviderNewDTLCPConfig(HITLS_Lib_Ctx *libCtx, const char
     Extended Master Key: Enabled
     Signature algorithm: All signature algorithms in the HITLS_SignHashAlgo table
     Dual-ended check: Disabled
-    Allow Client No Certificate: Not Allowed
+    Empty client certificate list: Allowed
     Renegotiation: Not supported
     This API is a version-specific API. After the configuration context is created,
     the HITLS_SetVersion, HITLS_CFG_SetVersion, HITLS_SetVersionSupport, HITLS_CFG_SetVersionSupport,
@@ -399,7 +399,7 @@ HITLS_Config *HITLS_CFG_ProviderNewTLS12Config(HITLS_Lib_Ctx *libCtx, const char
     Extended Master Key: Enabled
     Signature algorithm: rsa, ecdsa, eddsa
     Dual-ended check: Disabled
-    Allow Client No Certificate: Not Allowed
+    Empty client certificate list: Allowed
     This API is a version-specific API. After the configuration context is created,
     the HITLS_SetVersion, HITLS_CFG_SetVersion, HITLS_SetVersionSupport,
     HITLS_CFG_SetVersionSupport, HITLS_SetMinProtoVersion, and HITLS_SetMaxProtoVersion
@@ -446,7 +446,7 @@ HITLS_Config *HITLS_CFG_ProviderNewTLS13Config(HITLS_Lib_Ctx *libCtx, const char
     Extended Master Key: Enabled
     Signature algorithm: All signature algorithms in the HITLS_SignHashAlgo table
     Dual-ended check: Disabled
-    Allow Client No Certificate: Not Allowed
+    Empty client certificate list: Allowed
     This interface is a unified configuration interface. After a configuration context is created,
     it can be used with the HITLS_SetVersion, HITLS_CFG_SetVersion, HITLS_SetVersionSupport,
     HITLS_CFG_SetVersionSupport, HITLS_SetMinProtoVersion, and HITLS_SetMaxProtoVersion are used together,
@@ -489,7 +489,7 @@ HITLS_Config *HITLS_CFG_ProviderNewTLSConfig(HITLS_Lib_Ctx *libCtx, const char *
     Extended Master Key: Enabled
     Signature algorithm: All signature algorithms in the HITLS_SignHashAlgo table
     Dual-ended check: Disabled
-    Allow Client No Certificate: Not Allowed
+    Empty client certificate list: Allowed
     This interface is a unified configuration interface. After a configuration context is created,
     it can be used with the HITLS_SetVersion, HITLS_CFG_SetVersion, HITLS_SetVersionSupport,
     HITLS_CFG_SetVersionSupport, HITLS_SetMinProtoVersion, and HITLS_SetMaxProtoVersion are used together,
@@ -650,6 +650,7 @@ int32_t HITLS_CFG_SetResumptionOnRenegoSupport(HITLS_Config *config, bool suppor
  * @retval  HITLS_NULL_INPUT, The config parameter is empty.
  * @attention The settings on the client are invalid. Only the settings on the server take effect.
  * If this parameter is not set, single-ended verification is used by default.
+ * To require a client certificate, set support to true and call HITLS_CFG_SetNoClientCertSupport(config, false).
  */
 int32_t HITLS_CFG_SetClientVerifySupport(HITLS_Config *config, bool support);
 
