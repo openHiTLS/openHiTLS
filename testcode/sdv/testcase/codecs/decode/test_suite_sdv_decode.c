@@ -1189,3 +1189,53 @@ EXIT:
 #endif
 }
 /* END_CASE */
+
+/**
+ * @test SDV_CRYPT_DECODE_POOL_REUSE_TC001
+ * @title Test decoder pool reset between PoolDecode calls
+ * @precon None
+ */
+/* BEGIN_CASE */
+void SDV_CRYPT_DECODE_POOL_REUSE_TC001(void)
+{
+#if !defined(HITLS_CRYPTO_PROVIDER) || !defined(HITLS_CRYPTO_KEY_DECODE_CHAIN)
+    SKIP_TEST();
+#else
+    uint8_t *inputData = NULL;
+    uint32_t inputDataLen = 0;
+    CRYPT_DECODER_PoolCtx *poolCtx = NULL;
+    BSL_Param *outParam = NULL;
+    ASSERT_EQ(BSL_SAL_ReadFile("../testdata/cert/asn1/rsa2048key_pkcs1.pem", &inputData, &inputDataLen), BSL_SUCCESS);
+    poolCtx = CRYPT_DECODE_PoolNewCtx(NULL, NULL, BSL_CID_DECODE_UNKNOWN, "PEM", "PRIKEY_RSA");
+    ASSERT_TRUE(poolCtx != NULL);
+    const char *targetFormat = "OBJECT";
+    const char *targetType = "HIGH_KEY";
+    ASSERT_EQ(CRYPT_DECODE_PoolCtrl(poolCtx, CRYPT_DECODE_POOL_CMD_SET_TARGET_FORMAT, (void *)targetFormat,
+                                    (int32_t)strlen(targetFormat)),
+              CRYPT_SUCCESS);
+    ASSERT_EQ(CRYPT_DECODE_PoolCtrl(poolCtx, CRYPT_DECODE_POOL_CMD_SET_TARGET_TYPE, (void *)targetType,
+                                    (int32_t)strlen(targetType)),
+              CRYPT_SUCCESS);
+
+    BSL_Param validInput[2] = {{CRYPT_PARAM_DECODE_BUFFER_DATA, BSL_PARAM_TYPE_OCTETS, inputData, inputDataLen, 0},
+                               BSL_PARAM_END};
+    ASSERT_EQ(CRYPT_DECODE_PoolDecode(poolCtx, validInput, &outParam), CRYPT_SUCCESS);
+    ASSERT_TRUE(outParam != NULL);
+    outParam = NULL;
+
+    const char invalidData[] = "not a pem key";
+    BSL_Param invalidInput[2] = {
+        {CRYPT_PARAM_DECODE_BUFFER_DATA, BSL_PARAM_TYPE_OCTETS, (uint8_t *)invalidData, sizeof(invalidData) - 1, 0},
+        BSL_PARAM_END};
+    ASSERT_EQ(CRYPT_DECODE_PoolDecode(poolCtx, invalidInput, &outParam), CRYPT_DECODE_ERR_NO_USABLE_DECODER);
+    ASSERT_TRUE(outParam == NULL);
+
+    ASSERT_EQ(CRYPT_DECODE_PoolDecode(poolCtx, validInput, &outParam), CRYPT_SUCCESS);
+    ASSERT_TRUE(outParam != NULL);
+
+EXIT:
+    BSL_SAL_Free(inputData);
+    CRYPT_DECODE_PoolFreeCtx(poolCtx);
+#endif
+}
+/* END_CASE */
