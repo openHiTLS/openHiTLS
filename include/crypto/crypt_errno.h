@@ -743,6 +743,13 @@ enum CRYPT_ERROR {
     CRYPT_PAKE_NULL_INPUT,
     CRYPT_PAKE_MEM_ALLOC_FAIL,
     CRYPT_PAKE_INVALID_ARG,
+
+    CRYPT_SNOW_KEYLEN_ERROR = 0x01430001,                /**< The key length input is incorrect during key setting. */
+    CRYPT_SNOW_IVLEN_ERROR,                              /**< The IV length input is incorrect during IV setting. */
+    CRYPT_SNOW_NO_KEYINFO,                               /**< The key information is missing. */
+    CRYPT_SNOW_NO_IVINFO,                                /**< The IV information is missing. */
+    CRYPT_SNOW_CTRLTYPE_ERROR,                           /**< The input type of the ctrl function is incorrect. */
+    CRYPT_SNOW_KEYSTREAM_OVERFLOW,                       /**< The keystream of one key and IV pair is used up. */
 };
 #ifdef __cplusplus
 }

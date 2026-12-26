@@ -96,6 +96,20 @@ int32_t CRYPT_SM4_AsmCheck(void)
 }
 #endif // HITLS_CRYPTO_SM4
 
+#if defined(HITLS_CRYPTO_SNOW3G_ASM) || defined(HITLS_CRYPTO_SNOW5G_ASM)
+int32_t CRYPT_SNOW_AsmCheck(void)
+{
+#if defined(HITLS_CRYPTO_SNOW3G_ARMV8) || defined(HITLS_CRYPTO_SNOW5G_ARMV8)
+    if (!IsSupportAES()) {
+        // The FSM uses the AES instructions.
+        BSL_ERR_PUSH_ERROR(CRYPT_EAL_ALG_ASM_NOT_SUPPORT);
+        return CRYPT_EAL_ALG_ASM_NOT_SUPPORT;
+    }
+#endif
+    return CRYPT_SUCCESS;
+}
+#endif // HITLS_CRYPTO_SNOW3G_ASM || HITLS_CRYPTO_SNOW5G_ASM
+
 #if defined(HITLS_CRYPTO_GHASH_ASM)
 int32_t CRYPT_GHASH_AsmCheck(void)
 {

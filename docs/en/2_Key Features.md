@@ -22,7 +22,7 @@ openHiTLS aims to provide efficient and agile cryptography suites for all scenar
 - TLS1.2, DTLS1.2
 
 #### Symmetric Algorithms
-- AES, SM4, Chacha20, and various symmetric encryption modes.
+- AES, SM4, Chacha20, SNOW 3G, SNOW 5G, and various symmetric encryption modes.
 
 #### Traditional Asymmetric Algorithms
 - RSA, RSA-Bind, DSA, ECDSA, EDDSA, ECDH, DH, SM2, SM9, Paillier, ElGamal

@@ -37,6 +37,9 @@ append_sources_if(_modes_sources HITLS_CRYPTO_CHACHA20 ${_source_dir}/modes_chac
 if(HITLS_CRYPTO_CHACHA20 AND HITLS_CRYPTO_CHACHA20POLY1305)
     list(APPEND _modes_sources ${_source_dir}/modes_chacha20_poly1305.c)
 endif()
+if(HITLS_CRYPTO_SNOW3G OR HITLS_CRYPTO_SNOW5G)
+    list(APPEND _modes_sources ${_source_dir}/modes_snow.c)
+endif()
 
 # common X86_64 specific sources
 set(_modes_x8664_cm_sources "")

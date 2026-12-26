@@ -91,6 +91,10 @@ if(HITLS_CRYPTO_CHACHA20)
     add_subdirectory(chacha20)
 endif()
 
+if(HITLS_CRYPTO_SNOW3G OR HITLS_CRYPTO_SNOW5G)
+    add_subdirectory(snow)
+endif()
+
 # ==============================================================================
 # Hash Algorithms
 # ==============================================================================

@@ -762,6 +762,8 @@ typedef enum {
     BSL_CID_ON_DNSSRV = 5307, /* identifies id-on-dnsSRV */
     BSL_CID_CHACHA20 = 5308,  /* identifies ChaCha20 algorithm */
     BSL_CID_CE_TLSFEATURE = 5309, /* identifies TLSFEATURE (RFC 7633) */
+    BSL_CID_SNOW3G = 5310, /* identifies the SNOW 3G stream cipher */
+    BSL_CID_SNOW5G = 5311, /* identifies the SNOW 5G stream cipher */
     /* RFC 6211 Section 2: id-aa-CMSAlgorithmProtection is 1.2.840.113549.1.9.52. */
     BSL_CID_PKCS9_AT_ALGORITHM_PROTECTION = 5400,
 

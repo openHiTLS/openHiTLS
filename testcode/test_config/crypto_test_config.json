@@ -68,6 +68,8 @@
         ],
         "chacha20": ["test_suite_sdv_eal_chachapoly"],
         "sm4": ["test_suite_sdv_eal_sm4"],
+        "snow3g": ["test_suite_sdv_eal_snow"],
+        "snow5g": ["test_suite_sdv_eal_snow"],
 
         "bn": ["test_suite_sdv_bn"],
 
@@ -234,6 +236,7 @@
             "SDV_CRYPTO_SM4_ENCRYPT_FUNC_TC003",
             "SDV_CRYPTO_SM4_ENCRYPT_FUNC_TC004"
         ],
+        "test_suite_sdv_eal_snow": [],
         "test_suite_sdv_bn": [],
         "test_suite_sdv_eal_curve25519": [
             "SDV_CRYPTO_CURVE25519_KEY_GEN_API_TC002",

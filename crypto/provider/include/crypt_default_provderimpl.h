@@ -139,6 +139,9 @@ extern const CRYPT_EAL_Func g_defEalWrap[];
 #ifdef HITLS_CRYPTO_HCTR
 extern const CRYPT_EAL_Func g_defEalHctr[];
 #endif
+#if defined(HITLS_CRYPTO_SNOW3G) || defined(HITLS_CRYPTO_SNOW5G)
+extern const CRYPT_EAL_Func g_defEalSnow[];
+#endif
 #endif // HITLS_CRYPTO_CIPHER
 
 #ifdef HITLS_CRYPTO_DRBG

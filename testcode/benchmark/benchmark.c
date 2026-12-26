@@ -146,6 +146,8 @@ static StrIdMap g_strIdMap[] = {
     {"sm4-ofb", CRYPT_CIPHER_SM4_OFB},
     {"sm4-xts", CRYPT_CIPHER_SM4_XTS},
     {"chacha20-poly1305", CRYPT_CIPHER_CHACHA20_POLY1305},
+    {"snow3g", CRYPT_CIPHER_SNOW3G},
+    {"snow5g", CRYPT_CIPHER_SNOW5G},
     {"hmac-md5", CRYPT_MAC_HMAC_MD5},
     {"hmac-sha1", CRYPT_MAC_HMAC_SHA1},
     {"hmac-sha224", CRYPT_MAC_HMAC_SHA224},

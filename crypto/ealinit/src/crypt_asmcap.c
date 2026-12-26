@@ -413,6 +413,12 @@ static const EAL_CheckAsm HITLS_ASM_SYM_ALG_CHECK[] = {
     {.id = CRYPT_CIPHER_SM4_CFB, .callback = {CRYPT_SM4_AsmCheck, NULL}},
     {.id = CRYPT_CIPHER_SM4_OFB, .callback = {CRYPT_SM4_AsmCheck, NULL}},
 #endif // HITLS_CRYPTO_SM4
+#if defined(HITLS_CRYPTO_SNOW3G_ASM)
+    {.id = CRYPT_CIPHER_SNOW3G, .callback = {CRYPT_SNOW_AsmCheck, NULL}},
+#endif // HITLS_CRYPTO_SNOW3G_ASM
+#if defined(HITLS_CRYPTO_SNOW5G_ASM)
+    {.id = CRYPT_CIPHER_SNOW5G, .callback = {CRYPT_SNOW_AsmCheck, NULL}},
+#endif // HITLS_CRYPTO_SNOW5G_ASM
     {.id = CRYPT_CIPHER_MAX, .callback = {NULL, NULL}},
 };
 

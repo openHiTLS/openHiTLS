@@ -240,6 +240,8 @@ option(HITLS_CRYPTO_CIPHER                                     "Cipher" OFF)
   option(HITLS_CRYPTO_CHACHA20                                   "CHACHA20" OFF)
   option(HITLS_CRYPTO_DES                                         "DES" OFF)
   option(HITLS_CRYPTO_TDES                                        "TDES" OFF)
+  option(HITLS_CRYPTO_SNOW3G                                     "SNOW 3G" OFF)
+  option(HITLS_CRYPTO_SNOW5G                                     "SNOW 5G" OFF)
 
 ## Pkey
 option(HITLS_CRYPTO_PKEY                                       "Public Key Cryptography" OFF)
@@ -387,6 +389,10 @@ option(HITLS_CRYPTO_CHACHA20_ASM                               "ChaCha20 ASM" OF
 option(HITLS_CRYPTO_CHACHA20_ARMV8                             "ChaCha20 ARMv8" OFF)
 option(HITLS_CRYPTO_CHACHA20_X8664                             "ChaCha20 x86_64" OFF)
 option(HITLS_CRYPTO_CHACHA20_X8664_AVX512                      "ChaCha20 x86_64 AVX512" OFF)
+option(HITLS_CRYPTO_SNOW3G_ASM                                 "SNOW 3G ASM" OFF)
+option(HITLS_CRYPTO_SNOW3G_ARMV8                               "SNOW 3G ARMv8" OFF)
+option(HITLS_CRYPTO_SNOW5G_ASM                                 "SNOW 5G ASM" OFF)
+option(HITLS_CRYPTO_SNOW5G_ARMV8                               "SNOW 5G ARMv8" OFF)
 ## Cipher Modes
 option(HITLS_CRYPTO_MODES_ASM                                  "Cipher Modes ASM" OFF)
 option(HITLS_CRYPTO_MODES_ARMV8                                "Cipher Modes ARMv8" OFF)

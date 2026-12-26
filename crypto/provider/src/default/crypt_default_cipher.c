@@ -30,6 +30,7 @@
 #include "crypt_modes_ofb.h"
 #include "crypt_modes_cfb.h"
 #include "crypt_modes_hctr.h"
+#include "crypt_modes_snow.h"
 #include "crypt_modes_xts.h"
 #include "crypt_modes_aes_wrap.h"
 #include "crypt_local_types.h"
@@ -174,6 +175,15 @@ static void *GetNewCtxFunc(int32_t algId)
 #if defined(HITLS_CRYPTO_SM4) && defined(HITLS_CRYPTO_HCTR)
         case CRYPT_CIPHER_SM4_HCTR:
             return MODES_HCTR_NewCtx;
+#endif
+#if defined(HITLS_CRYPTO_SNOW3G) || defined(HITLS_CRYPTO_SNOW5G)
+#ifdef HITLS_CRYPTO_SNOW3G
+        case CRYPT_CIPHER_SNOW3G:
+#endif
+#ifdef HITLS_CRYPTO_SNOW5G
+        case CRYPT_CIPHER_SNOW5G:
+#endif
+            return MODES_SNOW_NewCtxEx;
 #endif
         default:
             return NULL;
@@ -360,6 +370,20 @@ const CRYPT_EAL_Func g_defEalHctr[] = {
     {CRYPT_EAL_IMPLCIPHER_CTRL, (CRYPT_EAL_ImplCipherCtrl)MODES_HCTR_Ctrl},
     {CRYPT_EAL_IMPLCIPHER_FREECTX, (CRYPT_EAL_ImplCipherFreeCtx)MODES_HCTR_Free},
     {CRYPT_EAL_IMPLCIPHER_DUPCTX, (CRYPT_EAL_ImplCipherDupCtx)MODES_HCTR_DupCtx},
+    CRYPT_EAL_FUNC_END,
+};
+#endif
+
+#if defined(HITLS_CRYPTO_SNOW3G) || defined(HITLS_CRYPTO_SNOW5G)
+const CRYPT_EAL_Func g_defEalSnow[] = {
+    {CRYPT_EAL_IMPLCIPHER_NEWCTX, (CRYPT_EAL_ImplCipherNewCtx)CRYPT_EAL_DefCipherNewCtx},
+    {CRYPT_EAL_IMPLCIPHER_INITCTX, (CRYPT_EAL_ImplCipherInitCtx)MODES_SNOW_InitCtx},
+    {CRYPT_EAL_IMPLCIPHER_UPDATE, (CRYPT_EAL_ImplCipherUpdate)MODES_SNOW_Update},
+    {CRYPT_EAL_IMPLCIPHER_FINAL, (CRYPT_EAL_ImplCipherFinal)MODES_SNOW_Final},
+    {CRYPT_EAL_IMPLCIPHER_DEINITCTX, (CRYPT_EAL_ImplCipherDeinitCtx)MODES_SNOW_DeInitCtx},
+    {CRYPT_EAL_IMPLCIPHER_CTRL, (CRYPT_EAL_ImplCipherCtrl)MODES_SNOW_Ctrl},
+    {CRYPT_EAL_IMPLCIPHER_FREECTX, (CRYPT_EAL_ImplCipherFreeCtx)MODES_SNOW_FreeCtx},
+    {CRYPT_EAL_IMPLCIPHER_DUPCTX, (CRYPT_EAL_ImplCipherDupCtx)MODES_SNOW_DupCtx},
     CRYPT_EAL_FUNC_END,
 };
 #endif

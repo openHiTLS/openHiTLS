@@ -20,7 +20,7 @@ The architecture of openHiTLS is highly modular, and openHiTLS can be configured
    - Authentication: Support Privacy Pass token, HOTP, TOTP.
 - Algorithms:
    - Post-quantum algorithms: ML-DSA, ML-KEM, SLH-DSA, XMSS, Classic McEliece, FrodoKEM.
-   - Symmetric algorithms: AES, SM4, Chacha20, and various symmetric encryption modes.
+   - Symmetric algorithms: AES, SM4, Chacha20, SNOW 3G, SNOW 5G, and various symmetric encryption modes.
    - Traditional asymmetric algorithms: RSA, RSA-Bind, DSA, ECDSA, EDDSA, ECDH, DH, SM2, SM9, Paillier, ElGamal.
    - Random: DRBG, DRBG-GM.
    - Key derivation: HKDF, SCRYPT, PBKDF2.

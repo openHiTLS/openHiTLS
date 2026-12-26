@@ -42,6 +42,10 @@ int32_t CRYPT_POLY1305_AsmCheck(void);
 int32_t CRYPT_SM4_AsmCheck(void);
 #endif // HITLS_CRYPTO_SM4_ASM
 
+#if defined(HITLS_CRYPTO_SNOW3G_ASM) || defined(HITLS_CRYPTO_SNOW5G_ASM)
+int32_t CRYPT_SNOW_AsmCheck(void);
+#endif // HITLS_CRYPTO_SNOW3G_ASM || HITLS_CRYPTO_SNOW5G_ASM
+
 #if defined(HITLS_CRYPTO_GHASH_ASM)
 int32_t CRYPT_GHASH_AsmCheck(void);
 #endif // HITLS_CRYPTO_GHASH_ASM

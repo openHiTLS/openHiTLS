@@ -128,6 +128,8 @@
     "sm2_sign": "HITLS_CRYPTO_SM2_SIGN",
     "sm3": "HITLS_CRYPTO_SM3",
     "sm4": "HITLS_CRYPTO_SM4",
+    "snow3g": "HITLS_CRYPTO_SNOW3G",
+    "snow5g": "HITLS_CRYPTO_SNOW5G",
     "tls_mtc": "HITLS_TLS_MTC",
     "tlv": "HITLS_BSL_TLV",
     "uio": "HITLS_BSL_UIO",

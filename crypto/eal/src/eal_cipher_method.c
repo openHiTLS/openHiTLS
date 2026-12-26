@@ -56,6 +56,10 @@
 #ifdef HITLS_CRYPTO_CHACHA20
 #include "crypt_chacha20.h"
 #endif
+#if defined(HITLS_CRYPTO_SNOW3G) || defined(HITLS_CRYPTO_SNOW5G)
+#include "crypt_modes_snow.h"
+#include "crypt_snow.h"
+#endif
 #ifdef HITLS_CRYPTO_SM4
 #include "crypt_sm4.h"
 #endif
@@ -97,6 +101,19 @@ static const EAL_CipherMethod CHACHA20_CIPHER_METHOD = {
     (CipherCtrl)MODES_CHACHA20_Ctrl,
     (CipherFreeCtx)MODES_CHACHA20_FreeCtx,
     (CipherDupCtx)MODES_CHACHA20_DupCtx
+};
+#endif
+
+#if defined(HITLS_CRYPTO_SNOW3G) || defined(HITLS_CRYPTO_SNOW5G)
+static const EAL_CipherMethod SNOW_CIPHER_METHOD = {
+    (CipherNewCtx)MODES_SNOW_NewCtxEx,
+    (CipherInitCtx)MODES_SNOW_InitCtx,
+    (CipherDeInitCtx)MODES_SNOW_DeInitCtx,
+    (CipherUpdate)MODES_SNOW_Update,
+    (CipherFinal)MODES_SNOW_Final,
+    (CipherCtrl)MODES_SNOW_Ctrl,
+    (CipherFreeCtx)MODES_SNOW_FreeCtx,
+    (CipherDupCtx)MODES_SNOW_DupCtx
 };
 #endif
 
@@ -295,6 +312,10 @@ const EAL_CipherMethod *EAL_FindModeMethod(CRYPT_MODE_AlgId id)
         case HCRYPT_MODE_HCTR:
             return &HCTR_METHOD;
 #endif
+#if defined(HITLS_CRYPTO_SNOW3G) || defined(HITLS_CRYPTO_SNOW5G)
+        case HCRYPT_MODE_SNOW:
+            return &SNOW_CIPHER_METHOD;
+#endif
         default:
             return NULL;
     }
@@ -355,6 +376,12 @@ static const EAL_SymAlgMap SYM_ID_MAP[] = {
 #endif
 #if defined(HITLS_CRYPTO_CHACHA20) && defined(HITLS_CRYPTO_CHACHA20POLY1305)
     {.id = CRYPT_CIPHER_CHACHA20_POLY1305, .modeId = HCRYPT_MODE_CHACHA20_POLY1305},
+#endif
+#ifdef HITLS_CRYPTO_SNOW3G
+    {.id = CRYPT_CIPHER_SNOW3G, .modeId = HCRYPT_MODE_SNOW},
+#endif
+#ifdef HITLS_CRYPTO_SNOW5G
+    {.id = CRYPT_CIPHER_SNOW5G, .modeId = HCRYPT_MODE_SNOW},
 #endif
 #ifdef HITLS_CRYPTO_SM4
 #ifdef HITLS_CRYPTO_XTS
@@ -469,6 +496,34 @@ static const EAL_SymMethod CHACHA20_METHOD = {
 };
 #endif
 
+#ifdef HITLS_CRYPTO_SNOW3G
+static const EAL_SymMethod SNOW3G_METHOD = {
+    (SetEncryptKey)CRYPT_SNOW3G_SetKey,
+    (SetDecryptKey)CRYPT_SNOW3G_SetKey,
+    (EncryptBlock)CRYPT_SNOW3G_Update,
+    (DecryptBlock)CRYPT_SNOW3G_Update,
+    (DeInitBlockCtx)CRYPT_SNOW3G_Clean,
+    (CipherCtrl)CRYPT_SNOW3G_Ctrl,
+    1,
+    sizeof(CRYPT_SNOW3G_Ctx),
+    CRYPT_SYM_SNOW3G
+};
+#endif
+
+#ifdef HITLS_CRYPTO_SNOW5G
+static const EAL_SymMethod SNOW5G_METHOD = {
+    (SetEncryptKey)CRYPT_SNOW5G_SetKey,
+    (SetDecryptKey)CRYPT_SNOW5G_SetKey,
+    (EncryptBlock)CRYPT_SNOW5G_Update,
+    (DecryptBlock)CRYPT_SNOW5G_Update,
+    (DeInitBlockCtx)CRYPT_SNOW5G_Clean,
+    (CipherCtrl)CRYPT_SNOW5G_Ctrl,
+    1,
+    sizeof(CRYPT_SNOW5G_Ctx),
+    CRYPT_SYM_SNOW5G
+};
+#endif
+
 #ifdef HITLS_CRYPTO_SM4
 static const EAL_SymMethod SM4_METHOD = {
     (SetEncryptKey)CRYPT_SM4_SetKey,
@@ -565,6 +620,14 @@ const EAL_SymMethod *EAL_GetSymMethod(int32_t algId)
         case CRYPT_CIPHER_CHACHA20_POLY1305:
             return &CHACHA20_METHOD;
 #endif
+#ifdef HITLS_CRYPTO_SNOW3G
+        case CRYPT_CIPHER_SNOW3G:
+            return &SNOW3G_METHOD;
+#endif
+#ifdef HITLS_CRYPTO_SNOW5G
+        case CRYPT_CIPHER_SNOW5G:
+            return &SNOW5G_METHOD;
+#endif
 #ifdef HITLS_CRYPTO_DES
         case CRYPT_CIPHER_DES_ECB:
         case CRYPT_CIPHER_DES_CBC:
@@ -639,6 +702,12 @@ static CRYPT_CipherInfo g_cipherInfo[] = {
 #endif
 #if defined(HITLS_CRYPTO_CHACHA20) && defined(HITLS_CRYPTO_CHACHA20POLY1305)
     {.id = CRYPT_CIPHER_CHACHA20_POLY1305, .blockSize = 1, .keyLen = 32, .ivLen = 12},
+#endif
+#ifdef HITLS_CRYPTO_SNOW3G
+    {.id = CRYPT_CIPHER_SNOW3G, .blockSize = 1, .keyLen = 16, .ivLen = 16},
+#endif
+#ifdef HITLS_CRYPTO_SNOW5G
+    {.id = CRYPT_CIPHER_SNOW5G, .blockSize = 1, .keyLen = 32, .ivLen = 16},
 #endif
 #ifdef HITLS_CRYPTO_SM4
 #ifdef HITLS_CRYPTO_XTS

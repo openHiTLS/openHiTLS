@@ -85,6 +85,7 @@ target_include_directories(_hitls_crypto_eal
         ${PROJECT_SOURCE_DIR}/crypto/aes/include
         ${PROJECT_SOURCE_DIR}/crypto/sm4/include
         ${PROJECT_SOURCE_DIR}/crypto/chacha20/include
+        ${PROJECT_SOURCE_DIR}/crypto/snow/include
         ${PROJECT_SOURCE_DIR}/crypto/entropy/include
         ${PROJECT_SOURCE_DIR}/crypto/drbg/include
         ${PROJECT_SOURCE_DIR}/crypto/md5/include

@@ -174,6 +174,7 @@ set(TEST_INTF_INCLUDE_DIRS
     ${openHiTLS_SRC}/crypto/curve25519/src
     ${openHiTLS_SRC}/crypto/curve25519/include
     ${openHiTLS_SRC}/crypto/chacha20/include
+    ${openHiTLS_SRC}/crypto/snow/include
     ${openHiTLS_SRC}/crypto/dsa/include
     ${openHiTLS_SRC}/crypto/dsa/src
     ${openHiTLS_SRC}/crypto/dh/include

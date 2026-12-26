@@ -20,7 +20,7 @@ openHiTLS架构高度模块化，可通过模块和特性配置。RAM/ROM尺寸�
    - 认证：支持 Privacy Pass token，HOTP，TOTP 等认证协议；
 - 算法：
    - 后量子算法：ML-DSA，ML-KEM，SLH-DSA，XMSS，Classic McEliece，FrodoKEM；
-   - 对称算法：AES，SM4，Chacha20 以及各类对称加密模式；
+   - 对称算法：AES，SM4，Chacha20，SNOW 3G，SNOW 5G 以及各类对称加密模式；
    - 传统非对称算法：RSA，RSA-Bind，DSA，ECDSA，EDDSA，ECDH，DH，SM2，SM9，Paillier，ElGamal；
    - 随机数：DRBG，GM-DRBG；
    - 密钥派生：HKDF，SCRYPT，PBKDF2；

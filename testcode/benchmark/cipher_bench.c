@@ -277,6 +277,10 @@ static int32_t g_paraIds[] = {
 
     // ChaCha20-Poly1305
     CRYPT_CIPHER_CHACHA20_POLY1305,
+
+    // SNOW stream ciphers
+    CRYPT_CIPHER_SNOW3G,
+    CRYPT_CIPHER_SNOW5G,
 };
 
 DEFINE_OPS_CIPHER(Cipher, CRYPT_PKEY_MAX);

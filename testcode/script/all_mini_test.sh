@@ -218,6 +218,8 @@ test_cipher()
     fi
 
     bash mini_build_test.sh $COMMON_PARAM $NO_LIB enable=eal,chacha20 test=chacha20
+    bash mini_build_test.sh $COMMON_PARAM $NO_LIB enable=eal,snow3g test=snow3g
+    bash mini_build_test.sh $COMMON_PARAM $NO_LIB enable=eal,snow5g test=snow5g
 }
 
 test_bn()

@@ -188,6 +188,14 @@ typedef enum {
     CRYPT_CIPHER_CHACHA20 = BSL_CID_CHACHA20,
     CRYPT_CIPHER_CHACHA20_POLY1305 = BSL_CID_CHACHA20_POLY1305,
 
+    /* SNOW 3G keystream generator (3GPP UEA2/UIA2 core): 128-bit key, 128-bit IV. The key is the 3GPP key in
+     * transmission order and the IV is IV3 || IV2 || IV1 || IV0 as built by UEA2/UIA2.
+     * SNOW 5G keystream generator (3GPP 256-bit algorithm set core): 256-bit key, 128-bit IV.
+     * Both are plain stream ciphers without integrity protection: an IV must never be reused with the same
+     * key. */
+    CRYPT_CIPHER_SNOW3G = BSL_CID_SNOW3G,
+    CRYPT_CIPHER_SNOW5G = BSL_CID_SNOW5G,
+
     /* SM4-XTS supports only one CRYPT_EAL_CipherUpdate call per
      * Init/Reinit. Call CipherReinit with a fresh data-unit tweak before
      * processing another data unit; a second Update reuses the tweak. */

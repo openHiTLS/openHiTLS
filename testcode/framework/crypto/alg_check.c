@@ -541,6 +541,18 @@ bool IsCipherAlgDisabled(int id)
 #else
             return false;
 #endif
+        case CRYPT_CIPHER_SNOW3G:
+#ifdef HITLS_CRYPTO_SNOW3G
+            return false;
+#else
+            return true;
+#endif
+        case CRYPT_CIPHER_SNOW5G:
+#ifdef HITLS_CRYPTO_SNOW5G
+            return false;
+#else
+            return true;
+#endif
         case CRYPT_CIPHER_SM4_XTS:
         case CRYPT_CIPHER_SM4_CBC:
         case CRYPT_CIPHER_SM4_CTR:

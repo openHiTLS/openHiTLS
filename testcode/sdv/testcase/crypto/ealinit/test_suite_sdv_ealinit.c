@@ -488,6 +488,18 @@ void SDV_CRYPTO_CRYPT_EAL_Init_TC002()
     ASSERT_TRUE(ctx == NULL);
     STUB_RESTORE(IsSupportAES);
 #endif
+#if defined(HITLS_CRYPTO_SNOW3G_ASM)
+    STUB_REPLACE(IsSupportAES, STUB_IsSupportAES);
+    ctx = CRYPT_EAL_CipherNewCtx(CRYPT_CIPHER_SNOW3G);
+    ASSERT_TRUE(ctx == NULL);
+    STUB_RESTORE(IsSupportAES);
+#endif
+#if defined(HITLS_CRYPTO_SNOW5G_ASM)
+    STUB_REPLACE(IsSupportAES, STUB_IsSupportAES);
+    ctx = CRYPT_EAL_CipherNewCtx(CRYPT_CIPHER_SNOW5G);
+    ASSERT_TRUE(ctx == NULL);
+    STUB_RESTORE(IsSupportAES);
+#endif
 #endif
 #endif
 EXIT:
