@@ -541,6 +541,7 @@ void SDV_CRYPT_EAL_HMAC_COPY_CTX_TC001(int algId, Hex *key, Hex *data, Hex *vecM
     ASSERT_TRUE(copyCtx2 != NULL);
 
     // Test that the copied context functions correctly and is independent of the original context.
+    ASSERT_EQ(CRYPT_EAL_MacCopyCtx(ctx, ctx), CRYPT_INVALID_ARG);
     ASSERT_EQ(CRYPT_EAL_MacCopyCtx(copyCtx1, ctx), CRYPT_SUCCESS);
     ASSERT_EQ(CRYPT_EAL_MacUpdate(copyCtx1, data->x, data->len), CRYPT_SUCCESS);
     ASSERT_EQ(CRYPT_EAL_MacFinal(copyCtx1, mac, &macLen), CRYPT_SUCCESS);

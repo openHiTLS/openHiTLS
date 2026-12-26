@@ -279,10 +279,8 @@ int32_t HITLS_AUTH_Spake2plusReqRegister(HITLS_AUTH_PakeCtx* ctx, CRYPT_EAL_KdfC
     uint32_t w1sLen = outLen/2;
     uint8_t n[MAX_ECC_PARAM_LEN];
     uint32_t nLen = MAX_ECC_PARAM_LEN;
-    uint8_t w0_data[outLen/2];
-    uint32_t w0_dataLen = outLen/2;
-    uint8_t w1_data[outLen/2];
-    uint32_t w1_dataLen = outLen/2;
+    uint8_t w0_data[MAX_ECC_PARAM_LEN];
+    uint8_t w1_data[MAX_ECC_PARAM_LEN];
     uint8_t l_data[MAX_ECC_KEY_LEN];
     uint32_t l_dataLen = MAX_ECC_KEY_LEN;
     int32_t ret = HITLS_AUTH_SUCCESS;
@@ -337,7 +335,7 @@ int32_t HITLS_AUTH_Spake2plusReqRegister(HITLS_AUTH_PakeCtx* ctx, CRYPT_EAL_KdfC
     if (ret != HITLS_AUTH_SUCCESS) {
         goto ERR;
     }
-    ret = BN_Bn2Bin(result, w0_data, &w0_dataLen);
+    ret = BN_Bn2BinFixZero(result, w0_data, nLen);
     if (ret != HITLS_AUTH_SUCCESS) {
         goto ERR;
     }
@@ -345,8 +343,8 @@ int32_t HITLS_AUTH_Spake2plusReqRegister(HITLS_AUTH_PakeCtx* ctx, CRYPT_EAL_KdfC
     if (ret != HITLS_AUTH_SUCCESS) {
         goto ERR;
     }
-    ret = BN_Bn2Bin(result, w1_data, &w1_dataLen);
-    if (ret != HITLS_AUTH_SUCCESS) {
+    ret = BN_Bn2BinFixZero(result, w1_data, nLen);
+    if (ret != CRYPT_SUCCESS) {
         goto ERR;
     }
     ret = ECC_PointMul(para, L, result, NULL);
@@ -359,11 +357,11 @@ int32_t HITLS_AUTH_Spake2plusReqRegister(HITLS_AUTH_PakeCtx* ctx, CRYPT_EAL_KdfC
         goto ERR;
     }
 
-    spakeCtx->w0.dataLen = w0_dataLen;
-    spakeCtx->w1.dataLen = w1_dataLen;
+    spakeCtx->w0.dataLen = nLen;
+    spakeCtx->w1.dataLen = nLen;
     spakeCtx->l.dataLen = l_dataLen;
-    (void)memcpy_s(spakeCtx->w0.data, w0_dataLen, w0_data, w0_dataLen);
-    (void)memcpy_s(spakeCtx->w1.data, w1_dataLen, w1_data, w1_dataLen);
+    (void)memcpy_s(spakeCtx->w0.data, MAX_ECC_PARAM_LEN, w0_data, nLen);
+    (void)memcpy_s(spakeCtx->w1.data, MAX_ECC_PARAM_LEN, w1_data, nLen);
     (void)memcpy_s(spakeCtx->l.data, l_dataLen, l_data, l_dataLen);
 
 ERR:
@@ -378,8 +376,8 @@ ERR:
     BSL_SAL_CleanseData(out, outLen);
     BSL_SAL_CleanseData(w0s, w0sLen);
     BSL_SAL_CleanseData(w1s, w1sLen);
-    BSL_SAL_CleanseData(w0_data, w0_dataLen);
-    BSL_SAL_CleanseData(w1_data, w1_dataLen);
+    BSL_SAL_CleanseData(w0_data, sizeof(w0_data));
+    BSL_SAL_CleanseData(w1_data, sizeof(w1_data));
     BSL_SAL_CleanseData(l_data, l_dataLen);
     if (ret != HITLS_AUTH_SUCCESS) {
         BSL_SAL_CleanseData(spakeCtx->w0.data, spakeCtx->w0.dataLen);

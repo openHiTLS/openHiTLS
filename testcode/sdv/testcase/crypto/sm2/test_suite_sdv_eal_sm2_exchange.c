@@ -435,6 +435,63 @@ EXIT:
 /* END_CASE */
 
 /**
+ * @test   SDV_CRYPTO_SM2_EXCHANGE_API_TC008
+ * @title  SM2: CRYPT_EAL_PkeyComputeShareKey Test: PKG mode with missing peer public key.
+ * @precon Test Vectors for SM2: private key, public key
+ * @brief
+ *    1. Init the Drbg and create two contexts(ctx1, ctx2) of the SM2 algorithm, expected result 1.
+ *    2. Set PKG mode and private key for ctx1, expected result 2.
+ *    3. Call the CRYPT_EAL_PkeyComputeShareKey method without peer public key, expected result 3.
+ *    4. Set public key for ctx2, expected result 4.
+ *    5. Call the CRYPT_EAL_PkeyComputeShareKey method again, expected result 5.
+ * @expect
+ *    1. Success, and two contexts are not NULL.
+ *    2. CRYPT_SUCCESS
+ *    3. CRYPT_NULL_INPUT
+ *    4-5. CRYPT_SUCCESS, and outLen is 16.
+ */
+/* BEGIN_CASE */
+void SDV_CRYPTO_SM2_EXCHANGE_API_TC008(Hex *prvKey, Hex *pubKey, int isProvider)
+{
+    uint8_t out[64] = {0};
+    uint32_t outLen = sizeof(out);
+    uint32_t pkg = 1;
+    CRYPT_EAL_PkeyPrv prv = {0};
+    CRYPT_EAL_PkeyPub pub = {0};
+
+    TestMemInit();
+    CRYPT_RandRegist(RandFunc);
+    CRYPT_RandRegistEx(RandFuncEx);
+
+    CRYPT_EAL_PkeyCtx *ctx1 = TestPkeyNewCtx(NULL, CRYPT_PKEY_SM2,
+        CRYPT_EAL_PKEY_EXCH_OPERATE, "provider=default", isProvider);
+    CRYPT_EAL_PkeyCtx *ctx2 = TestPkeyNewCtx(NULL, CRYPT_PKEY_SM2,
+        CRYPT_EAL_PKEY_EXCH_OPERATE, "provider=default", isProvider);
+    ASSERT_TRUE(ctx1 != NULL);
+    ASSERT_TRUE(ctx2 != NULL);
+
+    SetSm2PrvKey(&prv, prvKey->x, prvKey->len);
+    SetSm2PubKey(&pub, pubKey->x, pubKey->len);
+
+    ASSERT_TRUE(CRYPT_EAL_PkeyCtrl(ctx1, CRYPT_CTRL_SET_SM2_PKG, &pkg, sizeof(pkg)) == CRYPT_SUCCESS);
+    ASSERT_TRUE(CRYPT_EAL_PkeySetPrv(ctx1, &prv) == CRYPT_SUCCESS);
+
+    ASSERT_TRUE(CRYPT_EAL_PkeyComputeShareKey(ctx1, ctx2, out, &outLen) == CRYPT_NULL_INPUT);
+
+    ASSERT_TRUE(CRYPT_EAL_PkeySetPub(ctx2, &pub) == CRYPT_SUCCESS);
+    outLen = sizeof(out);
+    ASSERT_TRUE(CRYPT_EAL_PkeyComputeShareKey(ctx1, ctx2, out, &outLen) == CRYPT_SUCCESS);
+    ASSERT_TRUE(outLen == 16);
+
+EXIT:
+    CRYPT_EAL_PkeyFreeCtx(ctx1);
+    CRYPT_EAL_PkeyFreeCtx(ctx2);
+    CRYPT_RandRegist(NULL);
+    CRYPT_RandRegistEx(NULL);
+}
+/* END_CASE */
+
+/**
  * @test   SDV_CRYPTO_SM2_CTRL_API_TC001
  * @title  SM2 CRYPT_EAL_PkeyCtrl: Test generate R and get R.
  * @precon nan

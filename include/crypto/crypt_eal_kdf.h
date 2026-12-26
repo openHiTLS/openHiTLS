@@ -89,6 +89,8 @@ int32_t CRYPT_EAL_KdfSetParam(CRYPT_EAL_KdfCtx *ctx, const BSL_Param *param);
  * @param key [OUT] Derived key
  * @param keyLen [IN] Specify the key derivation length
  *
+ * @note HKDF Extract ignores keyLen.
+ *
  * @retval  CRYPT_SUCCESS
  *          For other error codes, see crypt_errno.h.
  */

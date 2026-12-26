@@ -23,6 +23,7 @@
 #include "bsl_params.h"
 #include "securec.h"
 #include "crypt_params_key.h"
+#include "crypt_utils.h"
 #include "bsl_err_internal.h"
 #include "bsl_sal.h"
 
@@ -314,7 +315,12 @@ CRYPT_EAL_KdfCtx* HITLS_AUTH_PakeGetKdfCtx(HITLS_AUTH_PakeCtx* ctx, HITLS_AUTH_P
 
     switch (kdf.algId) {
         case CRYPT_KDF_PBKDF2: {
-            uint64_t totalLen64 = (uint64_t)ctx->password.dataLen + ctx->prover.dataLen + ctx->verifier.dataLen;
+            const BSL_Buffer fields[] = {ctx->password, ctx->prover, ctx->verifier};
+            const uint32_t fieldCount = sizeof(fields) / sizeof(fields[0]);
+            uint64_t totalLen64 = 0;
+            for (uint32_t i = 0; i < fieldCount; i++) {
+                totalLen64 += sizeof(uint64_t) + (uint64_t)fields[i].dataLen;
+            }
             if (totalLen64 > UINT32_MAX) {
                 BSL_ERR_PUSH_ERROR(HITLS_AUTH_INVALID_ARG);
                 return NULL;
@@ -332,10 +338,13 @@ CRYPT_EAL_KdfCtx* HITLS_AUTH_PakeGetKdfCtx(HITLS_AUTH_PakeCtx* ctx, HITLS_AUTH_P
             uint8_t *salt = kdf.param.pbkdf2.salt.data;
             int32_t ret = HITLS_AUTH_SUCCESS;
 
-            (void)memcpy_s(buffer, ctx->password.dataLen, ctx->password.data, ctx->password.dataLen);
-            (void)memcpy_s(buffer + ctx->password.dataLen, ctx->prover.dataLen, ctx->prover.data, ctx->prover.dataLen);
-            (void)memcpy_s(buffer + ctx->password.dataLen + ctx->prover.dataLen, ctx->verifier.dataLen,
-                ctx->verifier.data, ctx->verifier.dataLen);
+            uint32_t offset = 0;
+            for (uint32_t i = 0; i < fieldCount; i++) {
+                PUT_UINT64_LE(fields[i].dataLen, buffer, offset);
+                offset += sizeof(uint64_t);
+                (void)memcpy_s(buffer + offset, totalLen - offset, fields[i].data, fields[i].dataLen);
+                offset += fields[i].dataLen;
+            }
             CRYPT_EAL_KdfCtx *kdfCtx = CRYPT_EAL_KdfNewCtx(kdf.algId);
             if (kdfCtx == NULL) {
                 BSL_SAL_ClearFree(buffer, totalLen);
