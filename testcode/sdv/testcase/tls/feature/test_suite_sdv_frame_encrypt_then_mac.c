@@ -24,6 +24,8 @@
 #include "frame_link.h"
 #include "record.h"
 #include "rec_crypto.h"
+#include "crypt.h"
+#include "stub_utils.h"
 /* END_HEADER */
 
 #if defined(HITLS_TLS_PROTO_DTLS12) && defined(HITLS_BSL_UIO_UDP)
@@ -32,6 +34,82 @@ void DtlsPlainMsgGenerate(REC_TextInput *plainMsg, const TLS_Ctx *ctx,
 #endif
 
 #define READ_BUF_SIZE 18432
+
+#if defined(HITLS_TLS_PROTO_TLS12) && defined(HITLS_BSL_UIO_TCP) && \
+    defined(HITLS_TLS_SUITE_PSK_WITH_AES_128_CBC_SHA256)
+STUB_DEFINE_RET3(int32_t, SAL_CRYPT_DigestUpdate, HITLS_HASH_Ctx *, const uint8_t *, uint32_t);
+static HITLS_HASH_Ctx *g_innerCtx;
+static uint32_t g_innerBytes;
+
+static int32_t CountInnerBytes(HITLS_HASH_Ctx *ctx, const uint8_t *data, uint32_t len)
+{
+    if (g_innerCtx == NULL) {
+        g_innerCtx = ctx;
+    }
+    if (ctx == g_innerCtx) {
+        g_innerBytes += len;
+    }
+    return get_real_SAL_CRYPT_DigestUpdate()(ctx, data, len);
+}
+#endif
+
+/**
+ * @precon TLS 1.2 CBC with MAC-then-encrypt.
+ * @brief Read two records with the same ciphertext size and different amounts of padding.
+ * @expect Both messages are recovered and the inner hash processes the same number of bytes.
+ */
+/* BEGIN_CASE */
+void SDV_HiTLS_MTE_TLS12_CBC_DIGEST_TC001(void)
+{
+#if !defined(HITLS_TLS_PROTO_TLS12) || !defined(HITLS_BSL_UIO_TCP) || \
+    !defined(HITLS_TLS_SUITE_PSK_WITH_AES_128_CBC_SHA256)
+    SKIP_TEST();
+#else
+    FRAME_Init();
+    FRAME_LinkObj *client = NULL;
+    FRAME_LinkObj *server = NULL;
+    HITLS_Config *config = HITLS_CFG_NewTLS12Config();
+    ASSERT_TRUE(config != NULL);
+    uint16_t suite = HITLS_PSK_WITH_AES_128_CBC_SHA256;
+    ASSERT_EQ(HITLS_CFG_SetCipherSuites(config, &suite, 1), HITLS_SUCCESS);
+#ifdef HITLS_TLS_FEATURE_ETM
+    ASSERT_EQ(HITLS_CFG_SetEncryptThenMac(config, false), HITLS_SUCCESS);
+#endif
+    HITLS_CFG_SetPskClientCallback(config, ExampleClientCb);
+    HITLS_CFG_SetPskServerCallback(config, ExampleServerCb);
+    client = FRAME_CreateLink(config, BSL_UIO_TCP);
+    server = FRAME_CreateLink(config, BSL_UIO_TCP);
+    ASSERT_TRUE(client != NULL && server != NULL);
+    ASSERT_EQ(FRAME_CreateConnection(client, server, false, HS_STATE_BUTT), HITLS_SUCCESS);
+
+    uint8_t msg[47] = {1, 2, 3};
+    uint8_t out[sizeof(msg)];
+    uint32_t lengths[] = {32, sizeof(msg)};
+    uint32_t processed[2];
+    for (uint32_t i = 0; i < 2; i++) {
+        uint32_t len = 0;
+        ASSERT_EQ(HITLS_Write(client->ssl, msg, lengths[i], &len), HITLS_SUCCESS);
+        ASSERT_EQ(len, lengths[i]);
+        ASSERT_EQ(FRAME_TrasferMsgBetweenLink(client, server), HITLS_SUCCESS);
+        g_innerCtx = NULL;
+        g_innerBytes = 0;
+        STUB_REPLACE(SAL_CRYPT_DigestUpdate, CountInnerBytes);
+        ASSERT_EQ(HITLS_Read(server->ssl, out, sizeof(out), &len), HITLS_SUCCESS);
+        STUB_RESTORE(SAL_CRYPT_DigestUpdate);
+        ASSERT_EQ(len, lengths[i]);
+        ASSERT_EQ(memcmp(msg, out, len), 0);
+        processed[i] = g_innerBytes;
+    }
+    ASSERT_TRUE(processed[0] != 0);
+    ASSERT_EQ(processed[0], processed[1]);
+EXIT:
+    STUB_RESTORE(SAL_CRYPT_DigestUpdate);
+    FRAME_FreeLink(client);
+    FRAME_FreeLink(server);
+    HITLS_CFG_FreeConfig(config);
+#endif
+}
+/* END_CASE */
 
 /* @
 * @test  SDV_HiTLS_ETM_TLS12_RENEGOTIATE_CBC_TO_GCM_TC001

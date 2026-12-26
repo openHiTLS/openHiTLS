@@ -86,7 +86,6 @@ static void RecConnInitCipherParam(HITLS_CipherParameters *cipherParam, const Re
     cipherParam->ivLen = state->suiteInfo->fixedIvLength;
 }
 
-
 static int32_t RecConnCbcCheckCryptMsg(TLS_Ctx *ctx, const RecConnState *state, const REC_TextInput *cryptMsg,
     bool isEncryptThenMac)
 {
@@ -112,27 +111,26 @@ static int32_t RecConnCbcDecCheckPaddingEtM(TLS_Ctx *ctx, const REC_TextInput *c
     (void)cryptMsg;
     (void)offset;
 #endif
-    uint8_t padLen = plain[plainLen - 1];
-
-    if (plainLen < padLen + CBC_PADDING_LEN_TAG_SIZE) {
+    if (plainLen == 0) {
         BSL_LOG_BINLOG_FIXLEN(BINLOG_ID15399, BSL_LOG_LEVEL_ERR, BSL_LOG_BINLOG_TYPE_RUN,
-            "record cbc mode decrypt error: ciphertext len = %u, plaintext len = %u, mac len = %u, padding len = %u.",
-            cryptMsg->textLen - offset - state->suiteInfo->macLen, plainLen, state->suiteInfo->macLen, padLen);
+            "record cbc mode decrypt error: ciphertext len = %u, plaintext len = %u, mac len = %u.",
+            cryptMsg->textLen - offset - state->suiteInfo->macLen, plainLen, state->suiteInfo->macLen, 0);
         return RecordSendAlertMsg(ctx, ALERT_LEVEL_FATAL, ALERT_BAD_RECORD_MAC);
     }
 
+    uint8_t padLen = plain[plainLen - 1];
     /* Constant-time padding check: always iterate 255 times */
     uint32_t good = Uint32ConstTimeGe(plainLen, padLen + 1);
 
     for (uint32_t i = 1; i <= 255; i++) {
         uint32_t mask = good & Uint32ConstTimeLe(i, padLen);
-        good &= Uint32ConstTimeEqual(plain[plainLen - 1 - (i & mask)], padLen);
+        uint32_t safeOffset = i < plainLen ? i : 0;
+        good &= Uint32ConstTimeEqual(plain[plainLen - 1 - safeOffset], padLen) | ~mask;
     }
 
     if (good == 0) {
         BSL_LOG_BINLOG_FIXLEN(BINLOG_ID15400, BSL_LOG_LEVEL_ERR, BSL_LOG_BINLOG_TYPE_RUN,
-            "record cbc mode decrypt error: padding len = %u, padding check failed.",
-            padLen, 0, 0, 0);
+            "CBC padding check failed", 0, 0, 0, 0);
         return RecordSendAlertMsg(ctx, ALERT_LEVEL_FATAL, ALERT_BAD_RECORD_MAC);
     }
     return HITLS_SUCCESS;
@@ -155,12 +153,6 @@ static uint32_t GetHmacBLen(HITLS_MacAlgo macAlgo)
     }
 }
 
-static inline uintptr_t UintPtrConstTimeSelect(uint32_t mask, uintptr_t a, uintptr_t b)
-{
-    uintptr_t wideMask = (uintptr_t)0 - (uintptr_t)((mask >> 31) & 0x1u);
-    return (wideMask & a) | (~wideMask & b);
-}
-
 /**
  * a constant-time implemenation of HMAC to prevent side-channel attacks
  * reference: https://datatracker.ietf.org/doc/html/rfc2104#autoid-2
@@ -169,18 +161,18 @@ static inline uintptr_t UintPtrConstTimeSelect(uint32_t mask, uintptr_t a, uintp
 static int32_t ConstTimeHmac(RecConnSuitInfo *suiteInfo, HITLS_HASH_Ctx **hashCtx, uint32_t good,
     const REC_TextInput *cryptMsg, uint8_t *data, uint32_t dataLen, uint8_t *mac, uint32_t *macLen)
 {
-    HITLS_HASH_Ctx *obCtx = hashCtx[2]; // the 2-th is the obscure hash context.
     uint32_t padLen = data[dataLen - 1];
     padLen = Uint32ConstTimeSelect(good, padLen, 0);
-    uint32_t plainLen = dataLen - (suiteInfo->macLen + padLen + 1);
-    plainLen = Uint32ConstTimeSelect(good, plainLen, 0);
+    uint32_t maxLen = dataLen - (suiteInfo->macLen + CBC_PADDING_LEN_TAG_SIZE);
+    uint32_t plainLen = maxLen - padLen;
 
     uint32_t blen = GetHmacBLen(suiteInfo->macAlg);
     uint8_t ipad[HMAC_MAX_BLEN] = {0};
     uint8_t opad[HMAC_MAX_BLEN * 2] = {0}; // opad need 2 Blen.
     uint8_t key[HMAC_MAX_BLEN] = {0};
     uint8_t ihash[MAX_DIGEST_SIZE] = {0};
-    uint32_t ihashLen = sizeof(ihash);
+    uint32_t ihashLen = suiteInfo->macLen;
+    uint8_t digest[MAX_DIGEST_SIZE];
     (void)memcpy_s(key, sizeof(key), suiteInfo->macKey, suiteInfo->macKeyLen);
     for (uint32_t i = 0; i < blen; i++) {
         ipad[i] = key[i] ^ 0x36;
@@ -189,8 +181,6 @@ static int32_t ConstTimeHmac(RecConnSuitInfo *suiteInfo, HITLS_HASH_Ctx **hashCt
 
     // update K xor ipad
     (void)SAL_CRYPT_DigestUpdate(hashCtx[0], ipad, blen);
-    // update the obscureHashCtx simultaneously
-    (void)SAL_CRYPT_DigestUpdate(obCtx, ipad, blen);
 
     /**
      * constant-time update plaintext to resist lucky13
@@ -205,40 +195,60 @@ static int32_t ConstTimeHmac(RecConnSuitInfo *suiteInfo, HITLS_HASH_Ctx **hashCt
     pos += sizeof(uint16_t);
     BSL_Uint16ToByte((uint16_t)plainLen, header + pos);
     (void)SAL_CRYPT_DigestUpdate(hashCtx[0], header, sizeof(header));
-    (void)SAL_CRYPT_DigestUpdate(obCtx, header, sizeof(header));
 
-    uint32_t maxLen = dataLen - (suiteInfo->macLen + 1);
-    maxLen = Uint32ConstTimeSelect(good, maxLen, dataLen);
     uint32_t flag = Uint32ConstTimeGt(maxLen, 256); // the value of 1 byte is up to 256.
     uint32_t minLen = Uint32ConstTimeSelect(flag, maxLen - 256, 0); // the value of 1 byte is up to 256.
 
     (void)SAL_CRYPT_DigestUpdate(hashCtx[0], data, minLen);
-    (void)SAL_CRYPT_DigestUpdate(obCtx, data, minLen);
 
-    for (uint32_t i = minLen; i < maxLen; i++) {
-        uint32_t usePlainCtx = Uint32ConstTimeLt(i, plainLen);
-        HITLS_HASH_Ctx *dstCtx =
-            (HITLS_HASH_Ctx *)(uintptr_t)UintPtrConstTimeSelect(usePlainCtx, (uintptr_t)hashCtx[0], (uintptr_t)obCtx);
-        (void)SAL_CRYPT_DigestUpdate(dstCtx, data + i, 1);
+    int32_t ret = HITLS_REC_ERR_GENERATE_MAC;
+    for (uint32_t i = minLen; i <= maxLen; i++) {
+        HITLS_HASH_Ctx *candidate = SAL_CRYPT_DigestCopy(hashCtx[0]);
+        if (candidate == NULL) {
+            goto EXIT;
+        }
+        uint32_t digestLen = sizeof(digest);
+        int32_t result = SAL_CRYPT_DigestFinal(candidate, digest, &digestLen);
+        SAL_CRYPT_DigestFree(candidate);
+        if (result != HITLS_SUCCESS || digestLen != ihashLen) {
+            goto EXIT;
+        }
+        uint32_t mask = Uint32ConstTimeEqual(i, plainLen);
+        for (uint32_t j = 0; j < ihashLen; j++) {
+            ihash[j] |= mask & digest[j];
+        }
+        if (i < maxLen) {
+            (void)SAL_CRYPT_DigestUpdate(hashCtx[0], data + i, 1);
+        }
     }
-    (void)SAL_CRYPT_DigestFinal(hashCtx[0], ihash, &ihashLen);
     (void)memcpy_s(opad + blen, MAX_DIGEST_SIZE, ihash, ihashLen);
 
     // update (K xor opad) + ihash
     (void)SAL_CRYPT_DigestUpdate(hashCtx[1], opad, blen + ihashLen);
-    (void)SAL_CRYPT_DigestFinal(hashCtx[1], mac, macLen);
-
+    if (SAL_CRYPT_DigestFinal(hashCtx[1], mac, macLen) == HITLS_SUCCESS && *macLen == ihashLen) {
+        ret = HITLS_SUCCESS;
+    }
+EXIT:
+    BSL_SAL_CleanseData(digest, sizeof(digest));
+    BSL_SAL_CleanseData(ihash, sizeof(ihash));
     BSL_SAL_CleanseData(ipad, sizeof(ipad));
     BSL_SAL_CleanseData(opad, sizeof(opad));
     BSL_SAL_CleanseData(key, sizeof(key));
 
-    return HITLS_SUCCESS;
+    return ret;
 }
 
-static inline uint32_t ConstTimeSelectMemcmp(uint32_t good, uint8_t *a, uint8_t *b, uint32_t l)
+static inline uint32_t ConstTimeSelectMemcmp(uint32_t plainLen, const uint8_t *plain, const uint8_t *mac,
+    uint32_t macLen)
 {
-    uint8_t *t = (uint8_t *)(uintptr_t)UintPtrConstTimeSelect(good, (uintptr_t)a, (uintptr_t)b);
-    return ConstTimeMemcmp(t, b, l);
+    uint32_t maxLen = plainLen - macLen - CBC_PADDING_LEN_TAG_SIZE;
+    uint32_t padLen = plain[plainLen - 1];
+    uint32_t match = 0;
+    for (uint32_t i = 0; i <= UINT8_MAX && i <= maxLen; i++) {
+        uint32_t equal = ConstTimeMemcmp(plain + (maxLen - i), mac, macLen);
+        match |= Uint32ConstTimeEqual(i, padLen) & equal;
+    }
+    return match;
 }
 
 static int32_t RecConnCbcDecMtECheckMacTls(TLS_Ctx *ctx, const REC_TextInput *cryptMsg,
@@ -247,20 +257,19 @@ static int32_t RecConnCbcDecMtECheckMacTls(TLS_Ctx *ctx, const REC_TextInput *cr
     uint32_t tempPlainLen = plainLen;
     const RecConnState *state = ctx->recCtx->readStates.currentState;
     uint32_t hashAlg = RecGetHashAlgoFromMacAlgo(state->suiteInfo->macAlg);
-    if (hashAlg == HITLS_HASH_BUTT) {
+    if (hashAlg == HITLS_HASH_BUTT || plainLen <= state->suiteInfo->macLen) {
         return HITLS_CRYPT_ERR_HMAC;
     }
 
     HITLS_HASH_Ctx *ihashCtx = NULL;
     HITLS_HASH_Ctx *ohashCtx = NULL;
-    HITLS_HASH_Ctx *obscureHashCtx = NULL;
     ihashCtx = SAL_CRYPT_DigestInit(LIBCTX_FROM_CTX(ctx), ATTRIBUTE_FROM_CTX(ctx), hashAlg);
+    if (ihashCtx == NULL) {
+        return HITLS_REC_ERR_GENERATE_MAC;
+    }
     ohashCtx = SAL_CRYPT_DigestCopy(ihashCtx);
-    obscureHashCtx = SAL_CRYPT_DigestCopy(ihashCtx);
-    if (ihashCtx == NULL || ohashCtx == NULL || obscureHashCtx == NULL) {
+    if (ohashCtx == NULL) {
         SAL_CRYPT_DigestFree(ihashCtx);
-        SAL_CRYPT_DigestFree(ohashCtx);
-        SAL_CRYPT_DigestFree(obscureHashCtx);
         return HITLS_REC_ERR_GENERATE_MAC;
     }
 
@@ -273,20 +282,20 @@ static int32_t RecConnCbcDecMtECheckMacTls(TLS_Ctx *ctx, const REC_TextInput *cr
     // constant-time check padding bytes
     for (uint32_t i = 1; i <= 255; i++) {
         uint32_t mask = good & Uint32ConstTimeLe(i, padLen);
-        good &= Uint32ConstTimeEqual(plain[tempPlainLen - 1 - (i & mask)], padLen);
+        uint32_t safeOffset = i < tempPlainLen ? i : 0;
+        good &= Uint32ConstTimeEqual(plain[tempPlainLen - 1 - safeOffset], padLen) | ~mask;
     }
 
-    HITLS_HASH_Ctx *hashCtxs[3] = {ihashCtx, ohashCtx, obscureHashCtx};
-    ConstTimeHmac(state->suiteInfo, hashCtxs, good, cryptMsg, plain, tempPlainLen, mac, &macLen);
-
-    // check mac
-    uint32_t retLen = Uint32ConstTimeSelect(good, padLen, 0);
-    tempPlainLen -= state->suiteInfo->macLen + retLen + 1;
-    good &= ConstTimeSelectMemcmp(good, &plain[tempPlainLen], mac, macLen);
+    HITLS_HASH_Ctx *hashCtxs[2] = {ihashCtx, ohashCtx};
+    int32_t ret = ConstTimeHmac(state->suiteInfo, hashCtxs, good, cryptMsg, plain, tempPlainLen, mac, &macLen);
+    if (ret == HITLS_SUCCESS) {
+        good &= ConstTimeSelectMemcmp(tempPlainLen, plain, mac, macLen);
+        ret = (int32_t)~good;
+    }
     SAL_CRYPT_DigestFree(ihashCtx);
     SAL_CRYPT_DigestFree(ohashCtx);
-    SAL_CRYPT_DigestFree(obscureHashCtx);
-    return ~good;
+    BSL_SAL_CleanseData(mac, sizeof(mac));
+    return ret;
 }
 
 static int32_t RecConnCbcDecryptByMacThenEncrypt(TLS_Ctx *ctx, const RecConnState *state, const REC_TextInput *cryptMsg,
@@ -377,13 +386,13 @@ static int32_t RecConnCbcDecryptByEncryptThenMac(TLS_Ctx *ctx, const RecConnStat
     }
 
     /* Step 4: Check padding (constant-time) */
-    uint8_t paddingLen = data[plaintextLen - 1];
     ret = RecConnCbcDecCheckPaddingEtM(ctx, cryptMsg, data, plaintextLen, offset);
     if (ret != HITLS_SUCCESS) {
         BSL_LOG_BINLOG_FIXLEN(BINLOG_ID17247, BSL_LOG_LEVEL_ERR, BSL_LOG_BINLOG_TYPE_RUN,
             "RecConnCbcDecCheckPaddingEtM fail", 0, 0, 0, 0);
         return ret;
     }
+    uint8_t paddingLen = data[plaintextLen - 1];
     *dataLen = plaintextLen - paddingLen - CBC_PADDING_LEN_TAG_SIZE;
 
     return HITLS_SUCCESS;
