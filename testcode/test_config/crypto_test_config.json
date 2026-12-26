@@ -49,6 +49,7 @@
         "retail_mac": ["test_suite_sdv_eal_mac_retail_mac"],
 
         "hpke": ["test_suite_sdv_eal_hpke"],
+        "milenage": ["test_suite_sdv_eal_milenage"],
         
         "hkdf": ["test_suite_sdv_eal_kdf_hkdf"],
         "kdftls12": ["test_suite_sdv_eal_kdf_tls12"],
@@ -201,6 +202,7 @@
             "SDV_CRYPT_EAL_RETAIL_MAC_FUNC_TC001"
         ],
         "test_suite_sdv_eal_hpke": [],
+        "test_suite_sdv_eal_milenage": [],
         "test_suite_sdv_eal_kdf_pbkdf2":[
             "SDV_CRYPT_EAL_KDF_PBKDF2_FUN_TC001"
         ],

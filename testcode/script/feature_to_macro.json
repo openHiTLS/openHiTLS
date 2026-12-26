@@ -71,6 +71,7 @@
     "md": "HITLS_CRYPTO_MD",
     "md5": "HITLS_CRYPTO_MD5",
     "merkle": "HITLS_CRYPTO_MERKLE",
+    "milenage": "HITLS_CRYPTO_MILENAGE",
     "mldsa": "HITLS_CRYPTO_MLDSA",
     "mtc": "HITLS_PKI_MTC",
     "mlkem": "HITLS_CRYPTO_MLKEM",

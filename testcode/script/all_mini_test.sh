@@ -157,6 +157,8 @@ test_mac()
     bash mini_build_test.sh $COMMON_PARAM $NO_LIB enable=eal,cbc_mac test=cbc_mac
 
     bash mini_build_test.sh $COMMON_PARAM $NO_LIB enable=eal,siphash test=siphash
+
+    bash mini_build_test.sh $COMMON_PARAM $NO_LIB enable=milenage${ASM_EALINIT} test=milenage
 }
 
 test_kdf()

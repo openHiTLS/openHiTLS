@@ -18,6 +18,12 @@
 
 typedef struct BenchCtx_ BenchCtx;
 
+#ifdef HITLS_CRYPTO_MILENAGE
+#define BENCHMARK_LIST_MILENAGE(X) X(Milenage)
+#else
+#define BENCHMARK_LIST_MILENAGE(X)
+#endif
+
 #define BENCHMARK_LIST(X) \
     X(Sm2)                \
     X(Sm9)                \
@@ -35,7 +41,8 @@ typedef struct BenchCtx_ BenchCtx;
     X(Mlkem)              \
     X(Xmss)               \
     X(Mceliece)           \
-    X(Frodokem)
+    X(Frodokem)           \
+    BENCHMARK_LIST_MILENAGE(X)
 
 #define DECLARE_BENCH_GETTER(name) \
     const BenchCtx *BenchmarkGet##name(void);

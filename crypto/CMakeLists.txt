@@ -325,4 +325,12 @@ if(HITLS_CRYPTO_PAKE)
     add_subdirectory(pake)
 endif()
 
+# ==============================================================================
+# MILENAGE - 3GPP authentication and key generation functions
+# ==============================================================================
+
+if(HITLS_CRYPTO_MILENAGE)
+    add_subdirectory(milenage)
+endif()
+
 message(STATUS "[Crypto] Crypto configuration complete")

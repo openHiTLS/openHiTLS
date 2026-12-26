@@ -33,6 +33,11 @@ openHiTLS aims to provide efficient and agile cryptography suites for all scenar
 #### Password-Authenticated Key Exchange (Crypto)
 - PAKE (SPAKE2+)
 
+#### Mobile Network Authentication (Crypto)
+- MILENAGE and MILENAGE-256 (3GPP AKA functions f1, f1*, f2, f3, f4, f5, f5* and, for MILENAGE-256, f5**, with AUTN and AUTS generation and verification)
+- Constant-time implementation: bitsliced portable kernel, ARMv8 Crypto Extension kernel, PSTATE.DIT enabled on
+  ARMv8.4 CPUs while secret data is processed. Power, electromagnetic and fault attacks are not covered.
+
 #### Others
 - DRBG, GM-DRBG
 - HKDF, SCRYPT, PBKDF2

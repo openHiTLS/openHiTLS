@@ -167,6 +167,8 @@
 #cmakedefine HITLS_CRYPTO_PAKE
 #cmakedefine HITLS_CRYPTO_PAKE_CORE
 #cmakedefine HITLS_CRYPTO_SPAKE2PLUS
+// MILENAGE
+#cmakedefine HITLS_CRYPTO_MILENAGE
 // Hpke
 #cmakedefine HITLS_CRYPTO_HPKE
 // Merkle Tree
@@ -462,6 +464,7 @@
 #cmakedefine HITLS_CRYPTO_MLKEM_ARMV8
 #cmakedefine HITLS_CRYPTO_FRODOKEM_ASM
 #cmakedefine HITLS_CRYPTO_FRODOKEM_ARMV8
+#cmakedefine HITLS_CRYPTO_MILENAGE_ARMV8
 
 
 /* ==============================================================================

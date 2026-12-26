@@ -28,6 +28,7 @@ openHiTLS架构高度模块化，可通过模块和特性配置。RAM/ROM尺寸�
    - 消息认证码：HMAC，CMAC；
    - 其他：HPKE；
    - 口令认证密钥交换：PAKE（SPAKE2+）；
+   - 移动网络认证：MILENAGE、MILENAGE-256（3GPP AKA 算法 f1～f5**）；
 - PKI：
    - 后量子能力：支持XMSS，ML-DSA，ML-KEM，SLH-DSA证书能力，ML-DSA CMS SignedData能力；
    - 传统证书能力：支持X509解析验证，CRL解析验证，CSR请求生成，证书链生成，部分/全部证书链验证

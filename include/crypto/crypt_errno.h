@@ -743,6 +743,15 @@ enum CRYPT_ERROR {
     CRYPT_PAKE_NULL_INPUT,
     CRYPT_PAKE_MEM_ALLOC_FAIL,
     CRYPT_PAKE_INVALID_ARG,
+
+    CRYPT_MILENAGE_ERR_ALG_ID = 0x01430001,              /**< Unsupported MILENAGE algorithm set. */
+    CRYPT_MILENAGE_ERR_KEY_LEN,                          /**< Invalid length of the subscriber key K. */
+    CRYPT_MILENAGE_ERR_OP_LEN,                           /**< Invalid length of OP or OPc. */
+    CRYPT_MILENAGE_ERR_NO_KEY,                           /**< The subscriber key has not been set. */
+    CRYPT_MILENAGE_ERR_INVALID_LEN,                      /**< Invalid length of an input or output. */
+    CRYPT_MILENAGE_ERR_CONST,                            /**< Invalid algorithm constant ci or ri. */
+    CRYPT_MILENAGE_ERR_MAC_VERIFY,                       /**< MAC-A or MAC-S verification failed. */
+    CRYPT_MILENAGE_ERR_NOT_SUPPORT,                      /**< Not available in this MILENAGE algorithm set. */
 };
 #ifdef __cplusplus
 }

@@ -185,6 +185,9 @@ option(HITLS_CRYPTO_PAKE                                         "PAKE" OFF)
   option(HITLS_CRYPTO_PAKE_CORE                                    "PAKE Core" OFF)
   option(HITLS_CRYPTO_SPAKE2PLUS                                   "SPAKE2+" OFF)
 
+## MILENAGE
+option(HITLS_CRYPTO_MILENAGE                                   "MILENAGE and MILENAGE-256 (3GPP AKA f1-f5**)" OFF)
+
 ## Hpke
 option(HITLS_CRYPTO_HPKE                                       "HPKE" OFF)
 
@@ -450,6 +453,8 @@ option(HITLS_CRYPTO_FRODOKEM_ASM                               "FrodoKEM ASM" OF
 option(HITLS_CRYPTO_FRODOKEM_ARMV8                             "FrodoKEM ARMv8" OFF)
 ## MLDSA
 option(HITLS_CRYPTO_MLDSA_ARMV8                                "MLDSA ARMv8" OFF)
+## MILENAGE
+option(HITLS_CRYPTO_MILENAGE_ARMV8                             "MILENAGE ARMv8" OFF)
 
 # --- PKI Features ---
 set(HITLS_DEFAULT_CA_DIR "" CACHE STRING "Absolute default CA directory on the target (empty: platform default)")

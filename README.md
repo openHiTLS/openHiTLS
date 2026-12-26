@@ -28,6 +28,7 @@ The architecture of openHiTLS is highly modular, and openHiTLS can be configured
    - Message authentication code: HMAC, CMAC.
    - Others: HPKE.
    - Password-authenticated key exchange: PAKE (SPAKE2+).
+   - Mobile network authentication: MILENAGE and MILENAGE-256 (3GPP AKA functions f1 to f5**).
 - PKI:
    - Post-quantum capabilities: Support XMSS, ML-DSA, ML-KEM, SLH-DSA certificate capabilities, ML-DSA CMS SignedData capability.
    - Traditional certificate capabilities: Support X509 parsing and verification, CRL parsing and verification, CSR request generation, certificate chain generation, partial/full certificate chain validation
