@@ -45,6 +45,32 @@ void RemoveFile(const char *fileName)
     remove(fileName);
 }
 
+#ifdef HITLS_BSL_SAL_WINDOWS
+/* Wine bug 33576: a successful ACL update can lose SE_DACL_PROTECTED.
+ * Only skip if a direct Win32 call also loses the flag, so SAL regressions still fail. */
+static BOOL WineDropsDaclProtection(char *path, PACL acl)
+{
+    HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+    if (ntdll == NULL || GetProcAddress(ntdll, "wine_get_version") == NULL || acl == NULL) {
+        return FALSE;
+    }
+    if (SetNamedSecurityInfoA(path, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+        NULL, NULL, acl, NULL) != ERROR_SUCCESS) {
+        return FALSE;
+    }
+    PSECURITY_DESCRIPTOR sd = NULL;
+    if (GetNamedSecurityInfoA(path, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION,
+        NULL, NULL, NULL, NULL, &sd) != ERROR_SUCCESS) {
+        return FALSE;
+    }
+    SECURITY_DESCRIPTOR_CONTROL control;
+    DWORD revision;
+    BOOL dropped = GetSecurityDescriptorControl(sd, &control, &revision) && (control & SE_DACL_PROTECTED) == 0;
+    LocalFree(sd);
+    return dropped;
+}
+#endif
+
 /* END_HEADER */
 
 static void *TestFileOpenFunc(void *args)
@@ -144,6 +170,10 @@ EXIT:
     ASSERT_EQ(GetNamedSecurityInfoA(path, SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
         &owner, NULL, &acl, NULL, &sd), ERROR_SUCCESS);
     ASSERT_TRUE(GetSecurityDescriptorControl(sd, &control, &revision));
+    if ((control & SE_DACL_PROTECTED) == 0 && WineDropsDaclProtection(path, acl)) {
+        SkipTest(__FILE__);
+        goto EXIT;
+    }
     ASSERT_TRUE((control & SE_DACL_PROTECTED) != 0);
     ASSERT_TRUE(acl != NULL && acl->AceCount == 1);
     ASSERT_TRUE(GetAce(acl, 0, (void **)&ace));

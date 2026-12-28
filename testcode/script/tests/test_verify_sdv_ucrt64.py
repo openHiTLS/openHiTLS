@@ -140,12 +140,62 @@ class CheckRuntime(unittest.TestCase):
         names = ["test_suite_sdv_base64", "test_suite_sdv_async_sal"]
         manifest = {"runner": "wine", "dllSHA256": sdk_manifest(self.sdk),
                     "vectorCounts": {names[0]: 1, names[1]: 2}}
-        with patch("verify_sdv_ucrt64.run_process", execute):
+        with patch("verify_sdv_ucrt64.run_process", execute), patch("sys.stdout", new_callable=io.StringIO) as console:
             rc = run_suites(self.sdk, self.out, self.sdk, {}, self.runtime, names, manifest, 30)
         self.assertEqual(rc, 0)
+        self.assertNotIn("PASS || Run", console.getvalue())
         normal, isolated = [str(self.sdk / (name + ".exe")) for name in names]
         self.assertEqual(commands, [["wine", normal], ["wine", isolated, "--vector", "0"],
                                     ["wine", isolated, "--vector", "1"]])
+
+    def test_wine_incomplete_shows_output_without_retry(self):
+        name = "test_suite_sdv_base64"
+        manifest = {"runner": "wine", "dllSHA256": sdk_manifest(self.sdk), "vectorCounts": {name: 1}}
+        error = b"wine client error:0: recvmsg: Connection reset by peer"
+        for output, code, message in ((error, 1, error.decode()), (b"", "timeout", "no output captured")):
+            def execute(command, out, env, log, timeout):
+                log.write(output)
+                return code
+
+            with self.subTest(code=code), patch("verify_sdv_ucrt64.run_process", side_effect=execute) as run, \
+                    patch("sys.stdout", new_callable=io.StringIO) as console:
+                rc = run_suites(self.sdk, self.out, self.sdk, {}, self.runtime, [name], manifest, 30)
+                self.assertEqual(rc, 1)
+                run.assert_called_once()
+                text = console.getvalue()
+                self.assertIn(f"{name} incomplete [None, None, None, None] rc={code}", text)
+                self.assertIn("expected=1", text)
+                self.assertIn("no usable suite summary", text)
+                self.assertIn(name + ".out", text)
+                self.assertIn(message, text)
+                self.assertIn("Failed Wine SDV suites: " + name, text)
+                self.assertNotIn("WINDOWS SDV SKIP LIMIT EXCEEDED", text)
+                self.assertEqual((self.runtime / (name + ".out")).read_bytes(), output)
+
+    def test_wine_excerpt_keeps_early_failure_and_limits_output(self):
+        name = "test_suite_sdv_async_sal"
+        manifest = {"runner": "wine", "dllSHA256": sdk_manifest(self.sdk), "vectorCounts": {name: 50}}
+
+        def execute(command, out, env, log, timeout):
+            if command[-1] == "0":
+                log.write(b"case A....failed\r\nat: (ret == 0) in test.c\r\n\xff\x1b" + b"x" * 4096 + b"\n")
+                log.write(b"FAIL || Run 1 testcases, passed: 0, skipped: 0, failed: 1\n")
+                return 1
+            log.write(b"PASS || Run 1 testcases, passed: 1, skipped: 0, failed: 0\n")
+            return 0
+
+        with patch("verify_sdv_ucrt64.run_process", execute), patch("sys.stdout", new_callable=io.StringIO) as console:
+            rc = run_suites(self.sdk, self.out, self.sdk, {}, self.runtime, [name], manifest, 30)
+        self.assertEqual(rc, 1)
+        text = console.getvalue()
+        self.assertIn("at: (ret == 0) in test.c", text)
+        self.assertIn("vector 0: failed rc=1", text)
+        self.assertIn("--vector 49", text)
+        self.assertNotIn("WINDOWS SDV SKIP LIMIT EXCEEDED", text)
+        self.assertNotIn("\x1b", text)
+        self.assertLessEqual(text.count(" | "), 40)
+        self.assertNotIn("x" * 513, text)
+        self.assertNotIn("--vector 25", text)
 
     def test_wine_xmss_smoke_and_full(self):
         suite = "test_suite_sdv_eal_xmss_hardening"
@@ -193,6 +243,51 @@ class CheckRuntime(unittest.TestCase):
                 rc = run_suites(self.sdk, self.out, self.sdk, {}, self.runtime, [name], manifest, 30)
                 self.assertEqual(rc, expected)
 
+    def test_windows_ecc_skip_limits(self):
+        limits = {"test_suite_sdv_eal_ecdh": 9, "test_suite_sdv_eal_sm2_sign": 10}
+        manifest = {"runner": "wine", "dllSHA256": sdk_manifest(self.sdk), "vectorCounts": dict.fromkeys(limits, 20)}
+        for extra in (0, 1):
+            def execute(command, out, env, log, timeout):
+                skipped = limits[Path(command[1]).stem] + extra
+                log.write(f"PASS || Run 20 testcases, passed: {20 - skipped}, skipped: {skipped}, failed: 0\n".encode())
+                return 0
+
+            with self.subTest(extra=extra), patch("verify_sdv_ucrt64.run_process", execute), \
+                    patch("sys.stdout", new_callable=io.StringIO) as console:
+                rc = run_suites(self.sdk, self.out, self.sdk, {}, self.runtime, list(limits), manifest, 30)
+                self.assertEqual(rc, extra)
+                text = console.getvalue()
+                self.assertEqual(text.count("WINDOWS SDV SKIP LIMIT EXCEEDED"), extra)
+                if extra:
+                    for name, limit in limits.items():
+                        self.assertIn(f"{name}  skipped={limit + 1} limit={limit} excess=1", text)
+
+    def test_only_wine_may_skip_private_file_permissions(self):
+        name = "test_suite_sdv_sal_file"
+        manifest = {"dllSHA256": sdk_manifest(self.sdk), "vectorCounts": {name: 3}}
+        acl = b"SDV_BSL_SAL_PRIVATE_FILE_PERMISSIONS_TC001.................skip\r\n"
+        other = b"SDV_BSL_SAL_FILE_OPEN_FUNC_TC001..........................skip\r\n"
+        for runner, detail, skipped, expected in (
+            ("wine", acl, 1, 0),
+            ("native", acl, 1, 1),
+            ("wine", other, 1, 1),
+            ("wine", acl + other, 2, 1),
+            ("wine", b"", 1, 1),
+        ):
+            def execute(command, out, env, log, timeout):
+                log.write(detail)
+                log.write(f"PASS || Run 3 testcases, passed: {3 - skipped}, skipped: {skipped}, failed: 0\n".encode())
+                return 0
+
+            manifest["runner"] = runner
+            with self.subTest(runner=runner, detail=detail), patch("verify_sdv_ucrt64.run_process", execute), \
+                    patch("sys.stdout", new_callable=io.StringIO):
+                rc = run_suites(self.sdk, self.out, self.sdk, {}, self.runtime, [name], manifest, 30)
+                self.assertEqual(rc, expected)
+                summary = json.loads((self.runtime / "summary.json").read_text())
+                self.assertEqual(summary["completeSuiteVectors"]["skipped"], skipped)
+                self.assertEqual(name in summary["excessSkips"], bool(expected))
+
     def test_new_skip_breaks_run(self):
         def execute(command, out, env, log, timeout):
             log.write(b"PASS || Run 2 testcases, passed: 1, skipped: 1, failed: 0\n")
@@ -200,9 +295,17 @@ class CheckRuntime(unittest.TestCase):
 
         name = "test_suite_sdv_sal"
         manifest = {"dllSHA256": sdk_manifest(self.sdk), "vectorCounts": {name: 2}}
-        with patch("verify_sdv_ucrt64.run_process", execute):
-            rc = run_suites(self.sdk, self.out, self.sdk, {}, self.runtime, [name], manifest, 30)
-        self.assertEqual(rc, 1)
+        for runner in ("native", "wine"):
+            manifest["runner"] = runner
+            with self.subTest(runner=runner), patch("verify_sdv_ucrt64.run_process", execute), \
+                    patch("sys.stdout", new_callable=io.StringIO) as console:
+                rc = run_suites(self.sdk, self.out, self.sdk, {}, self.runtime, [name], manifest, 30)
+                self.assertEqual(rc, 1)
+                text = console.getvalue()
+                self.assertEqual("Wine SDV:" in text, runner == "wine")
+                self.assertIn("skipped=1 limit=0 excess=1", text)
+                self.assertIn("[ERROR] ADAPT YOUR NEW OR MODIFIED TEST CASES TO RUN ON WINDOWS", text)
+                self.assertIn("SKIP_LIMITS", text)
         summary = json.loads((self.runtime / "summary.json").read_text())
         self.assertFalse(summary["success"])
         self.assertEqual(summary["excessSkips"][name], {"limit": 0, "skipped": 1})

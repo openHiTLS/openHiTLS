@@ -21,6 +21,18 @@
 /* END_HEADER */
 #define ECDH_MAX_BIT_LEN 521
 
+#ifdef HITLS_CRYPTO_CURVE_MONT
+static bool UsesMontPointMul(const ECC_Para *para)
+{
+#ifdef STUB_PLATFORM_WINDOWS
+    /* The method table holds the DLL entry address. The EXE may see an import thunk. */
+    return (SdvRealProc)para->method->pointMul == SdvLookupReal("ECP_PointMulMont");
+#else
+    return para->method->pointMul == ECP_PointMulMont;
+#endif
+}
+#endif
+
 /* BEGIN_CASE */
 void SDV_CRYPTO_ECP_MONT_CT_TC001(int paraId)
 {
@@ -33,7 +45,7 @@ void SDV_CRYPTO_ECP_MONT_CT_TC001(int paraId)
     }
     TestMemInit();
     ECC_Para *para = ECC_NewPara(paraId);
-    if (para != NULL && para->method->pointMul != ECP_PointMulMont) {
+    if (para != NULL && !UsesMontPointMul(para)) {
         ECC_FreePara(para);
         SKIP_TEST();
     }
@@ -163,7 +175,7 @@ void SDV_CRYPTO_ECP_MONT_CT_TC003(int paraId)
     }
     TestMemInit();
     ECC_Para *para = ECC_NewPara(paraId);
-    if (para != NULL && para->method->pointMul != ECP_PointMulMont) {
+    if (para != NULL && !UsesMontPointMul(para)) {
         ECC_FreePara(para);
         SKIP_TEST();
     }
@@ -232,7 +244,7 @@ void SDV_CRYPTO_ECP_MONT_CT_TC002(int paraId)
     }
     TestMemInit();
     ECC_Para *para = ECC_NewPara(paraId);
-    if (para != NULL && para->method->pointMul != ECP_PointMulMont) {
+    if (para != NULL && !UsesMontPointMul(para)) {
         ECC_FreePara(para);
         SKIP_TEST();
     }

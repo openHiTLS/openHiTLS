@@ -197,3 +197,4 @@ Each SDV suite has a `.base.c`, a group `.c`, and a `.data` file under `testcode
    ```
 2. Add matching rows to `.data`. Use assertions from `testcode/framework/include/test.h`; use `SKIP_TEST()` instead of bare `return` for disabled features.
 3. Build and run: `(cd testcode/script && bash build_sdv.sh run-tests="<suite_stem>" && bash execute_sdv.sh <suite_stem>)`. Confirm PASS or guarded SKIP in `testcode/output/result.log`. For a new suite, copy an existing triple, e.g. `testcode/sdv/testcase/crypto/rsa/`.
+4. When adding or updating SDV tests, cover applicable Windows scenarios and run the affected suites on native Windows or under Wine (see [Test Guide, section 3.5](docs/en/4_User%20Guide/2_Test%20Guide.md#35-windows-sdv-test-coverage)).

@@ -75,6 +75,7 @@ A test framework developed by the community provides public configurations and m
 | debug | bash build_hitls.sh debug          |Enables the debug capability.                |
 | asan    | bash build_hitls.sh asan         |Enables the memory monitoring capability.        |
 | ubsan    | bash build_hitls.sh ubsan         |Enables the undefined behavior detection capability.        |
+| mingw    | bash build_hitls.sh mingw         | Cross-compiles the Windows libraries with MinGW-w64. |
 
 - Parameters of the **build_sdv.sh** script
 
@@ -92,6 +93,7 @@ A test framework developed by the community provides public configurations and m
 | ubsan    | bash build_sdv.sh ubsan         | Enables the undefined behavior detection capability.      |
 | big-endian    |bash build_sdv.sh big-endian          | Implements compilation in the big-endian environment.       |
 | run-tests    | bash build_sdv.sh run-tests=xxx1xxx2xxx3 |   Compiles a specified test suite.       |
+| mingw    | bash build_sdv.sh mingw | Builds the Windows test DLLs and SDV suites. Use `run-tests` to select suites. |
 
 - Parameters of the **execute_sdv.sh** script
 
@@ -99,6 +101,7 @@ A test framework developed by the community provides public configurations and m
 | -------- | ------------ | --------------------------------------------------- |
 | \<file name\>    |  bash execute_sdv.sh test_suites_xxx ...  | Executes all test cases in a specified file.|
 | \<test name\> | bash execute_sdv.sh UT_CRYPTO_xxx SDV_CRYPTO_xxx ...      |Executes a test case with a specified name. |
+| wine | bash execute_sdv.sh wine | Runs the suites selected by the last successful `build_sdv.sh mingw` under Wine. |
 
 Remarks: Parameters can be transferred to the script in combination mode. For example:
 
@@ -122,7 +125,17 @@ The test project depends on the following scripts:
 
 After the test is complete, you can go to the **output/log** directory to view the test case execution results.
 
-`skipped` in the test results indicates that the feature macro required by the case is not enabled in the current build configuration (see `cmake/hitls_options.cmake`). It is a normal skip rather than a failure; to execute such cases, enable the corresponding feature macro and rebuild. If a problem is found in the community repository, check whether there is a trouble ticket in the repository issue. If there is no trouble ticket, submit a trouble ticket to track the problem.
+A test may be marked `skipped` if a required feature is disabled or the platform lacks a required capability. To enable a feature, find its option in `cmake/hitls_options.cmake`, enable it and rebuild. Native Windows and Wine runs also enforce per-suite skip limits. Exceeding a limit fails verification.
+
+If you find a problem in the repository, check for an existing issue before opening a new one.
+
+### 3.5 Windows SDV Test Coverage
+
+When adding or modifying SDV tests for features supported on Windows, ensure the tests build and run on Windows. Reuse existing cases and test data where possible. Add assertions or cases to cover Windows-specific branches. For example, the [private key file permissions test](../../../testcode/sdv/testcase/bsl/sal/test_suite_sdv_sal_file.c) checks file mode bits on Linux and macOS and the access control list (ACL) on Windows.
+
+- Verify the affected suites on native Windows or under Wine. For native tests, see section 3.1.3 of the [Build and Installation Guide](./1_Build%20and%20Installation%20Guide.md). For Wine, see `build/wine` in section 4.
+- For a confirmed platform limitation, use the test framework to report `SKIP` only for affected cases. Explain why in an English comment. Keep all native Windows checks when the limitation affects only Wine.
+- If a suite reports `excess-skips`, inspect the newly skipped cases and their skip conditions. Do not raise the skip limit just to pass CI.
 
 ## 4. CI Pipeline Test Commands
 
@@ -288,4 +301,25 @@ Linux aarch64
 cd testcode/script
 bash all_mini_test.sh tls armv8
 ```
+
+#### build/wine
+
+The `build_wine` job cross-compiles Windows binaries on Linux x86_64 with MinGW-w64 and runs the SDV suites under Wine. Install MinGW-w64 GCC/G++, CMake, Ninja, Python 3 and 64-bit Wine. Ensure that `wine`, `wineboot` and `wineserver` are on `PATH`. Run the following commands from the root of a dedicated checkout.
+
+To **test selected suites**, pass the `.data` filename without its extension to `run-tests`. Separate multiple names with `|` and quote the entire argument. The `build_sdv.sh mingw` command also builds the test DLLs.
+
+```bash
+bash testcode/script/build_sdv.sh mingw 'run-tests=test_suite_sdv_sal_file' &&
+    bash testcode/script/execute_sdv.sh wine
+```
+
+To **reproduce the full CI job**, omit `run-tests` to build all suites. The XMSS suites run only smoke test vectors by default.
+
+```bash
+bash testcode/script/build_hitls.sh mingw &&
+    bash testcode/script/build_sdv.sh mingw &&
+    bash testcode/script/execute_sdv.sh wine
+```
+
+Results are stored in `build/mingw/results/run-*/`. Check `summary.json` and `results.csv` to identify affected suites, then open the corresponding `<suite>.out` file to locate the test case.
 

@@ -80,12 +80,32 @@ build_tests()
     echo "Built ${#suites[@]} suites. Run with bash testcode/script/execute_sdv.sh wine from the repository root."
 }
 
+# Stop the server for this prefix without masking the test exit status.
+stop_wineserver()
+{
+    if ! timeout 15 env -u TMPDIR wineserver -k || ! timeout 15 env -u TMPDIR wineserver -w; then
+        echo "Warning: failed to stop wineserver for $WINEPREFIX" >&2
+    fi
+}
+
 # Initialize a dedicated Wine prefix and run the suites from the last build.
 run_tests()
 {
     [[ -s $list ]] || { echo "Run build_sdv.sh mingw first" >&2; exit 1; }
     export WINEARCH=win64 WINEPREFIX="$build/prefix" WINEDEBUG=${WINEDEBUG:--all}
+    mkdir -p -m 700 "$WINEPREFIX"
+
+    # Start before wineboot so the server stays alive between suites and isolated vectors.
     # Some Wine packages abort with TMPDIR set when /run/user/$UID is unavailable.
+    timeout 30 env -u TMPDIR wineserver -p || {
+        local rc=$?
+        echo "Failed to start persistent wineserver for $WINEPREFIX (rc=$rc)" >&2
+        exit "$rc"
+    }
+    trap stop_wineserver EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+
     timeout 180 env -u TMPDIR wineboot -i
     python3 testcode/script/verify_sdv_ucrt64.py --wine --source "$PWD" --sdk "$sdk" \
         --suite-list "$list" --results "$build/results"

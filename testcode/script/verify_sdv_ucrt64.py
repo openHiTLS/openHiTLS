@@ -12,6 +12,7 @@ import subprocess
 import tempfile
 import sys
 import time
+from collections import deque
 from datetime import datetime, timezone
 
 SUMMARY = re.compile(rb"(PASS|FAIL) \|\| Run\s+(\d+)\s+testcases,\s*passed:\s*(\d+)"
@@ -47,7 +48,9 @@ SKIP_LIMITS = {
     "test_suite_sdv_eal_aes": 6,
     "test_suite_sdv_eal_curve25519": 8,
     "test_suite_sdv_ealinit": 2,
-    "test_suite_sdv_eal_ecdh": 3,
+    # Six NIST vectors use other multipliers, two require lock-based refs and one needs SM2 assembly.
+    "test_suite_sdv_eal_ecdh": 9,
+    "test_suite_sdv_eal_sm2_sign": 10,  # These vectors require the x86_64 or ARMv8 SM2 assembly backend.
     "test_suite_sdv_ecdh_lite": 587,
     "test_suite_sdv_asn1_certkey": 35,
     "test_suite_sdv_entropy": 4,
@@ -244,7 +247,54 @@ def run_isolated(command, out, env, log, timeout, indices):
     return ("all-skipped" if counts[2] == expected else "passed"), counts, 0
 
 
+def print_wine_failure(log, expected, elapsed, counts, excess):
+    details = f"expected={expected} elapsed={elapsed:.2f}s"
+    if counts[0] is None:
+        details += " (no usable suite summary)"
+    elif excess:
+        details += f" skipped={excess['skipped']} limit={excess['limit']}"
+    print(f"  Wine SDV: {details} log={log}")
+
+    # Keep early assertions and failed vector IDs even when later vectors pass.
+    # Always include the tail in case the process stopped mid-test.
+    excerpt = {}
+    tail = deque(maxlen=10)
+    with log.open("rb") as stream:
+        for number, raw in enumerate(stream, 1):
+            line = raw.rstrip(b"\r\n")
+            if not line:
+                continue
+            text = line if len(line) <= 512 else line[:512] + b"..."
+            tail.append((number, text))
+            if b"pass. use ms:" in line or b"PASS || Run " in line or line.startswith(b"--vector "):
+                continue
+            if len(excerpt) < 30 and (excess or not line.endswith(b".skip")):
+                excerpt[number] = text
+    excerpt.update(tail)
+    if not excerpt:
+        print("    (no output captured)")
+    encoding = sys.stdout.encoding or "utf-8"
+    for number in sorted(excerpt):
+        text = re.sub(rb"[\x00-\x1f\x7f]", b"?", excerpt[number])
+        print(f"    {number} | {text.decode(encoding, errors='backslashreplace')}")
+    sys.stdout.flush()
+
+
+def print_skip_limit_error(excess_skips):
+    print("=" * 80)
+    print("[ERROR] ADAPT YOUR NEW OR MODIFIED TEST CASES TO RUN ON WINDOWS")
+    print("WINDOWS SDV SKIP LIMIT EXCEEDED")
+    for name, result in excess_skips.items():
+        skipped, limit = result["skipped"], result["limit"]
+        print(f"  {name}  skipped={skipped} limit={limit} excess={skipped - limit}")
+    print("Find the skipped cases in each suite's .out file and check their SKIP_TEST() conditions.")
+    print("Update SKIP_LIMITS in testcode/script/verify_sdv_ucrt64.py only for confirmed platform limitations.")
+    print("=" * 80, flush=True)
+
+
 def run_suites(sdk, out, runtime, env, dest, suites, manifest, timeout, isolate=False):
+    wine = manifest.get("runner") == "wine"
+    wine_failures = []
     statuses = {}
     excess_skips = {}
     totals = [0] * 4
@@ -255,7 +305,7 @@ def run_suites(sdk, out, runtime, env, dest, suites, manifest, timeout, isolate=
             log = dest / (n + ".out")
             start = time.monotonic()
             exe = str(runtime / (n + ".exe"))
-            command = ["wine", exe] if manifest.get("runner") == "wine" else [exe]
+            command = ["wine", exe] if wine else [exe]
             expected = manifest["vectorCounts"][n]
             with log.open("w+b", buffering=0) as h:
                 smoke = manifest.get("xmssSmoke", {}).get(n)
@@ -268,6 +318,12 @@ def run_suites(sdk, out, runtime, env, dest, suites, manifest, timeout, isolate=
                     h.seek(0)
                     status, counts = check(h.read(), rc, expected)
             limit = SKIP_LIMITS.get(n, 0)
+            # Allow only the named Wine ACL skip (bug 33576), never a blanket skip for this suite.
+            if wine and n == "test_suite_sdv_sal_file" and status == "passed" and counts[2] == 1:
+                acl_skip = rb"SDV_BSL_SAL_PRIVATE_FILE_PERMISSIONS_TC001\.+skip"
+                skipped = [line for line in log.read_bytes().splitlines() if line.endswith(b".skip")]
+                if len(skipped) == 1 and re.fullmatch(acl_skip, skipped[0]):
+                    limit = 1
             # All three dump tests require the optional callback. Keep enabled builds skip-free.
             if n == "test_suite_sdv_hs_msg_dump" and status == "all-skipped" and expected == 3:
                 config = sdk / "config/hitls_build_config.h"
@@ -279,9 +335,16 @@ def run_suites(sdk, out, runtime, env, dest, suites, manifest, timeout, isolate=
             statuses[status] = statuses.get(status, 0) + 1
             if status != "incomplete" and None not in counts:
                 totals = [a + b for a, b in zip(totals, counts)]
-            report.writerow([n, status, rc, *counts, round(time.monotonic() - start, 2)])
+            elapsed = round(time.monotonic() - start, 2)
+            report.writerow([n, status, rc, *counts, elapsed])
             stream.flush()
             print(f"[{i}/{len(suites)}] {n} {status} {counts} rc={rc}", flush=True)
+            if wine and status not in ("passed", "all-skipped"):
+                wine_failures.append(n)
+                try:
+                    print_wine_failure(log, expected, elapsed, counts, excess_skips.get(n))
+                except OSError as exc:
+                    print(f"  Cannot read {log}: {exc}", flush=True)
     try:
         unchanged = sdk_manifest(sdk) == manifest["dllSHA256"] == sdk_manifest(runtime)
     except (OSError, ValueError):
@@ -292,6 +355,10 @@ def run_suites(sdk, out, runtime, env, dest, suites, manifest, timeout, isolate=
                "completeSuiteVectors": dict(zip(("total", "passed", "skipped", "failed"), totals)),
                 "excessSkips": excess_skips, "success": unchanged and not errors}
     (dest / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    if wine_failures:
+        print("Failed Wine SDV suites: " + ", ".join(wine_failures), flush=True)
+    if excess_skips:
+        print_skip_limit_error(excess_skips)
     if not unchanged:
         raise SystemExit("SDK DLL changed during the run. Repeat with an immutable build.")
     print(f"{len(suites)} suite results. Failed, incomplete or excess skips: {errors}. See {dest}", flush=True)
