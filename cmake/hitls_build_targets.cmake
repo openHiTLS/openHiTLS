@@ -42,6 +42,9 @@ if(HITLS_BSL_SAL_WINDOWS AND HITLS_BSL_SAL_NET)
     # Winsock, used by the Windows SAL net backend
     set(_hitls_bsl_win_libs ws2_32)
 endif()
+if(HITLS_BSL_SAL_WINDOWS AND HITLS_BSL_SAL_FILE)
+    list(APPEND _hitls_bsl_win_libs advapi32)
+endif()
 if(HITLS_CRYPTO_ENTROPY_BCRYPT)
     # BCryptGenRandom, the Windows system entropy source
     set(_hitls_crypto_win_libs bcrypt)

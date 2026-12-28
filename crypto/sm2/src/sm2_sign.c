@@ -235,7 +235,7 @@ void CRYPT_SM2_FreeCtx(CRYPT_SM2_Ctx *ctx)
 int32_t Sm2ComputeZDigest(const CRYPT_SM2_Ctx *ctx, uint8_t *out, uint32_t *outLen)
 {
     int32_t ret;
-    if (ctx->userIdLen >= (UINT16_MAX / 8)) {
+    if (ctx->userIdLen > (UINT16_MAX / 8)) {
         BSL_ERR_PUSH_ERROR(CRYPT_SM2_ID_TOO_LARGE);
         return CRYPT_SM2_ID_TOO_LARGE;
     }
@@ -244,8 +244,6 @@ int32_t Sm2ComputeZDigest(const CRYPT_SM2_Ctx *ctx, uint8_t *out, uint32_t *outL
     uint8_t eByte = (uint8_t)(entl >> 8);
     uint8_t maxPubData[SM2_MAX_PUBKEY_DATA_LENGTH] = {0};
     CRYPT_Sm2Pub pub = {maxPubData, SM2_MAX_PUBKEY_DATA_LENGTH};
-    BSL_Param tmpPara[2] = {{CRYPT_PARAM_EC_PUBKEY, BSL_PARAM_TYPE_OCTETS, maxPubData,
-        SM2_MAX_PUBKEY_DATA_LENGTH, 0}, BSL_PARAM_END};
     uint32_t keyBits = CRYPT_SM2_GetBits(ctx);
     BN_BigNum *a = ECC_GetParaA(ctx->pkey->para);
     BN_BigNum *b = ECC_GetParaB(ctx->pkey->para);
@@ -258,8 +256,8 @@ int32_t Sm2ComputeZDigest(const CRYPT_SM2_Ctx *ctx, uint8_t *out, uint32_t *outL
         BSL_ERR_PUSH_ERROR(ret);
         goto ERR;
     }
-    GOTO_ERR_IF(CRYPT_SM2_GetPubKeyEx(ctx, tmpPara), ret);
-    pub.len = tmpPara[0].useLen;
+    GOTO_ERR_IF_EX(ECC_EncodePoint(ctx->pkey->para, ctx->pkey->pubkey, pub.data, &pub.len,
+        CRYPT_POINT_UNCOMPRESSED), ret);
     GOTO_ERR_IF(ctx->hashMethod->init(mdCtx, NULL), ret);
     // User A has a distinguishable identifier IDA with a length of entlenA bits,
     // and ENTLA is two bytes converted from an integer entlenA

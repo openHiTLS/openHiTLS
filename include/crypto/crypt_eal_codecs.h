@@ -372,6 +372,8 @@ int32_t CRYPT_EAL_ProviderEncodeBuffKeyEx(CRYPT_EAL_LibCtx *libCtx, const char *
  * @param   format [IN] the file format: BSL_FORMAT_UNKNOWN/BSL_FORMAT_PEM/BSL_FORMAT_DER
  * @param   type [IN] the type of pkey, see CRYPT_ENCDEC_TYPE
  * @param   path [IN] the encoded file path.
+ * @attention On Linux, macOS and Windows, the built-in file backend writes private keys with owner-only permissions.
+ * Custom SAL file callbacks must enforce their own private-file permissions.
  *
  * @retval #CRYPT_SUCCESS, if success.
  *         Other error codes see the crypt_errno.h

@@ -186,6 +186,14 @@ CRYPT_RSA_Ctx *CRYPT_RSA_DupCtx(CRYPT_RSA_Ctx *keyCtx)
     newKeyCtx->pad = keyCtx->pad;
     newKeyCtx->pad.salt.data = NULL;
     newKeyCtx->pad.salt.len = 0;
+    if (keyCtx->label.data != NULL) {
+        newKeyCtx->label.data = BSL_SAL_Dump(keyCtx->label.data, keyCtx->label.len);
+        if (newKeyCtx->label.data == NULL) {
+            BSL_ERR_PUSH_ERROR(CRYPT_MEM_ALLOC_FAIL);
+            goto ERR;
+        }
+        newKeyCtx->label.len = keyCtx->label.len;
+    }
 #ifdef HITLS_CRYPTO_BN_CB
     newKeyCtx->bnGenCb = keyCtx->bnGenCb;
 #endif

@@ -253,5 +253,19 @@ int32_t BSL_SAL_WriteFile(const char *path, const uint8_t *buff, uint32_t len)
     return ret;
 }
 
+int32_t SAL_WritePrivateFile(const char *path, const uint8_t *buff, uint32_t len)
+{
+    if (path == NULL || path[0] == 0 || buff == NULL) {
+        return BSL_NULL_INPUT;
+    }
+#if defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN) || defined(HITLS_BSL_SAL_WINDOWS)
+    if (g_fileCallBack.pfFileOpen == NULL && g_fileCallBack.pfFileWrite == NULL &&
+        g_fileCallBack.pfFileClose == NULL) {
+        return SAL_FILE_WritePrivate(path, buff, len);
+    }
+#endif
+    /* Callers that register an open, write or close callback must ensure owner-only access to private files. */
+    return BSL_SAL_WriteFile(path, buff, len);
+}
 
 #endif

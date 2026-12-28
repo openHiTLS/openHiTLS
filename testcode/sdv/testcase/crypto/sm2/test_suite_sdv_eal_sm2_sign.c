@@ -2424,3 +2424,37 @@ EXIT:
 #endif
 }
 /* END_CASE */
+
+/**
+ * @test SDV_CRYPTO_SM2_Z_POINT_FORMAT_TC001
+ * @brief Verify that point output format does not change the signing Z digest and the maximum ID is usable.
+ * @expect A signature remains valid after switching point format; 8191-byte ID signing succeeds.
+ */
+/* BEGIN_CASE */
+void SDV_CRYPTO_SM2_Z_POINT_FORMAT_TC001(void)
+{
+    CRYPT_EAL_PkeyCtx *ctx = NULL;
+    TestMemInit();
+    ASSERT_EQ(TestRandInit(), CRYPT_SUCCESS);
+    uint8_t id[8191] = {0};
+    uint8_t msg[3] = {1, 2, 3};
+    uint8_t sign[SM2_SIGN_MAX_LEN];
+    uint32_t signLen = sizeof(sign);
+    uint32_t format = CRYPT_POINT_COMPRESSED;
+    ctx = TestPkeyNewCtx(NULL, CRYPT_PKEY_SM2,
+        CRYPT_EAL_PKEY_SIGN_OPERATE, "provider=default", 0);
+    ASSERT_TRUE(ctx != NULL);
+    ASSERT_EQ(CRYPT_EAL_PkeyGen(ctx), CRYPT_SUCCESS);
+    ASSERT_EQ(CRYPT_EAL_PkeyCtrl(ctx, CRYPT_CTRL_SET_SM2_USER_ID, id, 16), CRYPT_SUCCESS);
+    ASSERT_EQ(CRYPT_EAL_PkeySign(ctx, CRYPT_MD_SM3, msg, sizeof(msg), sign, &signLen), CRYPT_SUCCESS);
+    ASSERT_EQ(CRYPT_EAL_PkeyCtrl(ctx, CRYPT_CTRL_SET_ECC_POINT_FORMAT, &format, sizeof(format)), CRYPT_SUCCESS);
+    ASSERT_EQ(CRYPT_EAL_PkeyVerify(ctx, CRYPT_MD_SM3, msg, sizeof(msg), sign, signLen), CRYPT_SUCCESS);
+    ASSERT_EQ(CRYPT_EAL_PkeyCtrl(ctx, CRYPT_CTRL_SET_SM2_USER_ID, id, sizeof(id)), CRYPT_SUCCESS);
+    signLen = sizeof(sign);
+    ASSERT_EQ(CRYPT_EAL_PkeySign(ctx, CRYPT_MD_SM3, msg, sizeof(msg), sign, &signLen), CRYPT_SUCCESS);
+    ASSERT_EQ(CRYPT_EAL_PkeyVerify(ctx, CRYPT_MD_SM3, msg, sizeof(msg), sign, signLen), CRYPT_SUCCESS);
+EXIT:
+    CRYPT_EAL_PkeyFreeCtx(ctx);
+    TestRandDeInit();
+}
+/* END_CASE */

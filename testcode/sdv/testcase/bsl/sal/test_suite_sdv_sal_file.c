@@ -19,11 +19,19 @@
 #include <stdio.h>
 #include "bsl_errno.h"
 #include "bsl_sal.h"
+#include "sal_file.h"
+#if defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN)
+#include <sys/stat.h>
+#include <unistd.h>
+#elif defined(HITLS_BSL_SAL_WINDOWS)
+#include <windows.h>
+#include <aclapi.h>
+#endif
 
 #define MAX_PATH_LEN 4096
 #define MAX_FILE_LEN 4096
 
-void CreateFile(const char *fileName)
+static void CreateTestFile(const char *fileName)
 {
     FILE *fp = fopen(fileName, "rb");
     if (fp == NULL) {
@@ -59,7 +67,7 @@ static void *TestFileOpenFunc(void *args)
 
     // 3.Create a new file and open it. If the operation is successful, BSL_SUCCESS is returned.
     (void)strcpy(path, "test.txt");
-    CreateFile(path);
+    CreateTestFile(path);
     ret = BSL_SAL_FileOpen(&stream, path, mode);
     ASSERT_EQ(ret, BSL_SUCCESS);
 
@@ -90,6 +98,66 @@ void SDV_BSL_SAL_FILE_OPEN_FUNC_TC001(void)
 }
 /* END_CASE */
 
+/**
+ * @test SDV_BSL_SAL_PRIVATE_FILE_PERMISSIONS_TC001
+ * @brief Check private file creation and overwrite permissions.
+ * @expect Private files are owner-only, and multiply linked files are rejected.
+ */
+/* BEGIN_CASE */
+void SDV_BSL_SAL_PRIVATE_FILE_PERMISSIONS_TC001(void)
+{
+#if defined(HITLS_BSL_SAL_LINUX) || defined(HITLS_BSL_SAL_DARWIN)
+    const char *path = "test_private_file";
+    const char *other = "test_private_file_link";
+    const uint8_t data[] = {1, 2, 3};
+    struct stat st;
+
+    (void)remove(path);
+    (void)remove(other);
+    ASSERT_EQ(SAL_WritePrivateFile("", data, sizeof(data)), BSL_NULL_INPUT);
+    ASSERT_EQ(SAL_WritePrivateFile(path, data, sizeof(data)), BSL_SUCCESS);
+    ASSERT_EQ(stat(path, &st), 0);
+    ASSERT_EQ(st.st_mode & 0777, 0600);
+    ASSERT_EQ(chmod(path, 0644), 0);
+    ASSERT_EQ(SAL_WritePrivateFile(path, data, sizeof(data)), BSL_SUCCESS);
+    ASSERT_EQ(stat(path, &st), 0);
+    ASSERT_EQ(st.st_mode & 0777, 0600);
+    ASSERT_EQ(link(path, other), 0);
+    ASSERT_EQ(SAL_WritePrivateFile(path, data, sizeof(data)), BSL_SAL_ERR_FILE_OPEN);
+EXIT:
+    (void)remove(other);
+    (void)remove(path);
+#elif defined(HITLS_BSL_SAL_WINDOWS)
+    char path[] = "test_private_file";
+    const uint8_t data[] = {1, 2, 3};
+    PSECURITY_DESCRIPTOR sd = NULL;
+    PACL acl = NULL;
+    PSID owner = NULL;
+    ACCESS_ALLOWED_ACE *ace = NULL;
+    SECURITY_DESCRIPTOR_CONTROL control;
+    DWORD revision;
+
+    (void)remove(path);
+    ASSERT_EQ(SAL_WritePrivateFile("", data, sizeof(data)), BSL_NULL_INPUT);
+    ASSERT_EQ(SAL_WritePrivateFile(path, data, sizeof(data)), BSL_SUCCESS);
+    ASSERT_EQ(SAL_WritePrivateFile(path, data, 1), BSL_SUCCESS);
+    ASSERT_EQ(GetNamedSecurityInfoA(path, SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
+        &owner, NULL, &acl, NULL, &sd), ERROR_SUCCESS);
+    ASSERT_TRUE(GetSecurityDescriptorControl(sd, &control, &revision));
+    ASSERT_TRUE((control & SE_DACL_PROTECTED) != 0);
+    ASSERT_TRUE(acl != NULL && acl->AceCount == 1);
+    ASSERT_TRUE(GetAce(acl, 0, (void **)&ace));
+    ASSERT_EQ(ace->Header.AceType, ACCESS_ALLOWED_ACE_TYPE);
+    ASSERT_TRUE(EqualSid(&ace->SidStart, owner));
+EXIT:
+    LocalFree(sd);
+    (void)remove(path);
+#else
+    SKIP_TEST();
+#endif
+}
+/* END_CASE */
+
 static void *TestFileLengthFunc(void *args)
 {
     bsl_sal_file_handle stream = NULL;
@@ -100,7 +168,7 @@ static void *TestFileLengthFunc(void *args)
     size_t len = 0;
     (void)args;
     (void)strcpy(path, "test.txt");
-    CreateFile(path);
+    CreateTestFile(path);
 
     ret = BSL_SAL_FileOpen(&stream, path, "wb");
     ASSERT_EQ(ret, BSL_SUCCESS);

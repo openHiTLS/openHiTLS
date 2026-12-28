@@ -718,11 +718,12 @@ static int32_t ProviderEncodeFileKey(CRYPT_EAL_LibCtx *libCtx, const char *attrN
     if (ret != BSL_SUCCESS) {
         return ret;
     }
-    ret = BSL_SAL_WriteFile(path, encode.data, encode.dataLen);
+    ret = type >= CRYPT_PRIKEY_PKCS8_UNENCRYPT && type <= CRYPT_PRIKEY_DSA ?
+        SAL_WritePrivateFile(path, encode.data, encode.dataLen) : BSL_SAL_WriteFile(path, encode.data, encode.dataLen);
     if (ret != BSL_SUCCESS) {
         BSL_ERR_PUSH_ERROR(ret);
     }
-    BSL_SAL_Free(encode.data);
+    BSL_SAL_ClearFree(encode.data, encode.dataLen);
     return ret;
 }
 

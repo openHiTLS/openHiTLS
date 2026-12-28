@@ -543,3 +543,6 @@ SDV_CRYPTO_SM2_ORDER_INV_EDGE_TC001:
 
 SM2 field Safegcd through affine normalization with Z near p and the signing x-only division
 SDV_CRYPTO_SM2_SAFEGCD_POINT_TC001:
+
+SM2 Z digest is independent of point format and accepts the maximum byte-aligned ID
+SDV_CRYPTO_SM2_Z_POINT_FORMAT_TC001:

@@ -216,7 +216,8 @@ int32_t CRYPT_EAL_RandbytesEx(CRYPT_EAL_LibCtx *libCtx, uint8_t *byte, uint32_t 
  * @retval #CRYPT_SUCCESS, if successful.
  *         For other error codes, see crypt_errno.h.
  * 
- * @note After forking, it is necessary to manually supplement the entropy source for the new program
+ * @note After fork, ensure the child has an independent entropy source and reseed its DRBG before use.
+ *       Automatic fork detection relies on a change in the process ID reported by the SAL.
  */
 int32_t CRYPT_EAL_RandSeedWithAdin(uint8_t *addin, uint32_t addinLen);
 
@@ -229,7 +230,8 @@ int32_t CRYPT_EAL_RandSeedWithAdin(uint8_t *addin, uint32_t addinLen);
  * @retval  #CRYPT_SUCCESS
  *          For other error codes, see crypt_errno.h.
  * 
- * @note After forking, it is necessary to manually supplement the entropy source for the new program
+ * @note After fork, ensure the child has an independent entropy source and reseed its DRBG before use.
+ *       Automatic fork detection relies on a change in the process ID reported by the SAL.
  */
 int32_t CRYPT_EAL_RandSeed(void);
 
@@ -242,7 +244,8 @@ int32_t CRYPT_EAL_RandSeed(void);
  * @retval  #CRYPT_SUCCESS
  *          For other error codes, see crypt_errno.h.
  * 
- * @note After forking, it is necessary to manually supplement the entropy source for the new program
+ * @note After fork, ensure the child has an independent entropy source and reseed its DRBG before use.
+ *       Automatic fork detection relies on a change in the process ID reported by the SAL.
  */
 int32_t CRYPT_EAL_RandSeedEx(CRYPT_EAL_LibCtx *libCtx);
 

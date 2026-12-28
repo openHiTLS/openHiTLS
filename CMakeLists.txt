@@ -36,6 +36,7 @@ include(hitls_platform)
 
 # Set compile options and link flags
 include(hitls_compile_options)
+hitls_detect_int128()
 
 # Derive all children for each enabled option
 hitls_feature_children_derive()

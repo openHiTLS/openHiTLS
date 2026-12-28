@@ -15,8 +15,36 @@
 include_guard(GLOBAL)
 
 include(CheckTypeSize)
+include(CheckCSourceCompiles)
 include(TestBigEndian)
 
+function(hitls_detect_int128)
+    # Pass options as a target property so try_compile evaluates generator expressions and SHELL: groups.
+    add_library(_hitls_int128_options INTERFACE IMPORTED)
+    get_directory_property(_options COMPILE_OPTIONS)
+    set_property(TARGET _hitls_int128_options PROPERTY INTERFACE_COMPILE_OPTIONS "${_options}")
+    list(APPEND CMAKE_REQUIRED_LIBRARIES _hitls_int128_options)
+    set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+    set(_configs "${CMAKE_CONFIGURATION_TYPES}")
+    if(NOT _configs)
+        set(_configs "${CMAKE_BUILD_TYPE}")
+    endif()
+    # All configurations share the generated platform header.
+    foreach(CMAKE_TRY_COMPILE_CONFIGURATION IN ITEMS ${_configs} "")
+        if(_configs AND NOT CMAKE_TRY_COMPILE_CONFIGURATION)
+            continue()
+        endif()
+        unset(_hitls_compiler_has_int128 CACHE)
+        check_c_source_compiles("int main(void) { return sizeof(__int128_t) != 16 || sizeof(__uint128_t) != 16; }"
+            _hitls_compiler_has_int128)
+        if(NOT _hitls_compiler_has_int128)
+            break()
+        endif()
+    endforeach()
+    if(HITLS_PLATFORM_INT128 AND NOT _hitls_compiler_has_int128)
+        message(FATAL_ERROR "HITLS_PLATFORM_INT128=ON requires target compiler support for __int128_t and __uint128_t")
+    endif()
+endfunction()
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     set(HITLS_BSL_SAL_LINUX     ON CACHE BOOL "")

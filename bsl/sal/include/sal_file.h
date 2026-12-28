@@ -26,6 +26,9 @@
 extern "C" {
 #endif
 
+/* The built-in Linux, macOS and Windows backends restrict private files to their owner; custom file callbacks own file permissions. */
+int32_t SAL_WritePrivateFile(const char *path, const uint8_t *buff, uint32_t len);
+
 bool SAL_FileError(bsl_sal_file_handle stream);
 
 char *SAL_FGets(bsl_sal_file_handle stream, char *buf, int32_t readLen);

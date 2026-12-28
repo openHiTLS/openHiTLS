@@ -19,11 +19,12 @@
 #include <stdio.h>
 #include <limits.h>
 #include <stdlib.h>
-#ifdef HITLS_BSL_UI
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
+#include <aclapi.h>
+#ifdef HITLS_BSL_UI
 #include <io.h>
 #endif
 #include <errno.h>
@@ -33,6 +34,101 @@
 #include "sal_fileimpl.h"
 
 #define FILE_SEEK_HITLS_2_WIN(hitlsType) (hitlsType)
+
+static BOOL GetEffectiveUser(TOKEN_USER *user, DWORD size)
+{
+    HANDLE token;
+    if (!OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, TRUE, &token)) {
+        if (GetLastError() != ERROR_NO_TOKEN || !OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) {
+            return FALSE;
+        }
+    }
+    DWORD needed;
+    BOOL ok = GetTokenInformation(token, TokenUser, user, size, &needed);
+    CloseHandle(token);
+    return ok;
+}
+
+static int32_t WritePrivateHandle(HANDLE file, PSID user, PACL acl, const uint8_t *buff, uint32_t len)
+{
+    BY_HANDLE_FILE_INFORMATION info;
+    DWORD flags;
+    if (GetFileType(file) != FILE_TYPE_DISK || !GetFileInformationByHandle(file, &info) ||
+        (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) || info.nNumberOfLinks != 1 ||
+        !GetVolumeInformationByHandleW(file, NULL, 0, NULL, NULL, &flags, NULL, 0) || !(flags & FILE_PERSISTENT_ACLS)) {
+        return BSL_SAL_ERR_FILE_OPEN;
+    }
+    PSECURITY_DESCRIPTOR descriptor = NULL;
+    PSID owner = NULL;
+    if (GetSecurityInfo(file, SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION, &owner, NULL, NULL, NULL,
+        &descriptor) != ERROR_SUCCESS) {
+        return BSL_SAL_ERR_FILE_SET_ATTR;
+    }
+    BOOL owned = owner != NULL && EqualSid(owner, user);
+    LocalFree(descriptor);
+    if (!owned || SetSecurityInfo(file, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+        NULL, NULL, acl, NULL) != ERROR_SUCCESS) {
+        return BSL_SAL_ERR_FILE_SET_ATTR;
+    }
+    if (!SetEndOfFile(file)) {
+        return BSL_SAL_ERR_FILE_WRITE;
+    }
+    while (len > 0) {
+        DWORD count;
+        if (!WriteFile(file, buff, len, &count, NULL) || count == 0) {
+            return BSL_SAL_ERR_FILE_WRITE;
+        }
+        buff += count;
+        len -= count;
+    }
+    return BSL_SUCCESS;
+}
+
+int32_t SAL_FILE_WritePrivate(const char *path, const uint8_t *buff, uint32_t len)
+{
+    union {
+        TOKEN_USER user;
+        BYTE bytes[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE];
+    } token;
+    union {
+        DWORD align;
+        BYTE bytes[sizeof(ACL) + sizeof(ACCESS_ALLOWED_ACE) + SECURITY_MAX_SID_SIZE];
+    } storage;
+    PACL acl = (PACL)storage.bytes;
+    SECURITY_DESCRIPTOR sd;
+    if (!GetEffectiveUser(&token.user, sizeof(token)) ||
+        !InitializeAcl(acl, sizeof(storage), ACL_REVISION) ||
+        !AddAccessAllowedAce(acl, ACL_REVISION, FILE_ALL_ACCESS, token.user.User.Sid) ||
+        !InitializeSecurityDescriptor(&sd, SECURITY_DESCRIPTOR_REVISION) ||
+        !SetSecurityDescriptorOwner(&sd, token.user.User.Sid, FALSE) ||
+        !SetSecurityDescriptorDacl(&sd, TRUE, acl, FALSE) ||
+        !SetSecurityDescriptorControl(&sd, SE_DACL_PROTECTED, SE_DACL_PROTECTED)) {
+        return BSL_SAL_ERR_FILE_SET_ATTR;
+    }
+    SECURITY_ATTRIBUTES attrs = {sizeof(attrs), &sd, FALSE};
+    int chars = MultiByteToWideChar(CP_ACP, 0, path, -1, NULL, 0);
+    if (chars <= 0) {
+        return BSL_SAL_ERR_FILE_OPEN;
+    }
+    WCHAR *wide = BSL_SAL_Calloc((uint32_t)chars, sizeof(WCHAR));
+    if (wide == NULL) {
+        return BSL_MALLOC_FAIL;
+    }
+    HANDLE file = INVALID_HANDLE_VALUE;
+    if (MultiByteToWideChar(CP_ACP, 0, path, -1, wide, chars) == chars) {
+        file = CreateFileW(wide, GENERIC_WRITE | READ_CONTROL | WRITE_DAC | FILE_READ_ATTRIBUTES, 0, &attrs,
+            OPEN_ALWAYS, FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+    }
+    BSL_SAL_Free(wide);
+    if (file == INVALID_HANDLE_VALUE) {
+        return BSL_SAL_ERR_FILE_OPEN;
+    }
+    int32_t ret = WritePrivateHandle(file, token.user.User.Sid, acl, buff, len);
+    if (!CloseHandle(file) && ret == BSL_SUCCESS) {
+        return BSL_SAL_ERR_FILE_WRITE;
+    }
+    return ret;
+}
 
 int32_t SAL_FILE_FLength(const char *path, size_t *len)
 {

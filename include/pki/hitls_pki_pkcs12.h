@@ -221,6 +221,8 @@ int32_t HITLS_PKCS12_GenBuff(int32_t format, HITLS_PKCS12 *p12, const HITLS_PKCS
  * @param encodeParam     [IN] encode data
  * @param isNeedMac       [IN] Identifies whether macData is required.
  * @param path            [IN] The path of the generated p12-file.
+ * @attention On Linux, macOS and Windows, the built-in file backend writes with owner-only permissions.
+ * Custom SAL file callbacks must enforce their own private-file permissions.
  * @retval #HITLS_PKI_SUCCESS, success.
  *         Error codes can be found in hitls_pki_errno.h
  */

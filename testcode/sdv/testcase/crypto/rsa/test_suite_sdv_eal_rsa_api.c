@@ -52,6 +52,56 @@ EXIT:
 /* END_CASE */
 
 /**
+ * @test SDV_CRYPTO_RSA_OAEP_LABEL_DUP_TC001
+ * @brief A duplicated RSA context retains an independent OAEP label.
+ * @expect Ciphertext from the duplicate decrypts with the original context.
+ */
+/* BEGIN_CASE */
+void SDV_CRYPTO_RSA_OAEP_LABEL_DUP_TC001(void)
+{
+#if !defined(HITLS_CRYPTO_SHA256) || !defined(HITLS_CRYPTO_RSAES_OAEP) || !defined(HITLS_CRYPTO_RSA_ENCRYPT) || \
+    !defined(HITLS_CRYPTO_RSA_DECRYPT) || !defined(HITLS_CRYPTO_RSA_GEN) || !defined(HITLS_CRYPTO_DRBG)
+    SKIP_TEST();
+#else
+    uint8_t e[] = {1, 0, 1};
+    uint8_t label[] = {1, 2, 3};
+    uint8_t plaintext[] = {4, 5, 6};
+    uint8_t ciphertext[128] = {0};
+    uint8_t decoded[128] = {0};
+    uint32_t ciphertextLen = sizeof(ciphertext);
+    uint32_t decodedLen = sizeof(decoded);
+    CRYPT_MD_AlgId hashId = CRYPT_MD_SHA256;
+    BSL_Param oaepParam[] = {
+        {CRYPT_PARAM_RSA_MD_ID, BSL_PARAM_TYPE_INT32, &hashId, sizeof(hashId), 0},
+        {CRYPT_PARAM_RSA_MGF1_ID, BSL_PARAM_TYPE_INT32, &hashId, sizeof(hashId), 0},
+        BSL_PARAM_END};
+    CRYPT_EAL_PkeyPara para = {0};
+    CRYPT_EAL_PkeyCtx *source = NULL;
+    CRYPT_EAL_PkeyCtx *copy = NULL;
+
+    SetRsaPara(&para, e, sizeof(e), 1024);
+    TestMemInit();
+    ASSERT_EQ(TestRandInit(), CRYPT_SUCCESS);
+    source = CRYPT_EAL_PkeyNewCtx(CRYPT_PKEY_RSA);
+    ASSERT_TRUE(source != NULL);
+    ASSERT_EQ(CRYPT_EAL_PkeySetPara(source, &para), CRYPT_SUCCESS);
+    ASSERT_EQ(CRYPT_EAL_PkeyGen(source), CRYPT_SUCCESS);
+    ASSERT_EQ(CRYPT_EAL_PkeyCtrl(source, CRYPT_CTRL_SET_RSA_RSAES_OAEP, oaepParam, 0), CRYPT_SUCCESS);
+    ASSERT_EQ(CRYPT_EAL_PkeyCtrl(source, CRYPT_CTRL_SET_RSA_OAEP_LABEL, label, sizeof(label)), CRYPT_SUCCESS);
+    copy = CRYPT_EAL_PkeyDupCtx(source);
+    ASSERT_TRUE(copy != NULL);
+    ASSERT_EQ(CRYPT_EAL_PkeyEncrypt(copy, plaintext, sizeof(plaintext), ciphertext, &ciphertextLen), CRYPT_SUCCESS);
+    ASSERT_EQ(CRYPT_EAL_PkeyDecrypt(source, ciphertext, ciphertextLen, decoded, &decodedLen), CRYPT_SUCCESS);
+    ASSERT_COMPARE("OAEP plaintext", plaintext, sizeof(plaintext), decoded, decodedLen);
+EXIT:
+    CRYPT_EAL_PkeyFreeCtx(copy);
+    CRYPT_EAL_PkeyFreeCtx(source);
+    TestRandDeInit();
+#endif
+}
+/* END_CASE */
+
+/**
  * @test   SDV_CRYPTO_RSA_NEW_API_TC002
  * @title  RSA CRYPT_EAL_PkeyNewCtx test: Malloc failed.
  * @precon Mock BSL_SAL_Malloc to malloc_fail.

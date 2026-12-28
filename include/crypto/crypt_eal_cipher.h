@@ -164,6 +164,7 @@ int32_t CRYPT_EAL_CipherReinit(CRYPT_EAL_CipherCtx *ctx, uint8_t *iv, uint32_t i
  *     In XTS mode, each Update call processes the data entered in that call. If inLen is not an integer multiple
  *     of the block size, the last partial block is processed together with the previous block in Update, so outLen
  *     equals inLen when the call succeeds. The input length of a single XTS Update call must be at least one block.
+ *     Process each XTS data unit with one Update call; consecutive Update calls on the same data unit are unsupported.
  * @retval  #CRYPT_SUCCESS, success.
  *          Other error codes see the crypt_errno.h.
  */

@@ -268,6 +268,8 @@ int32_t CRYPT_EAL_PkeyGen(CRYPT_EAL_PkeyCtx *pkey);
  *
  * @param   pkey [OUT] Key pair structure for receiving key data
  * @param   key  [IN] Public key data
+ * @attention For Ed25519, if a private key is also set in this context, the caller must ensure
+ * that the public key corresponds to that private key before signing.
  *
  * @retval  CRYPT_SUCCESS
  *          For other error codes, see crypt_errno.h.
@@ -283,6 +285,8 @@ int32_t CRYPT_EAL_PkeySetPub(CRYPT_EAL_PkeyCtx *pkey, const CRYPT_EAL_PkeyPub *k
  *
  * @param   pkey [OUT] Key pair structure for receiving key data
  * @param   param  [IN] Public key data
+ * @attention For Ed25519, if a private key is also set in this context, the caller must ensure
+ * that the public key corresponds to that private key before signing.
  *
  * @retval  CRYPT_SUCCESS
  *          For other error codes, see crypt_errno.h.
@@ -295,6 +299,8 @@ int32_t CRYPT_EAL_PkeySetPubEx(CRYPT_EAL_PkeyCtx *pkey, const BSL_Param *param);
  *
  * @param   pkey [OUT] Key pair structure for receiving key data
  * @param   key  [IN] Private key data
+ * @attention For Ed25519, if a public key is also set in this context, the caller must ensure
+ * that the public key corresponds to this private key before signing.
  * @attention For a stateful hash-based signature private key, the imported data
  * is mutable signing state. It MUST have one active signing owner and MUST NOT
  * be loaded into multiple active signing contexts.
@@ -313,6 +319,8 @@ int32_t CRYPT_EAL_PkeySetPrv(CRYPT_EAL_PkeyCtx *pkey, const CRYPT_EAL_PkeyPrv *k
  *
  * @param   pkey [OUT] Key pair structure for receiving key data
  * @param   param  [IN] Private key data
+ * @attention For Ed25519, if a public key is also set in this context, the caller must ensure
+ * that the public key corresponds to this private key before signing.
  * @attention For a stateful hash-based signature private key, the imported data
  * is mutable signing state. It MUST have one active signing owner and MUST NOT
  * be loaded into multiple active signing contexts.

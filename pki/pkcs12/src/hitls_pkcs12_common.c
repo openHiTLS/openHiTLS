@@ -1648,8 +1648,8 @@ int32_t HITLS_PKCS12_GenFile(int32_t format, HITLS_PKCS12 *p12, const HITLS_PKCS
         BSL_ERR_PUSH_ERROR(ret);
         return ret;
     }
-    ret = BSL_SAL_WriteFile(path, encode.data, encode.dataLen);
-    BSL_SAL_Free(encode.data);
+    ret = SAL_WritePrivateFile(path, encode.data, encode.dataLen);
+    BSL_SAL_ClearFree(encode.data, encode.dataLen);
     if (ret != BSL_SUCCESS) {
         BSL_ERR_PUSH_ERROR(ret);
     }

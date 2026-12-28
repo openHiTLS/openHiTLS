@@ -56,7 +56,7 @@ set(HITLS_EXE_LINKER_FLAGS    "" CACHE STRING "Linker flags applied to executabl
 # Platform options
 set(HITLS_PLATFORM_ENDIAN   "" CACHE STRING "Endianness of the target platform (little|big). Auto-detected if not set.")
 set(HITLS_PLATFORM_BITS     "" CACHE STRING "Bitness of the target platform (32|64). Auto-detected if not set.")
-option(HITLS_PLATFORM_INT128                "Target compiler supports 128-bit integers" ON)
+option(HITLS_PLATFORM_INT128 "Target compiler supports 128-bit integers" ${_hitls_compiler_has_int128})
 option(HITLS_AARCH64_PACIASP                "AArch64 PACIASP support" ON)
 
 # ============================================================

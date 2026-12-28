@@ -38,7 +38,7 @@ Version: openHiTLS 0.3.0
 * SHA256-MB multi-buffer interface
 * nistp192 curve
 * Asymmetric algorithm key verification
-* Random number fork reseeding capability
+* The DRBG automatically requests reseeding when the process ID reported by the SAL changes. After fork, callers must ensure the child's entropy source is independent and reseed before use, including when parent and child see the same PID in different PID namespaces.
 * Paillier algorithm homomorphic operation support
 * SM9 Identity-Based Cryptography
 
