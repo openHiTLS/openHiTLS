@@ -689,7 +689,8 @@ static int32_t PrintSignAlgInfo(uint32_t layer, HITLS_X509_Asn1AlgId *algId, BSL
 static int32_t PrintCertTbs(uint32_t layer, HITLS_X509_CertTbs *tbs, BSL_UIO *uio)
 {
     /* version */
-    (void)BSL_PRINT_Fmt(layer, uio, "Version: %d (0x%02x)\n", tbs->version + 1, tbs->version);
+    (void)BSL_PRINT_Fmt(layer, uio, "Version: %"PRIu32" (0x%02"PRIx32")\n",
+        (uint32_t)tbs->version + 1U, (uint32_t)tbs->version);
     /* serial number */
     RETURN_RET_IF(
         BSL_PRINT_Number(layer, "Serial Number", tbs->serialNum.buff, tbs->serialNum.len, uio) != 0,
@@ -739,7 +740,7 @@ static int32_t PrintCertBrief(HITLS_X509_Cert *cert, BSL_UIO *uio)
     int32_t ret;
 
     /* Version */
-    (void)BSL_PRINT_Fmt(layer, uio, "Version: %d\n", tbs->version + 1);
+    (void)BSL_PRINT_Fmt(layer, uio, "Version: %"PRIu32"\n", (uint32_t)tbs->version + 1U);
 
     /* Serial Number */
     (void)BSL_PRINT_Fmt(layer, uio, "Serial Number: ");
@@ -880,7 +881,8 @@ static int32_t PrintAttrs(BslList *attrs, uint32_t layer, BSL_UIO *uio)
 static int32_t PrintCsrReqInfo(uint32_t layer, HITLS_X509_ReqInfo *reqInfo, BSL_UIO *uio)
 {
     /* version */
-    (void)BSL_PRINT_Fmt(layer, uio, "Version: %d (0x%02x)\n", reqInfo->version + 1, reqInfo->version);
+    (void)BSL_PRINT_Fmt(layer, uio, "Version: %"PRIu32" (0x%02"PRIx32")\n",
+        (uint32_t)reqInfo->version + 1U, (uint32_t)reqInfo->version);
 
     /* subject name */
     (void)BSL_PRINT_Fmt(layer, uio, g_nameFlag == HITLS_PKI_PRINT_DN_MULTILINE ? "Subject: \n" : "Subject: ");
@@ -1049,7 +1051,8 @@ static int32_t PrintRevokedCertificates(uint32_t layer, BSL_ASN1_List *revokedCe
 static int32_t PrintCrlTbs(uint32_t layer, HITLS_X509_CrlTbs *tbs, BSL_UIO *uio)
 {
     /* version */
-    (void)BSL_PRINT_Fmt(layer, uio, "Version: %d (0x%02x)\n", tbs->version + 1, tbs->version);
+    (void)BSL_PRINT_Fmt(layer, uio, "Version: %"PRIu32" (0x%02"PRIx32")\n",
+        (uint32_t)tbs->version + 1U, (uint32_t)tbs->version);
     /* signature algorithm */
     int32_t ret = PrintSignAlgInfo(layer, &tbs->signAlgId, uio);
     if (ret != HITLS_PKI_SUCCESS) {

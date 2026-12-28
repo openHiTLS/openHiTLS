@@ -393,7 +393,7 @@ static int32_t X509_EncodeRdName(BSL_ASN1_List *list, const BslListNode *rdnNode
     BSL_ASN1_TemplateItem x509RdName[] = {
         {BSL_ASN1_TAG_CONSTRUCTED | BSL_ASN1_TAG_SEQUENCE, 0, 0},
             {BSL_ASN1_TAG_OBJECT_ID, 0, 1},
-            {BSL_ASN1_TAG_ANY, 0, 1}
+            {BSL_ASN1_TAG_ANY, BSL_ASN1_FLAG_RAW_BMPSTRING, 1}
     };
     BSL_ASN1_Template templ = {x509RdName, sizeof(x509RdName) / sizeof(x509RdName[0])};
     int32_t ret = BSL_ASN1_EncodeListItem(BSL_ASN1_TAG_SET, iter / 2, &templ, tmpBuf, iter, asnBuf);

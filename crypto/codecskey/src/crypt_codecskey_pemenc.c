@@ -21,6 +21,7 @@
 
 #include "securec.h"
 
+#include "bsl_sal.h"
 #include "bsl_err_internal.h"
 #include "bsl_pem_internal.h"
 #include "crypt_errno.h"
@@ -261,6 +262,26 @@ static int32_t PEM_GetInfo(char **data, uint32_t *dataLen, CRYPT_CIPHER_AlgId *c
     return BSL_SUCCESS;
 }
 
+static int32_t PEM_CipherInit(CRYPT_EAL_CipherCtx *cipher, BSL_Buffer *key, BSL_Buffer *iv)
+{
+    BSL_ERR_SET_MARK();
+    (void)CRYPT_EAL_CipherCtrl(cipher, CRYPT_CTRL_DES_NOKEYCHECK, NULL, 0);
+    BSL_ERR_POP_TO_MARK();
+    int32_t ret = CRYPT_EAL_CipherInit(cipher, key->data, key->dataLen, iv->data, iv->dataLen, false);
+    if (ret != CRYPT_SUCCESS) {
+        return ret;
+    }
+    uint32_t blockSize;
+    ret = CRYPT_EAL_CipherCtrl(cipher, CRYPT_CTRL_GET_BLOCKSIZE, &blockSize, sizeof(blockSize));
+    if (ret != CRYPT_SUCCESS) {
+        return ret;
+    }
+    if (blockSize > 1) {
+        return CRYPT_EAL_CipherSetPadding(cipher, CRYPT_PADDING_PKCS7);
+    }
+    return CRYPT_SUCCESS;
+}
+
 static int32_t PEM_DecAsn1(char *data, uint32_t dataLen, CRYPT_CIPHER_AlgId cid, BSL_Buffer *iv, BSL_Buffer *key,
     BSL_Buffer *asn1Encode)
 {
@@ -285,11 +306,8 @@ static int32_t PEM_DecAsn1(char *data, uint32_t dataLen, CRYPT_CIPHER_AlgId cid,
             ret = BSL_PEM_INVALID;
             break;
         }
-        BSL_ERR_SET_MARK();
-        (void)CRYPT_EAL_CipherCtrl(cipher, CRYPT_CTRL_DES_NOKEYCHECK, NULL, 0);
-        BSL_ERR_POP_TO_MARK();
-        ret = CRYPT_EAL_CipherInit(cipher, key->data, key->dataLen, iv->data, iv->dataLen, false);
-        if (ret != BSL_SUCCESS) {
+        ret = PEM_CipherInit(cipher, key, iv);
+        if (ret != CRYPT_SUCCESS) {
             break;
         }
         ret = CRYPT_EAL_CipherUpdate(cipher, tmp, tmpLen, out, &outLen);
@@ -383,12 +401,12 @@ int32_t CRYPT_EAL_ParseEncryptedPem(char *data, uint32_t dataLen,
     BSL_Buffer dataBuf = {(uint8_t *)(uintptr_t)pwd, pwdLen};
     ret = BSL_PEM_BytesToKey(CRYPT_MD_MD5, 1, &saltBuf, &dataBuf, key, keylen,
         NULL, 0);
-    if (ret != BSL_SUCCESS) {
-        return ret;
+    if (ret == BSL_SUCCESS) {
+        BSL_Buffer keyBuff = {key, keylen};
+        ret = PEM_DecAsn1(temp, tempLen, cid, &ivBuff, &keyBuff, asn1Encode);
     }
-    // decrypt
-    BSL_Buffer keyBuff = {key, keylen};
-    return PEM_DecAsn1(temp, tempLen, cid, &ivBuff, &keyBuff, asn1Encode);
+    BSL_SAL_CleanseData(key, sizeof(key));
+    return ret;
 }
 
 int32_t CRYPT_EAL_BytesToKey(int32_t cipherId, int32_t mdId, int32_t count,

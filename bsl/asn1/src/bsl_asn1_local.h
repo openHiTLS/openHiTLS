@@ -45,6 +45,7 @@ typedef struct _BSL_ASN1_EncodeItem {
     uint8_t skip; // Whether to skip processing template item
     uint8_t optional;
     uint8_t lenOctetNum; // The maximum number of the length octets is 126 + 1
+    bool rawBmpString; // Input already contains BMPString characters encoded as two-byte big-endian values.
 } BSL_ASN1_EncodeItem;
 
 #ifdef __cplusplus

@@ -3348,3 +3348,26 @@ EXIT:
 #endif
 }
 /* END_CASE */
+
+/**
+ * @test SDV_X509_BMPSTRING_DN_ROUNDTRIP_TC001
+ * @brief Re-encode parsed RDNs containing BMPString attributes.
+ * @precon The input contains the DER contents of a Name sequence.
+ * @expect The entire RDN encoding is preserved byte for byte.
+ */
+/* BEGIN_CASE */
+void SDV_X509_BMPSTRING_DN_ROUNDTRIP_TC001(Hex *der)
+{
+    BSL_ASN1_Buffer input = {BSL_ASN1_TAG_CONSTRUCTED | BSL_ASN1_TAG_SEQUENCE, der->len, der->x};
+    BSL_ASN1_Buffer output = {0};
+    TestMemInit();
+    BslList *list = BSL_LIST_New(sizeof(HITLS_X509_NameNode));
+    ASSERT_TRUE(list != NULL);
+    ASSERT_EQ(HITLS_X509_ParseNameList(&input, list), HITLS_PKI_SUCCESS);
+    ASSERT_EQ(HITLS_X509_EncodeNameList(list, &output), HITLS_PKI_SUCCESS);
+    ASSERT_COMPARE("RDN encoding", output.buff, output.len, der->x, der->len);
+EXIT:
+    BSL_SAL_Free(output.buff);
+    BSL_LIST_FREE(list, (BSL_LIST_PFUNC_FREE)HITLS_X509_FreeParsedNameNode);
+}
+/* END_CASE */

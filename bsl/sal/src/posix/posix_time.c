@@ -64,33 +64,6 @@ int32_t SAL_TIME_SysTimeGet(BSL_TIME *sysTime)
     return ret;
 }
 
-int32_t SAL_TIME_UtcTimeToDateConvert(int64_t utcTime, BSL_TIME *sysTime)
-{
-    struct tm tempTime = {0};
-    time_t utcTimeTmp = (time_t)utcTime;
-    if ((int64_t)utcTimeTmp != utcTime) {
-        return BSL_SAL_TIME_BAD_PARAM;
-    }
-    if (gmtime_r(&utcTimeTmp, &tempTime) == NULL) {
-        return BSL_SAL_TIME_BAD_PARAM;
-    }
-
-    int64_t year = (int64_t)tempTime.tm_year + (int64_t)BSL_TIME_YEAR_START; /* 1900 is base year */
-    if (year < 0 || year > UINT16_MAX) {
-        return BSL_SAL_TIME_BAD_PARAM;
-    }
-
-    sysTime->year = (uint16_t)year;
-    sysTime->month = (uint8_t)(tempTime.tm_mon + 1);
-    sysTime->day = (uint8_t)tempTime.tm_mday;
-    sysTime->hour = (uint8_t)tempTime.tm_hour;
-    sysTime->minute = (uint8_t)tempTime.tm_min;
-    sysTime->second = (uint8_t)tempTime.tm_sec;
-    sysTime->millSec = 0U;
-    sysTime->microSec = 0U;
-    return BSL_SUCCESS;
-}
-
 void SAL_TIME_Sleep(uint32_t time)
 {
     sleep(time);

@@ -223,3 +223,6 @@ UT_HITLS_APP_X509_Print_TC001:"x509 -in ../testdata/cert/asn1/print/rsa_pss.root
 
 Print: issuer subject, nameopt is rfc2253
 UT_HITLS_APP_X509_Print_TC001:"x509 -in ../testdata/cert/asn1/print/rsa_pss.root.crt -noout -issuer -subject -nameopt rfc2253 -out ./x509.out":"./x509.out":"4973737565723d434e3d746573745f726f6f7443612c433d47420a5375626a6563743d434e3d746573745f726f6f7443612c433d47420a"
+
+Random serial number must stay within 20 octets in DER encoding (RFC 5280 4.1.2.2)
+UT_HITLS_APP_X509_RandomSerial_TC001

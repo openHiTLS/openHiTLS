@@ -23,12 +23,14 @@
 #include "securec.h"
 #include "bsl_sal.h"
 #include "bsl_asn1_internal.h"
+#include "bsl_pem_internal.h"
 #include "bsl_err.h"
 #include "bsl_log.h"
 #include "bsl_init.h"
 #include "sal_file.h"
 #include "eal_pkey_local.h"
 #include "crypt_eal_pkey.h"
+#include "crypt_eal_cipher.h"
 #include "crypt_errno.h"
 #include "crypt_eal_codecs.h"
 #include "crypt_eal_init.h"
@@ -1547,6 +1549,46 @@ EXIT:
     CRYPT_EAL_PkeyFreeCtx(pkeyCtx);
     return CRYPT_INVALID_ARG;
 }
+
+/**
+ * @brief Reject AEAD and invalid cipher IDs during PKCS#8 encryption.
+ * @precon Use a valid RSA key and PBKDF2 parameters.
+ * @expect Return the expected error and leave the output empty.
+ */
+/* BEGIN_CASE */
+void SDV_BSL_ASN1_ENCODE_ENCRYPTED_PRIKEY_BUFF_TC003(Hex *pwd)
+{
+#if !defined(HITLS_CRYPTO_KEY_ENCODE) || !defined(HITLS_CRYPTO_KEY_EPKI) || \
+    !defined(HITLS_CRYPTO_RSA_GEN) || !defined(HITLS_CRYPTO_EAL) || !defined(HITLS_CRYPTO_CIPHER)
+    (void)pwd;
+    SKIP_TEST();
+#else
+    const int aead[] = {CRYPT_CIPHER_AES128_GCM, CRYPT_CIPHER_AES256_CCM, CRYPT_CIPHER_CHACHA20_POLY1305};
+    CRYPT_EAL_PkeyCtx *key = NULL;
+    CRYPT_Pbkdf2Param param = {0};
+    CRYPT_EncodeParam enc = {0};
+    BSL_Buffer output = {0};
+    ASSERT_EQ(TestRandInit(), CRYPT_SUCCESS);
+    ASSERT_EQ(GetPkcs8EncPkeyCtx(CRYPT_PKEY_RSA, 0, CRYPT_MAC_HMAC_SHA256, CRYPT_CIPHER_MAX, pwd, 16, 2048,
+        &enc, &param, &key), CRYPT_SUCCESS);
+    ASSERT_EQ(CRYPT_EAL_EncodeBuffKey(key, &enc, BSL_FORMAT_ASN1, CRYPT_PRIKEY_PKCS8_ENCRYPT, &output), CRYPT_ERR_ALGID);
+    ASSERT_TRUE(output.data == NULL && output.dataLen == 0);
+    for (size_t i = 0; i < sizeof(aead) / sizeof(aead[0]); i++) {
+        if (!CRYPT_EAL_CipherIsValidAlgId(aead[i])) {
+            continue;
+        }
+        param.symId = aead[i];
+        ASSERT_EQ(CRYPT_EAL_EncodeBuffKey(key, &enc, BSL_FORMAT_ASN1, CRYPT_PRIKEY_PKCS8_ENCRYPT, &output),
+            CRYPT_ENCODE_NO_SUPPORT_TYPE);
+        ASSERT_TRUE(output.data == NULL && output.dataLen == 0);
+    }
+EXIT:
+    BSL_SAL_Free(output.data);
+    CRYPT_EAL_PkeyFreeCtx(key);
+    TestRandDeInit();
+#endif
+}
+/* END_CASE */
 
 /* BEGIN_CASE */
 void SDV_BSL_ASN1_ENCODE_ENCRYPTED_PRIKEY_BUFF_TC002(int fileType, int keyType, int hmacId, int symId,
@@ -3178,19 +3220,33 @@ void SDV_BSL_ASN1_PARSE_ECCPRIKEY_FILE_TC003(char *path, int fileType, Hex *pwd,
     (void)pwd;
     (void)asn1;
     SKIP_TEST();
-#endif
+#else
     CRYPT_RandRegist(RandFunc);
     CRYPT_RandRegistEx(RandFuncEx);
+    BSL_Buffer pem = {0};
+    BSL_Buffer der = {0};
+    BSL_PEM_Symbol symbol = {0};
+    const char *type = NULL;
     BSL_Buffer encodeAsn1 = {0};
     CRYPT_EAL_PkeyCtx *pkeyCtx = NULL;
+    ASSERT_EQ(BSL_SAL_ReadFile(path, &pem.data, &pem.dataLen), BSL_SUCCESS);
+    char *buf = (char *)pem.data;
+    ASSERT_EQ(BSL_PEM_GetSymbolAndType(buf, pem.dataLen, &symbol, &type), BSL_SUCCESS);
+    ASSERT_EQ(BSL_PEM_DecodeEncryptedPemToAsn1(&buf, &pem.dataLen, &symbol, &der.data, &der.dataLen,
+        pwd->x, pwd->len, CRYPT_EAL_ParseEncryptedPem), BSL_SUCCESS);
+    ASSERT_COMPARE("decrypted DER", der.data, der.dataLen, asn1->x, asn1->len);
+
     ASSERT_EQ(CRYPT_EAL_DecodeFileKey(BSL_FORMAT_UNKNOWN, fileType, path, pwd->x, pwd->len, &pkeyCtx), CRYPT_SUCCESS);
     ASSERT_EQ(CRYPT_EAL_EncodeBuffKey(pkeyCtx, NULL, BSL_FORMAT_ASN1, fileType, &encodeAsn1), CRYPT_SUCCESS);
     ASSERT_COMPARE("asn1 compare.", encodeAsn1.data, encodeAsn1.dataLen, asn1->x, asn1->len);
     ASSERT_TRUE(TestIsErrStackEmpty());
 EXIT:
+    BSL_SAL_Free(pem.data);
+    BSL_SAL_ClearFree(der.data, der.dataLen);
     CRYPT_EAL_PkeyFreeCtx(pkeyCtx);
-    BSL_SAL_FREE(encodeAsn1.data);
+    BSL_SAL_ClearFree(encodeAsn1.data, encodeAsn1.dataLen);
     BSL_GLOBAL_DeInit();
+#endif
 }
 /* END_CASE */
 

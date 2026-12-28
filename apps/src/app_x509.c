@@ -449,10 +449,13 @@ static int32_t X509OptMdId(X509OptCtx *optCtx)
 
 static int32_t X509OptDays(X509OptCtx *optCtx)
 {
-    int32_t ret = HITLS_APP_OptGetUint32(HITLS_APP_OptGetValueStr(), (uint32_t *)&optCtx->certOpts.days);
+    uint32_t days = 0;
+    int32_t ret = HITLS_APP_OptGetUint32(HITLS_APP_OptGetValueStr(), &days);
     if (ret != HITLS_APP_SUCCESS) {
         AppPrintError("x509: Invalid days.\nx509: Use -help for summary.\n");
+        return ret;
     }
+    optCtx->certOpts.days = (int64_t)days;
     return ret;
 }
 
@@ -774,6 +777,7 @@ static int32_t SetSerial(X509OptCtx *optCtx)
             AppPrintError("x509: Generate serial number failed, errCode = %d.\n", ret);
             return HITLS_APP_X509_FAIL;
         }
+        optCtx->certOpts.serial[0] &= 0x7F;
     }
     ret = HITLS_X509_CertCtrl(
         optCtx->cert, HITLS_X509_SET_SERIALNUM, optCtx->certOpts.serial, optCtx->certOpts.serialLen);

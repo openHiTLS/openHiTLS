@@ -23,6 +23,7 @@
 #include "bsl_init.h"
 #include "crypt_codecskey.h"
 #include "crypt_eal_codecs.h"
+#include "crypt_eal_cipher.h"
 #include "crypt_eal_rand.h"
 #include "crypt_errno.h"
 #include "hitls_cms_local.h"
@@ -215,6 +216,13 @@ void SDV_CMS_ENCODE_ENCRYPTEDDATA_TC001(Hex *buff)
     ret =  CRYPT_EAL_EncodePKCS7EncryptDataBuff(NULL, NULL, &data, &paramEx, &output);
     ASSERT_EQ(ret, CRYPT_ERR_ALGID);
     param.hmacId = CRYPT_MAC_HMAC_SHA256;
+    if (CRYPT_EAL_CipherIsValidAlgId(CRYPT_CIPHER_AES128_GCM)) {
+        param.symId = CRYPT_CIPHER_AES128_GCM;
+        ASSERT_EQ(CRYPT_EAL_EncodePKCS7EncryptDataBuff(NULL, NULL, &data, &paramEx, &output),
+            CRYPT_ENCODE_NO_SUPPORT_TYPE);
+        ASSERT_TRUE(output.data == NULL && output.dataLen == 0);
+        param.symId = CRYPT_CIPHER_AES256_CBC;
+    }
     ret = CRYPT_EAL_EncodePKCS7EncryptDataBuff(NULL, NULL, &data, &paramEx, &output);
     ASSERT_EQ(ret, HITLS_PKI_SUCCESS);
     ret = CRYPT_EAL_ParseAsn1PKCS7EncryptedData(NULL, NULL, &output, (const uint8_t *)pwd, strlen(pwd), &verify);
