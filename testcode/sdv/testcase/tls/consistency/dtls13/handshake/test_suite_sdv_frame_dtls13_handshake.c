@@ -20,7 +20,6 @@
 #include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
 #include <stddef.h>
 #include <unistd.h>
 #include "bsl_bytes.h"
@@ -5458,11 +5457,26 @@ EXIT:
     return false;
 }
 
+static BSL_TIME g_dtls13AckTime;
+
+static int32_t Dtls13GetAckTime(BSL_TIME *now)
+{
+    *now = g_dtls13AckTime;
+    return BSL_SUCCESS;
+}
+
+static int32_t Dtls13AdvanceAckTime(void)
+{
+    return BSL_DateTimeAddUs(&g_dtls13AckTime, &g_dtls13AckTime, 300000);
+}
+
 static bool Dtls13PrepareServerAckFlight(FRAME_LinkObj *client, FRAME_LinkObj *server)
 {
     uint8_t flight[MAX_RECORD_LENTH];
     uint32_t flightLen = 0;
 
+    ASSERT_EQ(BSL_SAL_SysTimeGet(&g_dtls13AckTime), BSL_SUCCESS);
+    ASSERT_EQ(BSL_SAL_CallBack_Ctrl(BSL_SAL_TIME_GET_BSL_TIME_CB_FUNC, Dtls13GetAckTime), BSL_SUCCESS);
     ASSERT_EQ(HITLS_SetFlightTransmitSwitch(server->ssl, true), HITLS_SUCCESS);
     ASSERT_EQ(HITLS_SetMtu(server->ssl, 4096), HITLS_SUCCESS);
     ASSERT_EQ(FRAME_CreateConnection(client, server, false, TRY_RECV_CLIENT_HELLO), HITLS_SUCCESS);
@@ -5493,7 +5507,7 @@ EXIT:
  *   1. The client sends an epoch-0 ClientHello. The server sends ServerHello (0, 0),
  *      EncryptedExtensions (2, 0), Certificate (2, 1), CertificateVerify (2, 2), and Finished (2, 3).
  *   2. The client processes ServerHello and sends an epoch-0 ACK with entries (0, 0) and (2, 0).
- *   3. After 250 ms, the client sends another epoch-0 ACK with entries (2, 1), (2, 2), and (2, 3).
+ *   3. Advance the clock by 300 ms and send another epoch-0 ACK with entries (2, 1), (2, 2), and (2, 3).
  * @expect
  *   1. The first ACK removes only ServerHello. The server retransmits EncryptedExtensions,
  *      Certificate, CertificateVerify, and Finished.
@@ -5506,7 +5520,6 @@ void SDV_TLS_DTLS13_HANDSHAKE_ACK_EPOCH_LIMIT_TC001(void)
     FRAME_LinkObj *client = NULL;
     FRAME_LinkObj *server = NULL;
     RecordNumber sent = {0};
-    const struct timespec interval = {.tv_nsec = 250000000};
 
     FRAME_Init();
     config = HITLS_CFG_NewDTLS13Config();
@@ -5534,7 +5547,7 @@ void SDV_TLS_DTLS13_HANDSHAKE_ACK_EPOCH_LIMIT_TC001(void)
         goto EXIT;
     }
 
-    ASSERT_EQ(nanosleep(&interval, NULL), 0);
+    ASSERT_EQ(Dtls13AdvanceAckTime(), BSL_SUCCESS);
 
     /* All three epoch-2 entries in the second epoch-0 ACK are ignored. */
     ASSERT_EQ(Dtls13WriteEpochZeroAck(client->ssl, g_dtls13SecondFlightAck, sizeof(g_dtls13SecondFlightAck)),
@@ -5551,6 +5564,7 @@ void SDV_TLS_DTLS13_HANDSHAKE_ACK_EPOCH_LIMIT_TC001(void)
     }
 
 EXIT:
+    (void)BSL_SAL_CallBack_Ctrl(BSL_SAL_TIME_GET_BSL_TIME_CB_FUNC, NULL);
     FRAME_FreeLink(client);
     FRAME_FreeLink(server);
     HITLS_CFG_FreeConfig(config);
@@ -5564,7 +5578,7 @@ EXIT:
  *   1. The client sends an epoch-0 ClientHello. The server sends ServerHello (0, 0),
  *      EncryptedExtensions (2, 0), Certificate (2, 1), CertificateVerify (2, 2), and Finished (2, 3).
  *   2. The client processes ServerHello and sends an epoch-2 ACK with entries (0, 0) and (2, 0).
- *   3. After 250 ms, the client sends another epoch-2 ACK with entries (2, 1), (2, 2), and (2, 3).
+ *   3. Advance the clock by 300 ms and send another epoch-2 ACK with entries (2, 1), (2, 2), and (2, 3).
  * @expect
  *   1. The first ACK removes ServerHello and EncryptedExtensions. The server retransmits
  *      Certificate, CertificateVerify, and Finished.
@@ -5577,7 +5591,6 @@ void SDV_TLS_DTLS13_HANDSHAKE_ACK_EPOCH_LIMIT_TC002(void)
     FRAME_LinkObj *client = NULL;
     FRAME_LinkObj *server = NULL;
     RecordNumber sent = {0};
-    const struct timespec interval = {.tv_nsec = 250000000};
 
     FRAME_Init();
     config = HITLS_CFG_NewDTLS13Config();
@@ -5604,7 +5617,7 @@ void SDV_TLS_DTLS13_HANDSHAKE_ACK_EPOCH_LIMIT_TC002(void)
         goto EXIT;
     }
 
-    ASSERT_EQ(nanosleep(&interval, NULL), 0);
+    ASSERT_EQ(Dtls13AdvanceAckTime(), BSL_SUCCESS);
 
     /* The second epoch-2 ACK acknowledges Certificate, CertificateVerify, and Finished. */
     ASSERT_EQ(REC_Write(client->ssl, REC_TYPE_ACK, g_dtls13SecondFlightAck, sizeof(g_dtls13SecondFlightAck)),
@@ -5621,6 +5634,7 @@ void SDV_TLS_DTLS13_HANDSHAKE_ACK_EPOCH_LIMIT_TC002(void)
     }
 
 EXIT:
+    (void)BSL_SAL_CallBack_Ctrl(BSL_SAL_TIME_GET_BSL_TIME_CB_FUNC, NULL);
     FRAME_FreeLink(client);
     FRAME_FreeLink(server);
     HITLS_CFG_FreeConfig(config);
@@ -5634,12 +5648,12 @@ EXIT:
  *   1. The client sends an epoch-0 ClientHello. The server sends ServerHello (0, 0),
  *      EncryptedExtensions (2, 0), Certificate (2, 1), CertificateVerify (2, 2), and Finished (2, 3).
  *   2. The client processes ServerHello and sends an epoch-2 ACK with entries (0, 0) and (2, 0).
- *   3. After 250 ms, the client sends an epoch-0 ACK with entries (2, 1), (2, 2), and (2, 3).
- *   4. After another 250 ms, the client repeats those entries in an epoch-2 ACK.
+ *   3. Advance the clock by 300 ms and send an epoch-0 ACK with entries (2, 1), (2, 2), and (2, 3).
+ *   4. Advance the clock by another 300 ms and repeat those entries in an epoch-2 ACK.
  * @expect
  *   1. The first ACK removes ServerHello and EncryptedExtensions. The server retransmits
  *      Certificate, CertificateVerify, and Finished.
- *   2. The epoch-0 ACK removes no entries. The server retransmits the same three records.
+ *   2. The server ignores the epoch-0 ACK and keeps the three records queued without retransmitting them.
  *   3. The final epoch-2 ACK empties the retransmit queue and the server sends no further records.
  */
 /* BEGIN_CASE */
@@ -5649,7 +5663,6 @@ void SDV_TLS_DTLS13_HANDSHAKE_ACK_EPOCH_LIMIT_TC003(void)
     FRAME_LinkObj *client = NULL;
     FRAME_LinkObj *server = NULL;
     RecordNumber sent = {0};
-    const struct timespec interval = {.tv_nsec = 250000000};
 
     FRAME_Init();
     config = HITLS_CFG_NewDTLS13Config();
@@ -5676,7 +5689,7 @@ void SDV_TLS_DTLS13_HANDSHAKE_ACK_EPOCH_LIMIT_TC003(void)
         goto EXIT;
     }
 
-    ASSERT_EQ(nanosleep(&interval, NULL), 0);
+    ASSERT_EQ(Dtls13AdvanceAckTime(), BSL_SUCCESS);
 
     /* The epoch-0 ACK leaves Certificate, CertificateVerify, and Finished queued. */
     ASSERT_TRUE(client->ssl->recCtx->writeStates.outdatedState != NULL);
@@ -5692,7 +5705,7 @@ void SDV_TLS_DTLS13_HANDSHAKE_ACK_EPOCH_LIMIT_TC003(void)
         goto EXIT;
     }
 
-    ASSERT_EQ(nanosleep(&interval, NULL), 0);
+    ASSERT_EQ(Dtls13AdvanceAckTime(), BSL_SUCCESS);
 
     /* The final epoch-2 ACK acknowledges Certificate, CertificateVerify, and Finished. */
     ASSERT_EQ(REC_Write(client->ssl, REC_TYPE_ACK, g_dtls13SecondFlightAck, sizeof(g_dtls13SecondFlightAck)),
@@ -5709,6 +5722,7 @@ void SDV_TLS_DTLS13_HANDSHAKE_ACK_EPOCH_LIMIT_TC003(void)
     }
 
 EXIT:
+    (void)BSL_SAL_CallBack_Ctrl(BSL_SAL_TIME_GET_BSL_TIME_CB_FUNC, NULL);
     FRAME_FreeLink(client);
     FRAME_FreeLink(server);
     HITLS_CFG_FreeConfig(config);
