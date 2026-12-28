@@ -1137,8 +1137,17 @@ EXIT:
  * @brief Sweep request/response parser and encoder allocations; preserve original inputs.
  */
 /* BEGIN_CASE */
-void SDV_PKI_OCSP_CODEC_ALLOC_TC001(Hex *reqDer, Hex *respDer, Hex *chainErrors, Hex *directErrors)
+void SDV_PKI_OCSP_CODEC_ALLOC_TC001(Hex *reqDer, Hex *respDer, Hex *chainErrors, Hex *directErrors,
+    Hex *chainLockErrors, Hex *directLockErrors)
 {
+#ifdef HITLS_ATOMIC_THREAD_LOCK
+    /* Reference-count locks add allocations when parsing embedded certificates. */
+    chainErrors = chainLockErrors;
+    directErrors = directLockErrors;
+#else
+    (void)chainLockErrors;
+    (void)directLockErrors;
+#endif
 #ifdef HITLS_CRYPTO_KEY_DECODE_CHAIN
     Hex *errors = chainErrors;
     (void)directErrors;
