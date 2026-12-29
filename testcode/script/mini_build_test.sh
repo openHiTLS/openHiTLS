@@ -229,8 +229,8 @@ build_args_to_cmake_options()
     # del compile options
     if [ "$DEL_OPTIONS" != "" ]; then
         DEL_OPTIONS=$(echo "$DEL_OPTIONS" | xargs)
-        options="$options -D_HITLS_COMPILE_OPTIONS_DEL=\"$DEL_OPTIONS\""
-        CMAKE_BUILD_ARGS+=("-D_HITLS_COMPILE_OPTIONS_DEL=$DEL_OPTIONS")
+        options="$options -DHITLS_COMPILE_OPTIONS_DEL=\"$DEL_OPTIONS\""
+        CMAKE_BUILD_ARGS+=("-DHITLS_COMPILE_OPTIONS_DEL=$DEL_OPTIONS")
     fi
     # features
     if [ ${#FEATURES[@]} -gt 0 ]; then

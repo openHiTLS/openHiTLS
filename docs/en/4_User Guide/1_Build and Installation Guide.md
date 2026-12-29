@@ -103,12 +103,16 @@ Common CMake parameters are as follows:
 | `HITLS_COMPILE_OPTIONS` | Override compile options completely (semicolon-separated CMake list). | `cmake .. -DHITLS_COMPILE_OPTIONS="-O0;-g"` |
 | `HITLS_SHARED_LINKER_FLAGS` | Override shared library link flags completely (semicolon-separated CMake list). | `cmake .. -DHITLS_SHARED_LINKER_FLAGS="-shared;-Wl,-z,now"` |
 | `HITLS_EXE_LINKER_FLAGS` | Override executable link flags completely (semicolon-separated CMake list). | `cmake .. -DHITLS_EXE_LINKER_FLAGS="-pie;-Wl,-z,now"` |
+| `HITLS_COMPILE_OPTIONS_ADD` / `HITLS_COMPILE_OPTIONS_DEL` | Append or remove compile options. | `cmake .. -DHITLS_COMPILE_OPTIONS_ADD="-O1 -g" -DHITLS_COMPILE_OPTIONS_DEL="-O2"` |
+| `HITLS_LINKER_FLAGS_ADD` / `HITLS_LINKER_FLAGS_DEL` | Append or remove link flags for both shared libraries and executables. | `cmake .. -DHITLS_LINKER_FLAGS_ADD="-Wl,--gc-sections" -DHITLS_LINKER_FLAGS_DEL="-Wl,--build-id=none"` |
 | `HITLS_BUILD_GEN_INFO` | Generate build information files (macros.txt, sources.txt, include_dirs.txt). | `cmake .. -DHITLS_BUILD_GEN_INFO=ON` |
 | `HITLS_PLATFORM_ENDIAN` | Manually specify the endianness (auto-detected by default). | `cmake .. -DHITLS_PLATFORM_ENDIAN=little` |
 | `HITLS_PLATFORM_BITS` | Manually specify the platform bit width (auto-detected by default). | `cmake .. -DHITLS_PLATFORM_BITS=64` |
 | `HITLS_PLATFORM_INT128` | Whether the target compiler supports 128-bit integers (detected by default; forcing ON without support fails configuration). | `cmake .. -DHITLS_PLATFORM_INT128=OFF` |
 
 > **Note:** `HITLS_ASM_X8664` (and `HITLS_ASM` when it auto-detects x86_64) requires a CPU supporting AVX, AVX2, BMI1, BMI2, AES-NI, MOVBE, and SSE2, i.e. Intel Haswell (4th-generation Core) or later, or a CPU with equivalent instruction support. On older CPUs, `CRYPT_EAL_Init(CRYPT_EAL_INIT_ALL)` fails and returns `CRYPT_EAL_ERR_DRBG_INIT_FAIL` (the assembly capability check also records `CRYPT_EAL_ALG_ASM_NOT_SUPPORT` on the error stack); subsequent calls to `CRYPT_EAL_MdNewCtx`, `CRYPT_EAL_CipherNewCtx`, etc. return NULL with `CRYPT_EAL_ALG_ASM_NOT_SUPPORT` as the last error code. The build may also fail if the toolchain assembler does not support the required instruction set. `HITLS_ASM_X8664_AVX512` additionally requires AVX-512 support from both the CPU and the OS. This version has no runtime CPU check for AVX-512: on machines without AVX-512, ChaCha20 and Poly1305 terminate the process with an illegal instruction error rather than returning an error code, so use it only on machines confirmed to support AVX-512.
+
+`ADD` and `DEL` accept only space-separated options. After loading defaults, full overrides and the compile configuration file, CMake appends options first, then removes exact matches.
 
 #### 3.1.1 Common Configuration Commands
 
@@ -155,8 +159,18 @@ cmake .. -DHITLS_SHARED_LINKER_FLAGS="-shared;-Wl,-z,now"
 # Override executable link flags
 cmake .. -DHITLS_EXE_LINKER_FLAGS="-pie;-Wl,-z,now"
 
-# Append compile flags
-cmake .. -DCMAKE_C_FLAGS="-O0 -g"
+# Add or remove compile options based on the default or configured value of HITLS_COMPILE_OPTIONS
+cmake .. -DHITLS_COMPILE_OPTIONS_ADD="-O1 -g" -DHITLS_COMPILE_OPTIONS_DEL="-O2"
+
+# Use SHELL: to group each repeated option with its argument so CMake keeps both.
+# Remove the entire group with DEL (Unix).
+cmake .. -DHITLS_COMPILE_OPTIONS_ADD='"SHELL:-include a.h" "SHELL:-include b.h"' \
+         -DHITLS_COMPILE_OPTIONS_DEL='"SHELL:-include a.h"'
+
+# Add and remove link flags for both shared libraries and executables (Linux with GNU ld)
+cmake .. -DHITLS_BUILD_EXE=ON \
+         -DHITLS_LINKER_FLAGS_ADD="-Wl,--gc-sections -Wl,--as-needed" \
+         -DHITLS_LINKER_FLAGS_DEL="-Wl,--build-id=none"
 
 # Modify the build type (CMAKE will automatically add corresponding compile options, e.g., -g for Debug mode, -O3 for Release mode, etc.)
 cmake .. -DCMAKE_BUILD_TYPE=Debug/Release/RelWithDebInfo/MinSizeRel

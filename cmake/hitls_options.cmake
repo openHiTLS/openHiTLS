@@ -52,6 +52,10 @@ set(HITLS_COMPILE_CONFIG_FILE "" CACHE STRING "Compile and link options file (ab
 set(HITLS_COMPILE_OPTIONS     "" CACHE STRING "Compile options applied to all HiTLS targets (via add_compile_options).")
 set(HITLS_SHARED_LINKER_FLAGS "" CACHE STRING "Linker flags applied to dynamic libraries via target_link_options.")
 set(HITLS_EXE_LINKER_FLAGS    "" CACHE STRING "Linker flags applied to executable targets via target_link_options.")
+set(HITLS_COMPILE_OPTIONS_ADD   "" CACHE STRING "Space-separated compile options to append.")
+set(HITLS_COMPILE_OPTIONS_DEL   "" CACHE STRING "Space-separated compile options to remove.")
+set(HITLS_LINKER_FLAGS_ADD      "" CACHE STRING "Space-separated link flags to append to shared libraries and executables.")
+set(HITLS_LINKER_FLAGS_DEL      "" CACHE STRING "Space-separated link flags to remove from shared libraries and executables.")
 
 # Platform options
 set(HITLS_PLATFORM_ENDIAN   "" CACHE STRING "Endianness of the target platform (little|big). Auto-detected if not set.")

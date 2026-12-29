@@ -205,14 +205,25 @@ if(HITLS_COMPILE_CONFIG_FILE)
     endif()
 endif()
 
-# Allow users to add or remove compile options via cache variables.
-set(_HITLS_COMPILE_OPTIONS_DEL "" CACHE STRING "Compile options to remove from defaults (optional)")
-if(_HITLS_COMPILE_OPTIONS_DEL)
-    separate_arguments(_hitls_compile_options_del_list UNIX_COMMAND "${_HITLS_COMPILE_OPTIONS_DEL}")
-    list(REMOVE_ITEM HITLS_COMPILE_OPTIONS ${_hitls_compile_options_del_list})
-    set(HITLS_COMPILE_OPTIONS "${HITLS_COMPILE_OPTIONS}" CACHE STRING
-        "Compile options applied to all HiTLS targets (via add_compile_options).")
-endif()
+# Adjust the effective lists without changing the cached base options.
+function(hitls_adjust_options action option)
+    if("${${option}}" STREQUAL "")
+        return()
+    endif()
+    if("${${option}}" MATCHES ";")
+        message(FATAL_ERROR "${option} expects space-separated options.")
+    endif()
+    separate_arguments(_options NATIVE_COMMAND "${${option}}")
+    foreach(_flags IN LISTS ARGN)
+        list(${action} ${_flags} ${_options})
+        set(${_flags} "${${_flags}}" PARENT_SCOPE)
+    endforeach()
+endfunction()
+
+hitls_adjust_options(APPEND HITLS_COMPILE_OPTIONS_ADD HITLS_COMPILE_OPTIONS)
+hitls_adjust_options(APPEND HITLS_LINKER_FLAGS_ADD HITLS_SHARED_LINKER_FLAGS HITLS_EXE_LINKER_FLAGS)
+hitls_adjust_options(REMOVE_ITEM HITLS_COMPILE_OPTIONS_DEL HITLS_COMPILE_OPTIONS)
+hitls_adjust_options(REMOVE_ITEM HITLS_LINKER_FLAGS_DEL HITLS_SHARED_LINKER_FLAGS HITLS_EXE_LINKER_FLAGS)
 
 # Apply global compile options
 add_compile_options(${HITLS_COMPILE_OPTIONS})

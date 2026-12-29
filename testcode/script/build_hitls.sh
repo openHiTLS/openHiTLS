@@ -202,13 +202,13 @@ build_hitls_code()
     if [[ "$(uname)" = "Darwin" ]]; then
         cmake .. ${cmake_toolchain_option} "${sdv_defaults[@]}" ${feature_options} \
                 -DCMAKE_C_FLAGS="${add_options}" \
-                -D_HITLS_COMPILE_OPTIONS_DEL="${del_options}" \
+                -DHITLS_COMPILE_OPTIONS_DEL="${del_options}" \
                 -DCMAKE_SHARED_LINKER_FLAGS="${add_link_flags} -flat_namespace -undefined dynamic_lookup -Wl,-interposable" \
                 -DCMAKE_EXE_LINKER_FLAGS="${add_link_flags} -flat_namespace -undefined dynamic_lookup"
     else
         cmake .. ${cmake_toolchain_option} "${sdv_defaults[@]}" ${feature_options} \
                 -DCMAKE_C_FLAGS="${add_options}" \
-                -D_HITLS_COMPILE_OPTIONS_DEL="${del_options}" \
+                -DHITLS_COMPILE_OPTIONS_DEL="${del_options}" \
                 -DCMAKE_SHARED_LINKER_FLAGS="${add_link_flags}" \
                 -DCMAKE_EXE_LINKER_FLAGS="${add_link_flags}"
     fi
@@ -239,7 +239,7 @@ build_hitls_provider()
     echo "Building provider with config: ${config_file}"
     cmake .. ${cmake_toolchain_option} -DCMAKE_SKIP_RPATH=TRUE -DCMAKE_INSTALL_PREFIX=../output/${subdir}/${get_arch} \
             -C ${config_file} \
-            -D_HITLS_COMPILE_OPTIONS_DEL="${del_options}" \
+            -DHITLS_COMPILE_OPTIONS_DEL="${del_options}" \
             -DCMAKE_C_FLAGS="${add_options}" \
             -DHITLS_BUNDLE_LIB=ON \
             ${feature_options}

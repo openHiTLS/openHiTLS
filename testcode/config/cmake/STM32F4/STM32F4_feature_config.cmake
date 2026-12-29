@@ -72,7 +72,7 @@ set(CMAKE_ASM_FLAGS
     CACHE STRING "Additional compile options" FORCE
 )
 
-set(_HITLS_COMPILE_OPTIONS_DEL
+set(HITLS_COMPILE_OPTIONS_DEL
     "-Werror -fPIC"
     CACHE STRING "Compile options to remove from defaults (optional)" FORCE
 )
