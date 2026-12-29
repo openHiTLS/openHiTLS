@@ -171,6 +171,23 @@ static bool IsHsRecvState(HITLS_HandshakeState state)
     return false;
 }
 
+int32_t HS_FlushPending(TLS_Ctx *ctx, bool closeNotify)
+{
+    if (ctx->hsCtx == NULL || !IsHsSendState(ctx->hsCtx->state)) {
+        BSL_ERR_PUSH_ERROR(HITLS_MSG_HANDLE_STATE_ILLEGAL);
+        return HITLS_MSG_HANDLE_STATE_ILLEGAL;
+    }
+    int32_t ret = HS_SendMsgProcess(ctx);
+    if (ret != HITLS_SUCCESS) {
+        return ret;
+    }
+    /* In TLS 1.2, Finished must immediately follow ChangeCipherSpec. */
+    if (closeNotify && !IS_TLS13_FAMILY_CTX(ctx) && ctx->hsCtx->state == TRY_SEND_FINISH) {
+        return HS_SendMsgProcess(ctx);
+    }
+    return HITLS_SUCCESS;
+}
+
 int32_t HS_DoHandshake(TLS_Ctx *ctx)
 {
     int32_t ret = HITLS_SUCCESS;

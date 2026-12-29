@@ -36,3 +36,60 @@ SDV_HiTLS_WriteMode_TC011:
 
 SDV_HiTLS_WriteMode_TC012
 SDV_HiTLS_WriteMode_TC012:
+
+SDV_HiTLS_WriteMode_TC013 server partial write
+SDV_HiTLS_WriteMode_TC013:0:0:0
+
+SDV_HiTLS_WriteMode_TC013 client partial write
+SDV_HiTLS_WriteMode_TC013:1:0:0
+
+SDV_HiTLS_WriteMode_TC013 server full write
+SDV_HiTLS_WriteMode_TC013:0:1:0
+
+SDV_HiTLS_WriteMode_TC013 client full write
+SDV_HiTLS_WriteMode_TC013:1:1:0
+
+SDV_HiTLS_WriteMode_TC013 reject explicit flush during local KeyUpdate
+SDV_HiTLS_WriteMode_TC013:0:0:1
+
+SDV_HiTLS_WriteMode_TC013 local client KeyUpdate
+SDV_HiTLS_WriteMode_TC013:1:1:1
+
+SDV_HiTLS_WriteMode_TC013 automatic server KeyUpdate
+SDV_HiTLS_WriteMode_TC013:0:1:2
+
+SDV_HiTLS_WriteMode_TC013 automatic client KeyUpdate
+SDV_HiTLS_WriteMode_TC013:1:0:2
+
+SDV_HiTLS_WriteMode_TC013 automatic KeyUpdate with Flight enabled
+SDV_HiTLS_WriteMode_TC013:0:0:3
+
+SDV_HiTLS_WriteMode_TC013 close during a pending KeyUpdate response
+SDV_HiTLS_WriteMode_TC013:0:0:4
+
+SDV_HiTLS_WriteMode_TC014 server request
+SDV_HiTLS_WriteMode_TC014:0
+
+SDV_HiTLS_WriteMode_TC014 client response
+SDV_HiTLS_WriteMode_TC014:1
+
+SDV_HiTLS_WriteMode_TC015 full write during renegotiation
+SDV_HiTLS_WriteMode_TC015:
+
+SDV_HiTLS_WriteMode_TC016 close during ChangeCipherSpec
+SDV_HiTLS_WriteMode_TC016:
+
+SDV_HiTLS_WriteMode_TC017 partial write retry after no_renegotiation
+SDV_HiTLS_WriteMode_TC017:0:0
+
+SDV_HiTLS_WriteMode_TC017 full write retry after no_renegotiation
+SDV_HiTLS_WriteMode_TC017:1:0
+
+SDV_HiTLS_WriteMode_TC017 explicit flush after no_renegotiation
+SDV_HiTLS_WriteMode_TC017:0:1
+
+SDV_HiTLS_WriteMode_TC018 partial write retry after a lower record size limit
+SDV_HiTLS_WriteMode_TC018:0
+
+SDV_HiTLS_WriteMode_TC018 full write retry after a lower record size limit
+SDV_HiTLS_WriteMode_TC018:1

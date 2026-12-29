@@ -185,7 +185,7 @@ static int32_t WriteEventInRenegotiationState(HITLS_Ctx *ctx, const uint8_t *dat
 {
 #ifdef HITLS_TLS_FEATURE_RENEGOTIATION
     int32_t ret;
-    if (ctx->recCtx->pendingData != NULL) {
+    if (ctx->recCtx->pendingData != NULL && !ctx->recCtx->appSubmitted) {
         // Send the app data first.
         return WriteEventInTransportingState(ctx, data, dataLen, writeLen);
     }

@@ -48,7 +48,8 @@ static int32_t UIO_Init(TLS_Ctx *ctx)
         return HITLS_SUCCESS;
     }
 #endif
-    if (ctx->bUio != NULL) {
+    /* A post-handshake KeyUpdate can start during an application write. Keep the original UIO. */
+    if (ctx->bUio != NULL || (ctx->state != CM_STATE_IDLE && IS_TLS13_FAMILY_CTX(ctx))) {
         return HITLS_SUCCESS;
     }
     int32_t ret = HITLS_SUCCESS;

@@ -127,7 +127,8 @@ static int32_t CloseEventInRenegotiationState(HITLS_Ctx *ctx)
         ALERT_Send(ctx, ALERT_LEVEL_WARNING, ALERT_CLOSE_NOTIFY);
         int32_t ret = ALERT_Flush(ctx);
         if (ret != HITLS_SUCCESS) {
-            ChangeConnState(ctx, CM_STATE_ALERTED);
+            bool retry = ret == HITLS_REC_NORMAL_IO_BUSY && IS_SUPPORT_STREAM(ctx->config.tlsConfig.originVersionMask);
+            ChangeConnState(ctx, retry ? CM_STATE_ALERTING : CM_STATE_ALERTED);
             return RETURN_ERROR_NUMBER_PROCESS(ret, BINLOG_ID16528, "ALERT_Flush fail");
         }
         ctx->shutdownState |= HITLS_SENT_SHUTDOWN;
@@ -175,7 +176,8 @@ static int32_t CloseEventInHandshakingState(HITLS_Ctx *ctx)
         ALERT_Send(ctx, ALERT_LEVEL_WARNING, ALERT_CLOSE_NOTIFY);
         int32_t ret = ALERT_Flush(ctx);
         if (ret != HITLS_SUCCESS) {
-            ChangeConnState(ctx, CM_STATE_ALERTED);
+            bool retry = ret == HITLS_REC_NORMAL_IO_BUSY && IS_SUPPORT_STREAM(ctx->config.tlsConfig.originVersionMask);
+            ChangeConnState(ctx, retry ? CM_STATE_ALERTING : CM_STATE_ALERTED);
             return RETURN_ERROR_NUMBER_PROCESS(ret, BINLOG_ID16463, "ALERT_Flush fail");
         }
         ctx->shutdownState |= HITLS_SENT_SHUTDOWN;

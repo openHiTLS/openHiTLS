@@ -105,6 +105,7 @@ int32_t CONN_Init(TLS_Ctx *ctx)
     ctx->method.isRecvCCS = CCS_IsRecv;
     ctx->method.sendCCS = CCS_Send;
     ctx->method.ctrlCCS = CCS_Ctrl;
+    ctx->method.flushHandshake = HS_FlushPending;
     ctx->method.sendAlert = ALERT_Send;
 #ifdef HITLS_TLS_PROTO_DFX_ALERT_NUMBER
     ctx->method.clearAlert = ALERT_ClearWarnCount;

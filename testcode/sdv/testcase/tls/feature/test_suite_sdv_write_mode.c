@@ -1023,3 +1023,421 @@ EXIT:
     FRAME_FreeLink(server2);
 }
 /* END_CASE */
+
+/* @
+* @test SDV_HiTLS_WriteMode_TC013
+* @precon TLS 1.3
+* @brief Retry an application write across a peer, local or automatic KeyUpdate.
+* @expect The peer receives the pending record once, then KeyUpdate and application data or close_notify.
+@ */
+/* BEGIN_CASE */
+void SDV_HiTLS_WriteMode_TC013(int clientWrites, int fullWrite, int trigger)
+{
+#if !defined(HITLS_TLS_PROTO_TLS13) || !defined(HITLS_TLS_FEATURE_KEY_UPDATE)
+    SKIP_TEST();
+#else
+    enum { PEER_REQUEST, LOCAL_REQUEST, AUTO_UPDATE, AUTO_UPDATE_WITH_FLIGHT, CLOSE_AFTER_UPDATE };
+    bool autoUpdate = trigger == AUTO_UPDATE || trigger == AUTO_UPDATE_WITH_FLIGHT;
+#ifndef HITLS_TLS_SUITE_AES_128_GCM_SHA256
+    if (autoUpdate) {
+        SKIP_TEST();
+    }
+#endif
+#ifndef HITLS_TLS_FEATURE_FLIGHT
+    if (trigger == AUTO_UPDATE_WITH_FLIGHT) {
+        SKIP_TEST();
+    }
+#endif
+    FRAME_LinkObj *client = NULL;
+    FRAME_LinkObj *server = NULL;
+    FRAME_Init();
+    HITLS_Config *config = HITLS_CFG_NewTLS13Config();
+    ASSERT_TRUE(config != NULL);
+    if (autoUpdate) {
+        uint16_t suite = HITLS_AES_128_GCM_SHA256;
+        ASSERT_EQ(HITLS_CFG_SetCipherSuites(config, &suite, 1), HITLS_SUCCESS);
+    }
+    if (fullWrite) {
+        ASSERT_EQ(HITLS_CFG_ClearModeSupport(config, HITLS_MODE_ENABLE_PARTIAL_WRITE), HITLS_SUCCESS);
+    }
+    client = FRAME_CreateLink(config, BSL_UIO_TCP);
+    server = FRAME_CreateLink(config, BSL_UIO_TCP);
+    ASSERT_TRUE(client != NULL && server != NULL);
+    ASSERT_EQ(FRAME_CreateConnection(client, server, true, HS_STATE_BUTT), HITLS_SUCCESS);
+
+    FRAME_LinkObj *writer = clientWrites ? client : server;
+    FRAME_LinkObj *peer = clientWrites ? server : client;
+    uint8_t data[REC_MAX_PLAIN_TEXT_LENGTH + 1] = {0};
+    uint8_t buf[REC_MAX_PLAIN_TEXT_LENGTH] = {0};
+    uint32_t len = 0;
+    uint32_t size = fullWrite ? sizeof(data) : sizeof(buf);
+    data[sizeof(buf)] = 1;
+    ASSERT_EQ(HITLS_Write(writer->ssl, data, 1, &len), HITLS_SUCCESS);
+#ifdef HITLS_TLS_FEATURE_FLIGHT
+    if (trigger == AUTO_UPDATE_WITH_FLIGHT) {
+        ASSERT_EQ(HITLS_SetFlightTransmitSwitch(writer->ssl, true), HITLS_SUCCESS);
+        size = 1;
+    }
+#endif
+    if (autoUpdate) {
+#ifdef HITLS_TLS_FEATURE_MODE_RELEASE_BUFFERS
+        ASSERT_EQ(HITLS_SetModeSupport(writer->ssl, HITLS_MODE_RELEASE_BUFFERS), HITLS_SUCCESS);
+#endif
+        ASSERT_EQ(HITLS_SetAutoKeyUpdateSupport(writer->ssl, true), HITLS_SUCCESS);
+        RecConnSetSeqNum(writer->ssl->recCtx->writeStates.currentState, REC_MAX_AES_GCM_ENCRYPTION_LIMIT - 1);
+    }
+    ASSERT_EQ(HITLS_Write(writer->ssl, data, size, &len), HITLS_REC_NORMAL_IO_BUSY);
+    ASSERT_EQ(len, 0);
+    ASSERT_EQ(FRAME_TrasferMsgBetweenLink(writer, peer), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_Read(peer->ssl, buf, sizeof(buf), &len), HITLS_SUCCESS);
+    if (autoUpdate) {
+        RecConnSetSeqNum(peer->ssl->recCtx->readStates.currentState, REC_MAX_AES_GCM_ENCRYPTION_LIMIT - 1);
+    } else if (trigger == LOCAL_REQUEST) {
+        ASSERT_EQ(HITLS_KeyUpdate(writer->ssl, HITLS_UPDATE_NOT_REQUESTED), HITLS_SUCCESS);
+    } else {
+        ASSERT_EQ(HITLS_KeyUpdate(peer->ssl, HITLS_UPDATE_REQUESTED), HITLS_SUCCESS);
+        ASSERT_EQ(HITLS_DoHandShake(peer->ssl), HITLS_SUCCESS);
+        ASSERT_EQ(FRAME_TrasferMsgBetweenLink(peer, writer), HITLS_SUCCESS);
+        ASSERT_EQ(HITLS_Read(writer->ssl, buf, sizeof(buf), &len), HITLS_REC_NORMAL_IO_BUSY);
+    }
+
+    /* The pending record fills the link, blocking KeyUpdate even with Flight enabled. */
+    ASSERT_EQ(HITLS_Write(writer->ssl, data, size, &len), HITLS_REC_NORMAL_IO_BUSY);
+    ASSERT_EQ(len, 0);
+    ASSERT_EQ(FRAME_TrasferMsgBetweenLink(writer, peer), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_Read(peer->ssl, buf, sizeof(buf), &len), HITLS_SUCCESS);
+    ASSERT_COMPARE("pending record", data, fullWrite ? sizeof(buf) : size, buf, len);
+    if (trigger == CLOSE_AFTER_UPDATE) {
+        ASSERT_EQ(HITLS_Close(writer->ssl), HITLS_REC_NORMAL_IO_BUSY);
+        ASSERT_EQ(FRAME_TrasferMsgBetweenLink(writer, peer), HITLS_SUCCESS);
+        ASSERT_EQ(HITLS_Read(peer->ssl, buf, sizeof(buf), &len), HITLS_REC_NORMAL_RECV_BUF_EMPTY);
+        ASSERT_EQ(HITLS_Close(writer->ssl), HITLS_SUCCESS);
+        ASSERT_EQ(FRAME_TrasferMsgBetweenLink(writer, peer), HITLS_SUCCESS);
+        ASSERT_EQ(HITLS_Read(peer->ssl, buf, sizeof(buf), &len), HITLS_CM_LINK_CLOSED);
+        goto EXIT;
+    }
+    if (trigger == LOCAL_REQUEST && !fullWrite) {
+        ASSERT_EQ(HITLS_Flush(writer->ssl), HITLS_MSG_HANDLE_STATE_ILLEGAL);
+    }
+    int32_t expected = fullWrite ? HITLS_REC_NORMAL_IO_BUSY : HITLS_SUCCESS;
+    ASSERT_EQ(HITLS_Write(writer->ssl, data, size, &len), expected);
+    ASSERT_EQ(len, fullWrite ? 0 : size);
+    ASSERT_EQ(FRAME_TrasferMsgBetweenLink(writer, peer), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_Read(peer->ssl, buf, sizeof(buf), &len), HITLS_REC_NORMAL_RECV_BUF_EMPTY);
+    ASSERT_TRUE(!peer->ssl->isWaitKeyUpdate);
+    ASSERT_EQ(RecConnGetSeqNum(peer->ssl->recCtx->readStates.currentState), 0);
+    uint32_t offset = fullWrite ? 0 : sizeof(buf);
+    ASSERT_EQ(HITLS_Write(writer->ssl, data + offset, sizeof(data) - offset, &len), HITLS_SUCCESS);
+    ASSERT_EQ(len, sizeof(data) - offset);
+    ASSERT_EQ(FRAME_TrasferMsgBetweenLink(writer, peer), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_Read(peer->ssl, buf, sizeof(buf), &len), HITLS_SUCCESS);
+    ASSERT_COMPARE("next record", data + sizeof(buf), 1, buf, len);
+EXIT:
+    HITLS_CFG_FreeConfig(config);
+    FRAME_FreeLink(client);
+    FRAME_FreeLink(server);
+#endif
+}
+/* END_CASE */
+
+/* @
+* @test SDV_HiTLS_WriteMode_TC014
+* @precon TLS 1.3 with post-handshake authentication
+* @brief Complete a pending application write while sending the request or the response.
+* @expect Authentication completes and neither application record is duplicated.
+@ */
+/* BEGIN_CASE */
+void SDV_HiTLS_WriteMode_TC014(int clientWrites)
+{
+#if !defined(HITLS_TLS_PROTO_TLS13) || !defined(HITLS_TLS_FEATURE_PHA) || \
+    !defined(HITLS_TLS_FEATURE_CERT_MODE_CLIENT_VERIFY)
+    SKIP_TEST();
+#else
+    FRAME_LinkObj *client = NULL;
+    FRAME_LinkObj *server = NULL;
+    FRAME_Init();
+    HITLS_Config *config = HITLS_CFG_NewTLS13Config();
+    ASSERT_TRUE(config != NULL);
+    ASSERT_EQ(HITLS_CFG_SetClientVerifySupport(config, true), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_CFG_SetPostHandshakeAuthSupport(config, true), HITLS_SUCCESS);
+#ifdef HITLS_TLS_FEATURE_SESSION_TICKET
+    ASSERT_EQ(HITLS_CFG_SetTicketNums(config, 0), HITLS_SUCCESS);
+#endif
+    client = FRAME_CreateLink(config, BSL_UIO_TCP);
+    server = FRAME_CreateLink(config, BSL_UIO_TCP);
+    ASSERT_TRUE(client != NULL && server != NULL);
+    ASSERT_EQ(FRAME_CreateConnection(client, server, true, HS_STATE_BUTT), HITLS_SUCCESS);
+
+    FRAME_LinkObj *writer = clientWrites ? client : server;
+    FRAME_LinkObj *peer = clientWrites ? server : client;
+    uint8_t data[] = {1, 2, 3};
+    uint8_t buf[16] = {0};
+    uint32_t len = 0;
+    ASSERT_EQ(HITLS_Write(writer->ssl, data, 1, &len), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_Write(writer->ssl, data + 1, 1, &len), HITLS_REC_NORMAL_IO_BUSY);
+    ASSERT_EQ(FRAME_TrasferMsgBetweenLink(writer, peer), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_Read(peer->ssl, buf, sizeof(buf), &len), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_VerifyClientPostHandshake(server->ssl), HITLS_SUCCESS);
+    if (clientWrites) {
+        ASSERT_EQ(HITLS_Accept(server->ssl), HITLS_SUCCESS);
+        ASSERT_EQ(FRAME_TrasferMsgBetweenLink(server, client), HITLS_SUCCESS);
+        ASSERT_EQ(HITLS_Read(client->ssl, buf, sizeof(buf), &len), HITLS_REC_NORMAL_IO_BUSY);
+    } else {
+        ASSERT_EQ(HITLS_Accept(server->ssl), HITLS_REC_NORMAL_IO_BUSY);
+    }
+    ASSERT_EQ(FRAME_TrasferMsgBetweenLink(writer, peer), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_Read(peer->ssl, buf, sizeof(buf), &len), HITLS_SUCCESS);
+    ASSERT_COMPARE("pending record", data + 1, 1, buf, len);
+    if (!clientWrites) {
+        ASSERT_EQ(HITLS_Accept(server->ssl), HITLS_SUCCESS);
+        ASSERT_EQ(FRAME_TrasferMsgBetweenLink(server, client), HITLS_SUCCESS);
+    }
+    for (uint32_t i = 0; i < 3; i++) {
+        int32_t expected = i == 2 ? HITLS_REC_NORMAL_RECV_BUF_EMPTY : HITLS_REC_NORMAL_IO_BUSY;
+        ASSERT_EQ(HITLS_Read(client->ssl, buf, sizeof(buf), &len), expected);
+        ASSERT_EQ(FRAME_TrasferMsgBetweenLink(client, server), HITLS_SUCCESS);
+        ASSERT_EQ(HITLS_Read(server->ssl, buf, sizeof(buf), &len), HITLS_REC_NORMAL_RECV_BUF_EMPTY);
+    }
+    ASSERT_EQ(server->ssl->phaState, PHA_EXTENSION);
+    if (clientWrites) {
+        ASSERT_EQ(HITLS_Write(writer->ssl, data + 1, 1, &len), HITLS_SUCCESS);
+        ASSERT_EQ(len, 1);
+    } else {
+        ASSERT_EQ(HITLS_Flush(writer->ssl), HITLS_SUCCESS);
+    }
+    ASSERT_EQ(HITLS_Write(writer->ssl, data + 2, 1, &len), HITLS_SUCCESS);
+    ASSERT_EQ(FRAME_TrasferMsgBetweenLink(writer, peer), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_Read(peer->ssl, buf, sizeof(buf), &len), HITLS_SUCCESS);
+    ASSERT_COMPARE("next record", data + 2, 1, buf, len);
+EXIT:
+    HITLS_CFG_FreeConfig(config);
+    FRAME_FreeLink(client);
+    FRAME_FreeLink(server);
+#endif
+}
+/* END_CASE */
+
+/* @
+* @test SDV_HiTLS_WriteMode_TC015
+* @precon TLS 1.2 with renegotiation and full writes.
+* @brief Retry a two-record write while HelloRequest is pending.
+* @expect The write reports all bytes only after both records have been sent.
+@ */
+/* BEGIN_CASE */
+void SDV_HiTLS_WriteMode_TC015(void)
+{
+#if !defined(HITLS_TLS_PROTO_TLS12) || !defined(HITLS_TLS_FEATURE_RENEGOTIATION)
+    SKIP_TEST();
+#else
+    FRAME_LinkObj *client = NULL;
+    FRAME_LinkObj *server = NULL;
+    FRAME_Init();
+    HITLS_Config *config = HITLS_CFG_NewTLS12Config();
+    ASSERT_TRUE(config != NULL);
+    ASSERT_EQ(HITLS_CFG_SetRenegotiationSupport(config, true), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_CFG_ClearModeSupport(config, HITLS_MODE_ENABLE_PARTIAL_WRITE), HITLS_SUCCESS);
+    client = FRAME_CreateLink(config, BSL_UIO_TCP);
+    server = FRAME_CreateLink(config, BSL_UIO_TCP);
+    ASSERT_TRUE(client != NULL && server != NULL);
+    ASSERT_EQ(FRAME_CreateConnection(client, server, true, HS_STATE_BUTT), HITLS_SUCCESS);
+
+    uint8_t data[REC_MAX_PLAIN_TEXT_LENGTH + 1] = {0};
+    uint8_t buf[REC_MAX_PLAIN_TEXT_LENGTH] = {0};
+    uint32_t len = 0;
+    data[sizeof(buf)] = 1;
+    ASSERT_EQ(HITLS_Write(server->ssl, data, 1, &len), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_Write(server->ssl, data, sizeof(data), &len), HITLS_REC_NORMAL_IO_BUSY);
+    ASSERT_EQ(FRAME_TrasferMsgBetweenLink(server, client), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_Read(client->ssl, buf, sizeof(buf), &len), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_Renegotiate(server->ssl), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_DoHandShake(server->ssl), HITLS_REC_NORMAL_IO_BUSY);
+    ASSERT_EQ(FRAME_TrasferMsgBetweenLink(server, client), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_Read(client->ssl, buf, sizeof(buf), &len), HITLS_SUCCESS);
+    ASSERT_EQ(len, sizeof(buf));
+
+    ASSERT_EQ(HITLS_Write(server->ssl, data, sizeof(data), &len), HITLS_REC_NORMAL_IO_BUSY);
+    ASSERT_EQ(len, 0);
+    ASSERT_EQ(FRAME_TrasferMsgBetweenLink(server, client), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_Read(client->ssl, buf, sizeof(buf), &len), HITLS_REC_NORMAL_RECV_BUF_EMPTY);
+    ASSERT_EQ(HITLS_Write(server->ssl, data, sizeof(data), &len), HITLS_SUCCESS);
+    ASSERT_EQ(len, sizeof(data));
+    ASSERT_EQ(FRAME_TrasferMsgBetweenLink(server, client), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_Read(client->ssl, buf, sizeof(buf), &len), HITLS_SUCCESS);
+    ASSERT_EQ(len, 1);
+    ASSERT_EQ(buf[0], 1);
+EXIT:
+    HITLS_CFG_FreeConfig(config);
+    FRAME_FreeLink(client);
+    FRAME_FreeLink(server);
+#endif
+}
+/* END_CASE */
+
+/* @
+* @test SDV_HiTLS_WriteMode_TC016
+* @precon TLS 1.2
+* @brief Close while ChangeCipherSpec is blocked behind ClientKeyExchange.
+* @expect Finished precedes close_notify.
+@ */
+/* BEGIN_CASE */
+void SDV_HiTLS_WriteMode_TC016(void)
+{
+#ifndef HITLS_TLS_PROTO_TLS12
+    SKIP_TEST();
+#else
+    FRAME_LinkObj *client = NULL;
+    FRAME_LinkObj *server = NULL;
+    FRAME_Init();
+    HITLS_Config *config = HITLS_CFG_NewTLS12Config();
+    ASSERT_TRUE(config != NULL);
+    client = FRAME_CreateLink(config, BSL_UIO_TCP);
+    server = FRAME_CreateLink(config, BSL_UIO_TCP);
+    ASSERT_TRUE(client != NULL && server != NULL);
+    ASSERT_EQ(FRAME_CreateConnection(client, server, true, TRY_SEND_CLIENT_KEY_EXCHANGE), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_Connect(client->ssl), HITLS_REC_NORMAL_IO_BUSY);
+    ASSERT_EQ(client->ssl->hsCtx->state, TRY_SEND_CHANGE_CIPHER_SPEC);
+    ASSERT_EQ(FRAME_TrasferMsgBetweenLink(client, server), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_Accept(server->ssl), HITLS_REC_NORMAL_RECV_BUF_EMPTY);
+
+    FrameUioUserData *io = BSL_UIO_GetUserData(client->io);
+    ASSERT_EQ(HITLS_Close(client->ssl), HITLS_REC_NORMAL_IO_BUSY);
+    ASSERT_EQ(io->sndMsg.msg[0], REC_TYPE_CHANGE_CIPHER_SPEC);
+    ASSERT_EQ(FRAME_TrasferMsgBetweenLink(client, server), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_Accept(server->ssl), HITLS_REC_NORMAL_RECV_BUF_EMPTY);
+    ASSERT_EQ(HITLS_Close(client->ssl), HITLS_REC_NORMAL_IO_BUSY);
+    ASSERT_EQ(io->sndMsg.msg[0], REC_TYPE_HANDSHAKE);
+    ASSERT_EQ(FRAME_TrasferMsgBetweenLink(client, server), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_Close(client->ssl), HITLS_SUCCESS);
+    ASSERT_EQ(io->sndMsg.msg[0], REC_TYPE_ALERT);
+EXIT:
+    HITLS_CFG_FreeConfig(config);
+    FRAME_FreeLink(client);
+    FRAME_FreeLink(server);
+#endif
+}
+/* END_CASE */
+
+/* @
+* @test SDV_HiTLS_WriteMode_TC017
+* @precon TLS 1.2 with renegotiation disabled on the client.
+* @brief Complete a blocked write after sending a no_renegotiation warning.
+* @expect The server receives each application byte exactly once.
+@ */
+/* BEGIN_CASE */
+void SDV_HiTLS_WriteMode_TC017(int fullWrite, int flush)
+{
+#ifndef HITLS_TLS_PROTO_TLS12
+    SKIP_TEST();
+#else
+    FRAME_LinkObj *client = NULL;
+    FRAME_LinkObj *server = NULL;
+    FRAME_Init();
+    HITLS_Config *config = HITLS_CFG_NewTLS12Config();
+    ASSERT_TRUE(config != NULL);
+    if (fullWrite) {
+        ASSERT_EQ(HITLS_CFG_ClearModeSupport(config, HITLS_MODE_ENABLE_PARTIAL_WRITE), HITLS_SUCCESS);
+    }
+    client = FRAME_CreateLink(config, BSL_UIO_TCP);
+    server = FRAME_CreateLink(config, BSL_UIO_TCP);
+    ASSERT_TRUE(client != NULL && server != NULL);
+    ASSERT_EQ(FRAME_CreateConnection(client, server, true, HS_STATE_BUTT), HITLS_SUCCESS);
+
+    uint8_t data[] = {1, 2, 3};
+    uint8_t buf[16] = {0};
+    uint32_t len = 0;
+    ASSERT_EQ(HITLS_Write(client->ssl, data, 1, &len), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_Write(client->ssl, data + 1, 1, &len), HITLS_REC_NORMAL_IO_BUSY);
+    ASSERT_EQ(len, 0);
+    ASSERT_EQ(FRAME_TrasferMsgBetweenLink(client, server), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_Read(server->ssl, buf, sizeof(buf), &len), HITLS_SUCCESS);
+    ASSERT_COMPARE("first record", data, 1, buf, len);
+
+    uint8_t helloRequest[HS_MSG_HEADER_SIZE] = {HELLO_REQUEST};
+    ASSERT_EQ(REC_Write(server->ssl, REC_TYPE_HANDSHAKE, helloRequest, sizeof(helloRequest)), HITLS_SUCCESS);
+    ASSERT_EQ(FRAME_TrasferMsgBetweenLink(server, client), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_Read(client->ssl, buf, sizeof(buf), &len), HITLS_REC_NORMAL_IO_BUSY);
+    ASSERT_EQ(FRAME_TrasferMsgBetweenLink(client, server), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_Read(server->ssl, buf, sizeof(buf), &len), HITLS_SUCCESS);
+    ASSERT_COMPARE("pending record", data + 1, 1, buf, len);
+    ASSERT_EQ(HITLS_Read(client->ssl, buf, sizeof(buf), &len), HITLS_REC_NORMAL_RECV_BUF_EMPTY);
+    ASSERT_EQ(FRAME_TrasferMsgBetweenLink(client, server), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_Read(server->ssl, buf, sizeof(buf), &len), HITLS_REC_NORMAL_RECV_BUF_EMPTY);
+
+    if (flush) {
+        ASSERT_EQ(HITLS_Flush(client->ssl), HITLS_SUCCESS);
+    } else {
+        ASSERT_EQ(HITLS_Write(client->ssl, data + 1, 1, &len), HITLS_SUCCESS);
+        ASSERT_EQ(len, 1);
+    }
+    ASSERT_EQ(FRAME_TrasferMsgBetweenLink(client, server), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_Read(server->ssl, buf, sizeof(buf), &len), HITLS_REC_NORMAL_RECV_BUF_EMPTY);
+    ASSERT_EQ(HITLS_Write(client->ssl, data + 2, 1, &len), HITLS_SUCCESS);
+    ASSERT_EQ(FRAME_TrasferMsgBetweenLink(client, server), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_Read(server->ssl, buf, sizeof(buf), &len), HITLS_SUCCESS);
+    ASSERT_COMPARE("next record", data + 2, 1, buf, len);
+EXIT:
+    HITLS_CFG_FreeConfig(config);
+    FRAME_FreeLink(client);
+    FRAME_FreeLink(server);
+#endif
+}
+/* END_CASE */
+
+/* @
+* @test SDV_HiTLS_WriteMode_TC018
+* @precon TLS 1.2 with renegotiation and record_size_limit.
+* @brief Retry a write completed by the handshake before the peer reduced its record size limit.
+* @expect The retry reports the original length without sending another record.
+@ */
+/* BEGIN_CASE */
+void SDV_HiTLS_WriteMode_TC018(int fullWrite)
+{
+#if !defined(HITLS_TLS_PROTO_TLS12) || !defined(HITLS_TLS_FEATURE_RENEGOTIATION) || \
+    !defined(HITLS_TLS_FEATURE_RECORD_SIZE_LIMIT)
+    (void)fullWrite;
+    SKIP_TEST();
+#else
+    FRAME_LinkObj *client = NULL;
+    FRAME_LinkObj *server = NULL;
+    FRAME_Init();
+    HITLS_Config *config = HITLS_CFG_NewTLS12Config();
+    ASSERT_TRUE(config != NULL);
+    ASSERT_EQ(HITLS_CFG_SetRenegotiationSupport(config, true), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_CFG_SetRecordSizeLimit(config, 5000), HITLS_SUCCESS);
+    if (fullWrite) {
+        ASSERT_EQ(HITLS_CFG_ClearModeSupport(config, HITLS_MODE_ENABLE_PARTIAL_WRITE), HITLS_SUCCESS);
+    }
+    client = FRAME_CreateLink(config, BSL_UIO_TCP);
+    server = FRAME_CreateLink(config, BSL_UIO_TCP);
+    ASSERT_TRUE(client != NULL && server != NULL);
+    ASSERT_EQ(FRAME_CreateConnection(client, server, true, HS_STATE_BUTT), HITLS_SUCCESS);
+
+    uint8_t data[4000] = {1};
+    uint8_t buf[sizeof(data)] = {0};
+    uint32_t len = 0;
+    ASSERT_EQ(HITLS_Write(server->ssl, data, 1, &len), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_Write(server->ssl, data, sizeof(data), &len), HITLS_REC_NORMAL_IO_BUSY);
+    ASSERT_EQ(len, 0);
+    ASSERT_EQ(FRAME_TrasferMsgBetweenLink(server, client), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_Read(client->ssl, buf, sizeof(buf), &len), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_SetRecordSizeLimit(client->ssl, 2000), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_Renegotiate(server->ssl), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_DoHandShake(server->ssl), HITLS_REC_NORMAL_IO_BUSY);
+    ASSERT_EQ(FRAME_TrasferMsgBetweenLink(server, client), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_Read(client->ssl, buf, sizeof(buf), &len), HITLS_SUCCESS);
+    ASSERT_COMPARE("pending record", data, sizeof(data), buf, len);
+
+    ASSERT_EQ(FRAME_CreateRenegotiationServer(server, client), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_GetMaxWriteSize(server->ssl, &len), HITLS_SUCCESS);
+    ASSERT_EQ(len, 2000);
+    ASSERT_EQ(HITLS_Write(server->ssl, data, sizeof(data), &len), HITLS_SUCCESS);
+    ASSERT_EQ(len, sizeof(data));
+    ASSERT_EQ(FRAME_TrasferMsgBetweenLink(server, client), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_Read(client->ssl, buf, sizeof(buf), &len), HITLS_REC_NORMAL_RECV_BUF_EMPTY);
+EXIT:
+    HITLS_CFG_FreeConfig(config);
+    FRAME_FreeLink(client);
+    FRAME_FreeLink(server);
+#endif
+}
+/* END_CASE */

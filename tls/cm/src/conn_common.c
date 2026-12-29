@@ -960,7 +960,11 @@ int32_t HITLS_Flush(HITLS_Ctx *ctx)
         return HITLS_CONFIG_UNSUPPORT;
     }
 #ifdef HITLS_TLS_PROTO_TLS
-    return REC_OutBufFlush(ctx);
+    if (IS_SUPPORT_STREAM(ctx->config.tlsConfig.originVersionMask) && GetConnState(ctx) != CM_STATE_TRANSPORTING) {
+        BSL_ERR_PUSH_ERROR(HITLS_MSG_HANDLE_STATE_ILLEGAL);
+        return HITLS_MSG_HANDLE_STATE_ILLEGAL;
+    }
+    return REC_OutBufFlush(ctx, false);
 #else
     return HITLS_SUCCESS;
 #endif

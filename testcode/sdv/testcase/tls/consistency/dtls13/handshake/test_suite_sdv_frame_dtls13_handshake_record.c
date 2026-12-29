@@ -3951,3 +3951,103 @@ EXIT:
     FRAME_FreeLink(server);
 }
 /* END_CASE */
+
+/** @
+* @test SDV_TLS_DTLS13_AUTO_KEY_UPDATE_TC054
+* @precon DTLS 1.3 with buffer release enabled
+* @brief Send application data across an automatic server KeyUpdate.
+* @expect The record at the limit uses the current epoch. The ACK advances the write epoch.
+@ */
+/* BEGIN_CASE */
+void SDV_TLS_DTLS13_AUTO_KEY_UPDATE_TC054(void)
+{
+#if !defined(HITLS_TLS_FEATURE_MODE_RELEASE_BUFFERS) || !defined(HITLS_TLS_FEATURE_KEY_UPDATE) || \
+    !defined(HITLS_TLS_SUITE_AES_128_GCM_SHA256)
+    SKIP_TEST();
+#else
+    FRAME_LinkObj *client = NULL;
+    FRAME_LinkObj *server = NULL;
+    uint16_t suite = HITLS_AES_128_GCM_SHA256;
+    FRAME_Init();
+    HITLS_Config *config = HITLS_CFG_NewDTLS13Config();
+    ASSERT_TRUE(config != NULL);
+    ASSERT_EQ(HITLS_CFG_SetCipherSuites(config, &suite, 1), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_CFG_SetTicketNums(config, 0), HITLS_SUCCESS);
+    client = FRAME_CreateLink(config, BSL_UIO_UDP);
+    server = FRAME_CreateLink(config, BSL_UIO_UDP);
+    ASSERT_TRUE(client != NULL && server != NULL);
+    ASSERT_EQ(FRAME_CreateConnection(client, server, true, HS_STATE_BUTT), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_SetModeSupport(server->ssl, HITLS_MODE_RELEASE_BUFFERS), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_SetAutoKeyUpdateSupport(server->ssl, true), HITLS_SUCCESS);
+
+    uint16_t epoch = server->ssl->recCtx->writeEpoch;
+    RecConnSetSeqNum(server->ssl->recCtx->writeStates.currentState, REC_MAX_AES_GCM_ENCRYPTION_LIMIT - 1);
+    RecConnSetSeqNum(client->ssl->recCtx->readStates.currentState, REC_MAX_AES_GCM_ENCRYPTION_LIMIT - 2);
+    ASSERT_EQ(Dtls13SendAppAndCheck(server, client, "before", epoch), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_Accept(server->ssl), HITLS_SUCCESS);
+    ASSERT_EQ(FRAME_TrasferMsgBetweenLink(server, client), HITLS_SUCCESS);
+    ASSERT_TRUE(Dtls13ReadRetIsDone(Dtls13ReadPostHandshake(client)));
+    ASSERT_EQ(server->ssl->recCtx->writeEpoch, epoch);
+    ASSERT_EQ(Dtls13ProcessKeyUpdateAck(client, server), HITLS_SUCCESS);
+    ASSERT_EQ(Dtls13SendAppAndCheck(server, client, "after", epoch + 1), HITLS_SUCCESS);
+EXIT:
+    HITLS_CFG_FreeConfig(config);
+    FRAME_FreeLink(client);
+    FRAME_FreeLink(server);
+#endif
+}
+/* END_CASE */
+
+/** @
+* @test SDV_TLS_DTLS13_AUTO_KEY_UPDATE_BUSY_TC055
+* @precon DTLS 1.3 with Flight and automatic KeyUpdate enabled.
+* @brief Retry an application write blocked at the KeyUpdate threshold.
+* @expect The peer receives only KeyUpdate before the ACK and the application data once afterwards.
+@ */
+/* BEGIN_CASE */
+void SDV_TLS_DTLS13_AUTO_KEY_UPDATE_BUSY_TC055(void)
+{
+#if !defined(HITLS_TLS_FEATURE_FLIGHT) || !defined(HITLS_TLS_FEATURE_KEY_UPDATE) || \
+    !defined(HITLS_TLS_SUITE_AES_128_GCM_SHA256)
+    SKIP_TEST();
+#else
+    FRAME_LinkObj *client = NULL;
+    FRAME_LinkObj *server = NULL;
+    uint16_t suite = HITLS_AES_128_GCM_SHA256;
+    const char *msg = "retry";
+    uint32_t writeLen = 0;
+    FRAME_Init();
+    HITLS_Config *config = HITLS_CFG_NewDTLS13Config();
+    ASSERT_TRUE(config != NULL);
+    ASSERT_EQ(HITLS_CFG_SetCipherSuites(config, &suite, 1), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_CFG_SetTicketNums(config, 0), HITLS_SUCCESS);
+    client = FRAME_CreateLink(config, BSL_UIO_UDP);
+    server = FRAME_CreateLink(config, BSL_UIO_UDP);
+    ASSERT_TRUE(client != NULL && server != NULL);
+    ASSERT_EQ(HITLS_SetFlightTransmitSwitch(client->ssl, true), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_SetAutoKeyUpdateSupport(client->ssl, true), HITLS_SUCCESS);
+    ASSERT_EQ(FRAME_CreateConnection(client, server, true, HS_STATE_BUTT), HITLS_SUCCESS);
+
+    /* Keep the simulated UDP send slot occupied until the first write returns busy. */
+    uint16_t epoch = client->ssl->recCtx->writeEpoch;
+    ASSERT_EQ(HITLS_Write(client->ssl, (const uint8_t *)"a", 1, &writeLen), HITLS_SUCCESS);
+    RecConnSetSeqNum(client->ssl->recCtx->writeStates.currentState, REC_MAX_AES_GCM_ENCRYPTION_LIMIT - 1);
+    ASSERT_EQ(HITLS_Write(client->ssl, (const uint8_t *)msg, strlen(msg), &writeLen), HITLS_REC_NORMAL_IO_BUSY);
+    ASSERT_EQ(writeLen, 0u);
+    ASSERT_EQ(Dtls13FlushPendingOutput(client, server), HITLS_SUCCESS);
+    RecConnSetSeqNum(server->ssl->recCtx->readStates.currentState, REC_MAX_AES_GCM_ENCRYPTION_LIMIT - 2);
+
+    ASSERT_EQ(HITLS_Write(client->ssl, (const uint8_t *)msg, strlen(msg), &writeLen), HITLS_REC_NORMAL_IO_BUSY);
+    ASSERT_EQ(writeLen, 0u);
+    ASSERT_EQ(FRAME_TrasferMsgBetweenLink(client, server), HITLS_SUCCESS);
+    ASSERT_EQ(Dtls13ReadPostHandshake(server), HITLS_REC_NORMAL_RECV_BUF_EMPTY);
+    ASSERT_EQ(Dtls13ProcessKeyUpdateAck(server, client), HITLS_SUCCESS);
+    ASSERT_EQ(Dtls13SendAppAndCheck(client, server, msg, epoch + 1), HITLS_SUCCESS);
+    ASSERT_EQ(Dtls13ReadPostHandshake(server), HITLS_REC_NORMAL_RECV_BUF_EMPTY);
+EXIT:
+    HITLS_CFG_FreeConfig(config);
+    FRAME_FreeLink(client);
+    FRAME_FreeLink(server);
+#endif
+}
+/* END_CASE */

@@ -225,6 +225,9 @@ static int32_t InnerRecWrite(TLS_Ctx *ctx, REC_Type recordType, const uint8_t *d
 #ifdef HITLS_TLS_CONFIG_STATE
     ctx->rwstate = HITLS_NOTHING;
 #endif
+    if (ctx->recCtx->appSubmitted && ctx->recCtx->pendingRecordType == recordType) {
+        return HITLS_SUCCESS;
+    }
 
     uint32_t maxWriteSize;
     int32_t ret = REC_GetMaxWriteSize(ctx, &maxWriteSize);

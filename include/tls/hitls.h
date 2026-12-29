@@ -1847,7 +1847,9 @@ int32_t HITLS_GetOutPendingSize(const HITLS_Ctx *ctx, uint32_t *size);
 /**
  * @ingroup tls
  * @brief   Flush the record out buffer
- * @details Sends out the record that has already been encrypted and is pending in the output buffer.
+ * @details On stream connections, flush is available only in the transporting state.
+ *          Retry the interrupted operation during a handshake or renegotiation.
+ *          Sends out the record that has already been encrypted and is pending in the output buffer.
  *          No new record is encrypted, and no length is reported.
  * @attention Only available when HITLS_MODE_ENABLE_PARTIAL_WRITE is set, which is the default. In that
  *            mode, a successful flush means the pending record has been sent, so the caller must advance
@@ -1861,6 +1863,7 @@ int32_t HITLS_GetOutPendingSize(const HITLS_Ctx *ctx, uint32_t *size);
  * @retval  HITLS_SUCCESS Out buffer is empty or flush success
  * @retval  HITLS_REC_NORMAL_IO_BUSY Out buffer is not empty, but the IO operation is busy
  * @retval  HITLS_CONFIG_UNSUPPORT The connection is not in partial write mode
+ * @retval  HITLS_MSG_HANDLE_STATE_ILLEGAL The stream connection is not in the transporting state
  * @retval  HITLS_ASYNC_ERR_OPERATION_BUSY An async task is outstanding
  */
 int32_t HITLS_Flush(HITLS_Ctx *ctx);

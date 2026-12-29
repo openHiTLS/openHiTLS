@@ -104,16 +104,26 @@ int32_t ALERT_Flush(TLS_Ctx *ctx)
         BSL_ERR_PUSH_ERROR(HITLS_ALERT_NO_WANT_SEND);
         return HITLS_ALERT_NO_WANT_SEND;
     }
+    bool closeNotify = alertCtx->description == ALERT_CLOSE_NOTIFY;
 #ifdef HITLS_TLS_PROTO_TLS
-    if (REC_GetOutBufPendingSize(ctx) != 0) {
-        ret = REC_OutBufFlush(ctx);
+    if (IS_SUPPORT_STREAM(ctx->config.tlsConfig.originVersionMask)) {
+        bool preserveWrite = alertCtx->level == ALERT_LEVEL_WARNING && !closeNotify;
+        uint8_t type = ctx->recCtx->outBufType;
+        if ((type == REC_TYPE_HANDSHAKE || type == REC_TYPE_CHANGE_CIPHER_SPEC) &&
+            REC_GetOutBufPendingSize(ctx) != 0) {
+            ret = ctx->method.flushHandshake(ctx, closeNotify);
+            if (ret != HITLS_SUCCESS) {
+                return ret;
+            }
+        }
+        ret = REC_OutBufFlush(ctx, preserveWrite);
         if (ret != HITLS_SUCCESS) {
             return ret;
         }
     }
 #endif
     if (alertCtx->isFlush == false) {
-        if (ctx->recCtx != NULL && ctx->recCtx->pendingData != NULL && alertCtx->description == ALERT_CLOSE_NOTIFY) {
+        if (ctx->recCtx != NULL && ctx->recCtx->pendingData != NULL && closeNotify) {
             return HITLS_REC_NORMAL_IO_BUSY;
         }
         uint8_t data[ALERT_DATA_LEN];

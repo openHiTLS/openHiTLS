@@ -147,6 +147,8 @@ typedef struct RecCtx {
     uint32_t pendingDataSize; /* Data length */
     const uint8_t *pendingData; /* Plain Data content */
     uint8_t pendingRecordType; /* pending record type */
+    uint8_t outBufType; /* Logical type before TLS 1.3 record protection */
+    bool appSubmitted; /* The UIO accepted the record. Its application write is still pending. */
 } RecCtx;
 
 /**

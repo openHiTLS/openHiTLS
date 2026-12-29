@@ -78,6 +78,7 @@ bool HS_ReassQueueIsEmpty(const TLS_Ctx *ctx);
  */
 int32_t HS_DoHandshake(TLS_Ctx *ctx);
 
+int32_t HS_FlushPending(TLS_Ctx *ctx, bool closeNotify);
 
 /**
  * @brief   Generate the session key

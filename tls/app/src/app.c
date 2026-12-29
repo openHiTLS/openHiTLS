@@ -138,6 +138,7 @@ int32_t APP_Write(TLS_Ctx *ctx, uint8_t recordType, const uint8_t *data, uint32_
     }
 #endif
     *writeLen = sendLen;
+    ctx->recCtx->appSubmitted = false;
     ctx->recCtx->pendingData = NULL;
     ctx->recCtx->pendingDataSize = 0;
     ctx->recCtx->pendingRecordType = 0;

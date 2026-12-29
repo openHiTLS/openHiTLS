@@ -81,6 +81,7 @@ typedef enum {
 typedef bool (*IsRecvCcsCallback)(const TLS_Ctx *ctx);
 /* Send a CCS message */
 typedef int32_t (*SendCcsCallback)(TLS_Ctx *ctx);
+typedef int32_t (*FlushHandshakeCallback)(TLS_Ctx *ctx, bool closeNotify);
 /* Control the CCS */
 typedef int32_t (*CtrlCcsCallback)(TLS_Ctx *ctx, CCS_Cmd cmd);
 
@@ -418,6 +419,7 @@ struct TlsCtx {
         IsRecvCcsCallback isRecvCCS;
         SendCcsCallback sendCCS;            /* send a CCS message */
         CtrlCcsCallback ctrlCCS;            /* controlling CCS */
+        FlushHandshakeCallback flushHandshake;
         SendAlertCallback sendAlert;        /* set the alert message to be sent */
         ClearAlertCallBack clearAlert;      /* Clear the number of consecutive received warnings */
         GetAlertFlagCallback getAlertFlag;  /* get alert state */

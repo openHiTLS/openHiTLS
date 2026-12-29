@@ -390,8 +390,6 @@ int32_t DtlsRecordWrite(TLS_Ctx *ctx, REC_Type recordType, const uint8_t *data, 
     }
 #endif
 
-    CheckEncryptionLimits(ctx, state);
-
     /** Encrypt the record body */
     ret = RecConnEncrypt(ctx, state, &plainMsg, &outBuf[headerLen], cipherTextLen);
 #ifdef HITLS_TLS_PROTO_DTLS13
@@ -409,6 +407,7 @@ int32_t DtlsRecordWrite(TLS_Ctx *ctx, REC_Type recordType, const uint8_t *data, 
         return ret;
     }
     OutbufUpdate(&recordCtx->outBuf->start, 0, &recordCtx->outBuf->end, outBufLen);
+    CheckEncryptionLimits(ctx, state);
 
 #ifdef HITLS_TLS_FEATURE_INDICATOR
     INDICATOR_MessageIndicate(1, plainMsg.version, RECORD_HEADER, outBuf, headerLen,
@@ -531,42 +530,56 @@ static inline void TlsRecordHeaderPack(uint8_t *outBuf, REC_Type recordType, uin
     BSL_Uint16ToByte((uint16_t)cipherTextLen, &outBuf[REC_TLS_RECORD_LENGTH_OFFSET]);
 }
 
-static int32_t SendRecord(TLS_Ctx *ctx, RecCtx *recordCtx, RecConnState *state, uint64_t seq, REC_Type recordType)
+static int32_t SendRecord(TLS_Ctx *ctx, RecCtx *rec, RecConnState *state)
 {
-    (void)recordType;
-    int32_t ret = StreamWrite(ctx, recordCtx->outBuf);
+    int32_t ret = StreamWrite(ctx, rec->outBuf);
     if (ret != HITLS_SUCCESS) {
         return ret;
     }
 
 #ifdef HITLS_TLS_FEATURE_MODE_RELEASE_BUFFERS
-    if ((ctx->config.tlsConfig.modeSupport & HITLS_MODE_RELEASE_BUFFERS) != 0 && (recordType == REC_TYPE_APP)) {
+    if ((ctx->config.tlsConfig.modeSupport & HITLS_MODE_RELEASE_BUFFERS) != 0 && rec->outBufType == REC_TYPE_APP) {
         RecTryFreeRecBuf(ctx, true);
     }
 #endif
 
-    /** Add the record sequence */
-    RecConnSetSeqNum(state, seq + 1);
+    if (rec->pendingData != NULL && rec->pendingRecordType == rec->outBufType) {
+        rec->appSubmitted = true;
+    }
+    RecConnSetSeqNum(state, state->seq + 1);
     return HITLS_SUCCESS;
 }
 
-int32_t REC_OutBufFlush(TLS_Ctx *ctx)
+int32_t REC_OutBufFlush(TLS_Ctx *ctx, bool preserveWrite)
 {
-    RecBuf *writeBuf = ctx->recCtx->outBuf;
-    if (writeBuf == NULL || writeBuf->start == writeBuf->end) {
-        return HITLS_SUCCESS; // No data to flush
-    }
     if (IS_SUPPORT_DATAGRAM(ctx->config.tlsConfig.originVersionMask)) {
         return HITLS_SUCCESS;
     }
-    RecConnState *state = GetWriteConnState(ctx);
-    /* The Recordtype is REC_TYPE_HANDSHAKE to not relase outbuffer in HITLS_MODE_RELEASE_BUFFERS mode */
-    int32_t ret = SendRecord(ctx, ctx->recCtx, state, state->seq, REC_TYPE_HANDSHAKE);
-    if (ret != HITLS_SUCCESS) {
-        return ret;
+    RecCtx *rec = ctx->recCtx;
+    if (REC_GetOutBufPendingSize(ctx) != 0) {
+        int32_t ret = SendRecord(ctx, rec, GetWriteConnState(ctx));
+        if (ret != HITLS_SUCCESS) {
+            return ret;
+        }
     }
-    ctx->recCtx->pendingData = NULL;
-    ctx->recCtx->pendingDataSize = 0;
+    if (!rec->appSubmitted) {
+        return HITLS_SUCCESS;
+    }
+#ifdef HITLS_TLS_FEATURE_FLIGHT
+    if (ctx->config.tlsConfig.isFlightTransmitEnable) {
+        int32_t ret = REC_FlightTransmit(ctx);
+        if (ret != HITLS_SUCCESS) {
+            return ret;
+        }
+    }
+#endif
+    if (preserveWrite) {
+        return HITLS_SUCCESS;
+    }
+    rec->appSubmitted = false;
+    rec->pendingData = NULL;
+    rec->pendingDataSize = 0;
+    rec->pendingRecordType = 0;
     return HITLS_SUCCESS;
 }
 
@@ -606,6 +619,19 @@ int32_t TlsRecordWrite(TLS_Ctx *ctx, REC_Type recordType, const uint8_t *data, u
     RecConnState *state = GetWriteConnState(ctx);
     RecordPlaintext recPlaintext = {0};
     REC_TextInput plainMsg = {0};
+    RecCtx *rec = ctx->recCtx;
+    if (REC_GetOutBufPendingSize(ctx) != 0) {
+        bool retry = rec->outBufType == recordType;
+        /* The handshake state machine may finish a pending APP_Write.
+         * APP_Write must leave pending handshake records to the state machine. */
+        if (!retry && (rec->pendingData == NULL || rec->outBufType != rec->pendingRecordType)) {
+            return HITLS_REC_NORMAL_IO_BUSY;
+        }
+        int32_t ret = SendRecord(ctx, rec, state);
+        if (ret != HITLS_SUCCESS || retry) {
+            return ret;
+        }
+    }
     int32_t ret = SequenceCompare(state, REC_TLS_SN_MAX_VALUE);
     if (ret != HITLS_SUCCESS) {
         return ret;
@@ -616,10 +642,6 @@ int32_t TlsRecordWrite(TLS_Ctx *ctx, REC_Type recordType, const uint8_t *data, u
         return ret;
     }
     RecBuf *writeBuf = ctx->recCtx->outBuf;
-    /* Check whether the cache exists */
-    if (writeBuf->end > writeBuf->start) {
-        return SendRecord(ctx, ctx->recCtx, state, state->seq, recordType);
-    }
     const RecCryptoFunc *funcs = RecGetCryptoFuncs(state->suiteInfo);
     ret = funcs->encryptPreProcess(ctx, recordType, data, num, &recPlaintext);
     if (ret != HITLS_SUCCESS) {
@@ -637,8 +659,6 @@ int32_t TlsRecordWrite(TLS_Ctx *ctx, REC_Type recordType, const uint8_t *data, u
     const uint8_t *plainMsgData = GetPlainMsgData(&recPlaintext, data);
     (void)TlsPlainMsgGenerate(&plainMsg, ctx, recPlaintext.recordType, plainMsgData, recPlaintext.plainLen);
     (void)TlsRecordHeaderPack(writeBuf->buf, recPlaintext.recordType, plainMsg.version, ciphertextLen);
-
-    CheckEncryptionLimits(ctx, state);
 
     /** Encrypt the record body */
     ret = RecConnEncrypt(ctx, state, &plainMsg, writeBuf->buf + REC_TLS_RECORD_HEADER_LEN, ciphertextLen);
@@ -659,8 +679,10 @@ int32_t TlsRecordWrite(TLS_Ctx *ctx, REC_Type recordType, const uint8_t *data, u
 #endif
 #endif
     OutbufUpdate(&writeBuf->start, 0, &writeBuf->end, outBufLen);
+    rec->outBufType = recordType;
+    CheckEncryptionLimits(ctx, state);
 
-    return SendRecord(ctx, ctx->recCtx, state, state->seq, recordType);
+    return SendRecord(ctx, rec, state);
 }
 #endif /* HITLS_TLS_PROTO_TLS */
 

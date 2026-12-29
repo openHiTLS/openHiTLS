@@ -409,11 +409,12 @@ uint32_t REC_GetOutBufPendingSize(const TLS_Ctx *ctx);
  * @brief   Flush the record out buffer
  *
  * @param   ctx [IN] TLS_Ctx context
+ * @param   preserveWrite [IN] Keep the submitted record's result for the original writer
  *
  * @retval  HITLS_SUCCESS Out buffer is empty or flush success
  * @retval  HITLS_REC_NORMAL_IO_BUSY Out buffer is not empty, but the IO operation is busy
  */
-int32_t REC_OutBufFlush(TLS_Ctx *ctx);
+int32_t REC_OutBufFlush(TLS_Ctx *ctx, bool preserveWrite);
 
 #ifdef __cplusplus
 }
