@@ -199,7 +199,7 @@ set(HITLS_EXE_LINKER_FLAGS "${_hitls_exe_link_flags_list}" CACHE STRING
 
 if(HITLS_COMPILE_CONFIG_FILE)
     get_filename_component(_abs_compile_path "${HITLS_COMPILE_CONFIG_FILE}" ABSOLUTE)
-    include("${_abs_compile_path}"   RESULT_VARIABLE _compile_file)
+    include("${_abs_compile_path}" OPTIONAL RESULT_VARIABLE _compile_file)
     if(NOT _compile_file)
         message(FATAL_ERROR "Cannot load HITLS_COMPILE_CONFIG_FILE: ${_abs_compile_path}")
     endif()
@@ -224,9 +224,6 @@ hitls_adjust_options(APPEND HITLS_COMPILE_OPTIONS_ADD HITLS_COMPILE_OPTIONS)
 hitls_adjust_options(APPEND HITLS_LINKER_FLAGS_ADD HITLS_SHARED_LINKER_FLAGS HITLS_EXE_LINKER_FLAGS)
 hitls_adjust_options(REMOVE_ITEM HITLS_COMPILE_OPTIONS_DEL HITLS_COMPILE_OPTIONS)
 hitls_adjust_options(REMOVE_ITEM HITLS_LINKER_FLAGS_DEL HITLS_SHARED_LINKER_FLAGS HITLS_EXE_LINKER_FLAGS)
-
-# Apply global compile options
-add_compile_options(${HITLS_COMPILE_OPTIONS})
 
 message(STATUS "====== HiTLS Build Options ======")
 message(STATUS "CMAKE_POSITION_INDEPENDENT_CODE : ${CMAKE_POSITION_INDEPENDENT_CODE}")

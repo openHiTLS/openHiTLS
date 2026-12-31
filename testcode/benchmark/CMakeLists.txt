@@ -64,15 +64,11 @@ endif()
 
 file(GLOB BENCHS "*_bench.c")
 
-add_compile_options(-g)
-# -z noexecstack: Mark the stack as non-executable (ELF security feature)
-# Supported by: GNU ld (all versions), LLVM lld 7.0+
-# Not needed on: macOS (ld64 defaults to non-executable stack), Windows (uses /NXCOMPAT)
-if(UNIX AND NOT APPLE)
-    add_link_options(-z noexecstack)
-endif()
+set(_benchmark_compile_options ${HITLS_COMPILE_OPTIONS} ${_HITLS_ALL_FEATURE_MACROS} -g)
 
 add_executable(openhitls_benchmark benchmark.c ${BENCHS})
+target_compile_options(openhitls_benchmark PRIVATE ${_benchmark_compile_options})
+target_link_options(openhitls_benchmark PRIVATE ${HITLS_EXE_LINKER_FLAGS})
 target_include_directories(openhitls_benchmark PRIVATE
     ${PROJECT_SOURCE_DIR}/include/crypto
     ${PROJECT_SOURCE_DIR}/include/bsl

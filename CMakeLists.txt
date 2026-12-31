@@ -67,8 +67,6 @@ include(hitls_collect_feature_macros)
 # Check for any warnings about unsatisfied dependencies and print them to the user
 include(hitls_config_check)
 
-# Apply all enabled macros as global compile definitions
-add_compile_definitions(${_HITLS_ALL_FEATURE_MACROS})
 include(helpers/hitls_ca_dir)
 hitls_resolve_ca_dir(_hitls_ca_dir "${HITLS_DEFAULT_CA_DIR}" "${HITLS_WINDOWS_CA_DIR}")
 # The POSIX default CA path is relative to the install prefix.

@@ -29,9 +29,7 @@ endif()
 
 # Network
 if(HITLS_BSL_SAL_NET)
-    list(APPEND _sal_sources
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/sal_net.c
-    )
+    list(APPEND _sal_sources ${CMAKE_CURRENT_SOURCE_DIR}/src/sal_net.c)
 endif()
 
 # Time

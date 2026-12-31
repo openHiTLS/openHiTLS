@@ -17,7 +17,7 @@
 #   library (for CMVP compliance), which hash algorithm to use for HMAC in CMVP builds, and what the final 
 #   bundle library name should be based on the selected CMVP options.
 set(_G_HITLS_APPROVED_PROVIDER OFF)
-set(_G_HITLS_CMVP_HAMC_ALG "sha256")
+set(_G_HITLS_CMVP_HMAC_ALG "sha256")
 set(_G_HITLS_BUNDLE_LIB_NAME "hitls")
 if(HITLS_CRYPTO_CMVP_ISO19790)
     set(_G_HITLS_APPROVED_PROVIDER ON)
@@ -25,7 +25,7 @@ if(HITLS_CRYPTO_CMVP_ISO19790)
 elseif(HITLS_CRYPTO_CMVP_SM)
     set(_G_HITLS_APPROVED_PROVIDER ON)
     set(_G_HITLS_BUNDLE_LIB_NAME "${_G_HITLS_BUNDLE_LIB_NAME}_sm")
-    set(_G_HITLS_CMVP_HAMC_ALG "sm3")
+    set(_G_HITLS_CMVP_HMAC_ALG "sm3")
 endif()
 
 set(_G_HITLS_LIB_LINK_LIBS)

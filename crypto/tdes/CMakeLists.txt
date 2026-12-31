@@ -12,9 +12,7 @@
 # See the Mulan PSL v2 for more details.
 
 
-set(_tdes_sources
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/crypt_tdes.c
-)
+file(GLOB _tdes_sources ${CMAKE_CURRENT_SOURCE_DIR}/src/*.c)
 
 add_library(_hitls_crypto_tdes OBJECT ${_tdes_sources})
 

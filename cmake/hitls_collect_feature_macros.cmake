@@ -40,9 +40,9 @@ function(hitls_collect_all_macros_from_config_h)
 
             # Store macro with its value if it has one
             if(_macro_value)
-                list(APPEND _collected_macros "${_macro_name}=${_macro_value}")
+                list(APPEND _collected_macros "-D${_macro_name}=${_macro_value}")
             else()
-                list(APPEND _collected_macros "${_macro_name}")
+                list(APPEND _collected_macros "-D${_macro_name}")
             endif()
         endif()
     endforeach()

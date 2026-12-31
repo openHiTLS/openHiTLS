@@ -23,12 +23,16 @@
  */
 /* Eal init options */
 #cmakedefine HITLS_EAL_INIT_OPTS @HITLS_EAL_INIT_OPTS@
+/* BN optimizer number */
+#cmakedefine HITLS_CRYPT_OPTIMIZER_BN_NUM @HITLS_CRYPT_OPTIMIZER_BN_NUM@
 /* Drbg gm level */
 #cmakedefine HITLS_CRYPTO_DRBG_GM_LEVEL @HITLS_CRYPTO_DRBG_GM_LEVEL@
 /* DRBG Initial Random Algorithm Configuration */
 #cmakedefine HITLS_SEED_DRBG_INIT_RAND_ALG @HITLS_SEED_DRBG_INIT_RAND_ALG@
 /* Configuration file for Provider Only */
 #cmakedefine HITLS_CONFIG_FILE "@HITLS_CONFIG_FILE@"
+/* Tls HS init buffer size */
+#cmakedefine HITLS_HS_INIT_BUFFER_SIZE @HITLS_HS_INIT_BUFFER_SIZE@
 
 
 /* ==============================================================================

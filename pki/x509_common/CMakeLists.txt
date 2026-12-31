@@ -42,7 +42,6 @@ target_include_directories(_hitls_pki_x509_common
         ${PROJECT_SOURCE_DIR}/bsl/obj/include
         ${PROJECT_SOURCE_DIR}/bsl/print/include
         ${PROJECT_SOURCE_DIR}/bsl/log/include
-        ${PROJECT_SOURCE_DIR}/bsl/asn1/include
 )
 
 hitls_register_objects(PKI _hitls_pki_x509_common)

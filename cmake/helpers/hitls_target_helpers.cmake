@@ -88,6 +88,13 @@ function(hitls_register_objects library_name object_target)
         endif()
     endif()
 
+    # If the third parameter is set to ON, target_compile_options is not set.
+    if(ARGC GREATER 2 AND ARGV2)
+        message(STATUS "Not set target_compile_options for ${object_target}")
+    else()
+        target_compile_options(${object_target} PRIVATE ${HITLS_COMPILE_OPTIONS} ${_HITLS_ALL_FEATURE_MACROS})
+    endif()
+
     get_property(_current CACHE _G_HITLS_${library_name}_OBJECTS PROPERTY VALUE)
     list(APPEND _current "${object_target}")
     set(_G_HITLS_${library_name}_OBJECTS "${_current}" CACHE INTERNAL "${library_name} object libraries")

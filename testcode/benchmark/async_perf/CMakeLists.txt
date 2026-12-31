@@ -59,6 +59,8 @@ add_executable(openhitls_async_benchmark
     app/bench_handshake.c
     app/affinity.c)
 
+target_compile_options(openhitls_async_benchmark PRIVATE ${_benchmark_compile_options})
+target_link_options(openhitls_async_benchmark PRIVATE ${HITLS_EXE_LINKER_FLAGS})
 target_include_directories(openhitls_async_benchmark PRIVATE
     ${PROJECT_SOURCE_DIR}/include
     ${PROJECT_SOURCE_DIR}/include/tls
@@ -79,6 +81,8 @@ target_compile_definitions(openhitls_async_benchmark PRIVATE
 target_link_libraries(openhitls_async_benchmark PRIVATE ${_async_perf_libs})
 
 add_executable(openhitls_async_client app/client_demo.c)
+target_compile_options(openhitls_async_client PRIVATE ${_benchmark_compile_options})
+target_link_options(openhitls_async_client PRIVATE ${HITLS_EXE_LINKER_FLAGS})
 target_include_directories(openhitls_async_client PRIVATE
     ${PROJECT_SOURCE_DIR}/include
     ${PROJECT_SOURCE_DIR}/include/tls

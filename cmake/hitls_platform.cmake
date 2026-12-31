@@ -22,6 +22,7 @@ function(hitls_detect_int128)
     # Pass options as a target property so try_compile evaluates generator expressions and SHELL: groups.
     add_library(_hitls_int128_options INTERFACE IMPORTED)
     get_directory_property(_options COMPILE_OPTIONS)
+    list(APPEND _options ${HITLS_COMPILE_OPTIONS})
     set_property(TARGET _hitls_int128_options PROPERTY INTERFACE_COMPILE_OPTIONS "${_options}")
     list(APPEND CMAKE_REQUIRED_LIBRARIES _hitls_int128_options)
     set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)

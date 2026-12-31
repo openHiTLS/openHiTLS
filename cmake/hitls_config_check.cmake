@@ -146,7 +146,7 @@ if(NOT HITLS_SKIP_CONFIG_CHECK)
     get_cmake_property(_cache_vars CACHE_VARIABLES)
     foreach(_var ${_cache_vars})
         if(_var MATCHES "^_G_HITLS_DEPS_CHECK_" AND NOT _var MATCHES "_OBJECTS$")
-            String(REPLACE "_G_HITLS_DEPS_CHECK_" "" _main_feature ${_var})
+            string(REPLACE "_G_HITLS_DEPS_CHECK_" "" _main_feature ${_var})
             if(${_main_feature})
                 set(_deps_check "${${_var}}")
                 foreach(_dep_check ${_deps_check})
@@ -464,7 +464,7 @@ if(NOT HITLS_SKIP_CONFIG_CHECK)
     if(HITLS_TLS_CONFIG_CIPHER_SUITE AND HITLS_TLS_CAP_NO_STR)
         hitls_add_dependency_warning("[HiTLS] The cipher suite must work with string")
     endif()
-endif() # HITLS_NO_CONFIG_CHECK
+endif() # HITLS_SKIP_CONFIG_CHECK
 
 # Ensure that building the hitls executable only happens if all core libraries are enabled
 # since the executable depends on BSL, CRYPTO, PKI, and TLS being available

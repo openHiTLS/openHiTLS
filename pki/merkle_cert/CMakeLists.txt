@@ -16,10 +16,6 @@ file(GLOB _mtc_sources ${CMAKE_CURRENT_SOURCE_DIR}/src/*.c)
 
 add_library(_hitls_pki_merkle_cert OBJECT ${_mtc_sources})
 
-if(CMAKE_C_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$")
-    target_compile_options(_hitls_pki_merkle_cert PRIVATE -fvisibility=hidden)
-endif()
-
 target_link_libraries(_hitls_pki_merkle_cert
     PUBLIC
         _hitls_pki_common_include
@@ -39,3 +35,7 @@ target_include_directories(_hitls_pki_merkle_cert
 )
 
 hitls_register_objects(PKI _hitls_pki_merkle_cert)
+
+if(CMAKE_C_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$")
+    target_compile_options(_hitls_pki_merkle_cert PRIVATE -fvisibility=hidden)
+endif()

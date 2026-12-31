@@ -21,6 +21,8 @@ function(objects_to_target_objects output_var _obj_targets)
         return()
     endif()
 
+    list(SORT _obj_targets ORDER ASCENDING CASE INSENSITIVE)
+
     # Collect all object files
     set(_target_objects "")
     foreach(_target ${_obj_targets})
@@ -62,7 +64,7 @@ function(hitls_create_shared_library _target_objects shared_lib_name output_name
         install(CODE
             "execute_process(
                 COMMAND openssl dgst -hmac \"${CMVP_INTEGRITYKEY}\"
-                -${_G_HITLS_CMVP_HAMC_ALG} -out lib${output_name}.so.hmac
+                -${_G_HITLS_CMVP_HMAC_ALG} -out lib${output_name}.so.hmac
                 lib${output_name}.so)"
             )
         install(CODE

@@ -16,10 +16,6 @@ file(GLOB _merkle_sources ${CMAKE_CURRENT_SOURCE_DIR}/src/*.c)
 
 add_library(_hitls_crypto_merkle OBJECT ${_merkle_sources})
 
-if(CMAKE_C_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$")
-    target_compile_options(_hitls_crypto_merkle PRIVATE -fvisibility=hidden)
-endif()
-
 target_link_libraries(_hitls_crypto_merkle
     PUBLIC
         _hitls_crypto_common_include
@@ -34,3 +30,7 @@ target_include_directories(_hitls_crypto_merkle
 )
 
 hitls_register_objects(CRYPTO _hitls_crypto_merkle)
+
+if(CMAKE_C_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$")
+    target_compile_options(_hitls_crypto_merkle PRIVATE -fvisibility=hidden)
+endif()

@@ -69,9 +69,11 @@ option(HITLS_AARCH64_PACIASP                "AArch64 PACIASP support" ON)
 
 # Variable options
 set(HITLS_EAL_INIT_OPTS "" CACHE STRING "Eal init options")
+set(HITLS_CRYPT_OPTIMIZER_BN_NUM "" CACHE STRING "BN optimizer number")
 set(HITLS_CRYPTO_DRBG_GM_LEVEL "" CACHE STRING "Drbg gm level")
 set(HITLS_SEED_DRBG_INIT_RAND_ALG "" CACHE STRING "DRBG Initial Random Algorithm Configuration")
 set(HITLS_CONFIG_FILE "" CACHE STRING "Configuration file for Provider Only")
+set(HITLS_HS_INIT_BUFFER_SIZE "" CACHE STRING "HS init buffer size")
 
 # -- ASM options ---
 option(HITLS_ASM        "Enable assembly optimizations"                 OFF)

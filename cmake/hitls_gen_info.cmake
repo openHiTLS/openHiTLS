@@ -22,7 +22,7 @@ if(HITLS_BUILD_GEN_INFO)
 
     # Generate macros file with all enabled macros formatted as compiler flags
     foreach(_macro ${_HITLS_ALL_FEATURE_MACROS})
-        file(APPEND "${_macros_file}" "-D${_macro}\n")
+        file(APPEND "${_macros_file}" "${_macro}\n")
     endforeach()
     message(STATUS "Generated macro definitions file: ${_macros_file}")
 
