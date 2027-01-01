@@ -835,6 +835,22 @@ static const CipherSuiteInfo g_cipherSuiteList[] = {
         .cipherType = HITLS_AEAD_CIPHER,
         .strengthBits = 256},
 #endif
+#ifdef HITLS_TLS_SUITE_PSK_WITH_AES_128_CCM_8
+    {.enable = true,
+        .name = CIPHER_NAME("HITLS_PSK_WITH_AES_128_CCM_8"),
+        .stdName = CIPHER_NAME("TLS_PSK_WITH_AES_128_CCM_8"),
+        .cipherSuite = HITLS_PSK_WITH_AES_128_CCM_8,
+        .cipherAlg = HITLS_CIPHER_AES_128_CCM8,
+        .kxAlg = HITLS_KEY_EXCH_PSK,
+        .authAlg = HITLS_AUTH_PSK,
+        .macAlg = HITLS_MAC_AEAD,
+        .hashAlg = HITLS_HASH_SHA_256,
+        .signScheme = CERT_SIG_SCHEME_UNKNOWN,
+        KEY_BLOCK_PARTITON_LENGTH(4u, 16u, 0u, 0u, 8u, 8u),
+        VERSION_SCOPE(HITLS_VERSION_TLS12, HITLS_VERSION_TLS12, HITLS_VERSION_DTLS12, HITLS_VERSION_DTLS12),
+        .cipherType = HITLS_AEAD_CIPHER,
+        .strengthBits = 64},
+#endif
 #ifdef HITLS_TLS_SUITE_DHE_PSK_WITH_AES_128_GCM_SHA256
     {.enable = true,
         .name = CIPHER_NAME("HITLS_DHE_PSK_WITH_AES_128_GCM_SHA256"),

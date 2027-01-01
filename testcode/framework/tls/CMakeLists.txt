@@ -109,6 +109,9 @@ add_library(${DT_LIBNAME}
     STATIC
     ${BASE_SRC}  ${CALLBACK_SRC} ${CRYPT_SRC} ${IO_SRC} ${FRAME_SRC} ${MSG_SRC})
 target_link_libraries(${DT_LIBNAME} PRIVATE TLS_TEST_INTF)
+if(SDV_TLS_FRAME_ONLY)
+    target_sources(${DT_LIBNAME} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/rpc/src/common_func.c")
+endif()
 if(WIN32 AND TARGET ${HLT_LIBNAME})
     # HLT calls FRAME_Init, FRAME_ParseMsg and FRAME_PackMsg. Keep the frame archive after HLT.
     target_link_libraries(${HLT_LIBNAME} PRIVATE ${DT_LIBNAME})

@@ -2465,8 +2465,12 @@ EXIT:
 /* BEGIN_CASE */
 void UT_TLS_CFG_GET_CCM8_CIPHERSUITE_TC001(char *stdName)
 {
-    const HITLS_Cipher *cipher = NULL;
-    cipher = HITLS_CFG_GetCipherSuiteByStdName((const uint8_t *)stdName);
+#ifndef HITLS_TLS_SUITE_PSK_WITH_AES_128_CCM_8
+    if (strcmp(stdName, "TLS_PSK_WITH_AES_128_CCM_8") == 0) {
+        SKIP_TEST();
+    }
+#endif
+    const HITLS_Cipher *cipher = HITLS_CFG_GetCipherSuiteByStdName((const uint8_t *)stdName);
     ASSERT_TRUE(cipher != NULL);
     ASSERT_EQ(cipher->strengthBits, 64);
 EXIT:

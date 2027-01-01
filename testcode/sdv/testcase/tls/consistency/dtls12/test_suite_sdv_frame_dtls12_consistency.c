@@ -23,6 +23,7 @@
 #include "sal_timeimpl.h"
 #include "alert.h"
 #include "bsl_module_list.h"
+#include "common_func.h"
 int32_t HS_ReassAppend(TLS_Ctx *ctx, HS_MsgInfo *msgInfo);
 /* INCLUDE_BASE test_suite_sdv_frame_dtls12_consistency */
 /* END_HEADER */
@@ -4441,5 +4442,97 @@ EXIT:
     FRAME_FreeLink(server);
     HITLS_CFG_FreeConfig(clientConfig);
     HITLS_CFG_FreeConfig(serverConfig);
+}
+/* END_CASE */
+
+#define PSK_CCM_EXPLICIT_NONCE_LEN 8u
+
+/* @
+* @test SDV_TLS_DTLS12_PSK_CCM_CIPHER_SUITE_TC001
+* @spec RFC 6655
+* @title DTLS 1.2 handshake and data transfer with a PSK AES-CCM cipher suite.
+* @precon nan
+* @brief
+* 1. Configure only the given PSK AES-CCM cipher suite and the PSK callbacks, without certificates. Expected result 1.
+* 2. Establish a DTLS 1.2 connection between the client and server. Expected result 2.
+* 3. Send application data in both directions. Expected result 3.
+* @expect
+* 1. The cipher suite is accepted.
+* 2. The handshake succeeds and both ends negotiate the configured cipher suite.
+* 3. The data is received correctly. Each record carries an 8-byte explicit nonce and a tag of the expected length.
+* @prior Level 1
+* @auto TRUE
+@ */
+/* BEGIN_CASE */
+void SDV_TLS_DTLS12_PSK_CCM_CIPHER_SUITE_TC001(int cipherSuite, int cipherAlg, int tagLen)
+{
+#ifndef HITLS_TLS_FEATURE_PSK
+    (void)cipherSuite;
+    (void)cipherAlg;
+    (void)tagLen;
+    SKIP_TEST();
+#else
+#ifndef HITLS_TLS_SUITE_PSK_WITH_AES_256_CCM
+    if (cipherSuite == HITLS_PSK_WITH_AES_256_CCM) {
+        SKIP_TEST();
+    }
+#endif
+#ifndef HITLS_TLS_SUITE_PSK_WITH_AES_128_CCM_8
+    if (cipherSuite == HITLS_PSK_WITH_AES_128_CCM_8) {
+        SKIP_TEST();
+    }
+#endif
+    FRAME_Init();
+    FRAME_LinkObj *client = NULL;
+    FRAME_LinkObj *server = NULL;
+    uint16_t cipherSuites[] = {(uint16_t)cipherSuite};
+    HITLS_Config *clientConfig = HITLS_CFG_NewDTLS12Config();
+    HITLS_Config *serverConfig = HITLS_CFG_NewDTLS12Config();
+    ASSERT_TRUE(clientConfig != NULL && serverConfig != NULL);
+    ASSERT_EQ(HITLS_CFG_SetCipherSuites(clientConfig, cipherSuites, 1), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_CFG_SetCipherSuites(serverConfig, cipherSuites, 1), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_CFG_SetPskClientCallback(clientConfig, ExampleClientCb), HITLS_SUCCESS);
+    ASSERT_EQ(HITLS_CFG_SetPskServerCallback(serverConfig, ExampleServerCb), HITLS_SUCCESS);
+
+    client = FRAME_CreateLinkEx(clientConfig, BSL_UIO_UDP);
+    server = FRAME_CreateLinkEx(serverConfig, BSL_UIO_UDP);
+    ASSERT_TRUE(client != NULL && server != NULL);
+    ASSERT_EQ(FRAME_CreateConnection(client, server, true, HS_STATE_BUTT), HITLS_SUCCESS);
+
+    FRAME_LinkObj *links[] = {client, server};
+    for (uint32_t i = 0; i < 2; i++) {
+        const CipherSuiteInfo *cipher = &links[i]->ssl->negotiatedInfo.cipherSuiteInfo;
+        ASSERT_EQ(cipher->cipherSuite, cipherSuite);
+        ASSERT_EQ(cipher->cipherAlg, cipherAlg);
+        ASSERT_EQ(cipher->kxAlg, HITLS_KEY_EXCH_PSK);
+        ASSERT_EQ(cipher->authAlg, HITLS_AUTH_PSK);
+    }
+
+    uint8_t writeData[] = "psk ccm application data";
+    uint32_t writeLen = sizeof(writeData);
+    for (uint32_t i = 0; i < 2; i++) {
+        FRAME_LinkObj *sender = links[i];
+        FRAME_LinkObj *receiver = links[1 - i];
+        FrameUioUserData *io = BSL_UIO_GetUserData(sender->io);
+        uint8_t readData[sizeof(writeData)] = {0};
+        uint32_t readLen = 0;
+        uint32_t sendNum = 0;
+        ASSERT_EQ(io->sndMsg.len, 0);
+        ASSERT_EQ(HITLS_Write(sender->ssl, writeData, writeLen, &sendNum), HITLS_SUCCESS);
+        ASSERT_EQ(sendNum, writeLen);
+        ASSERT_EQ(io->sndMsg.msg[0], REC_TYPE_APP);
+        ASSERT_EQ(io->sndMsg.len, REC_DTLS_RECORD_HEADER_LEN + PSK_CCM_EXPLICIT_NONCE_LEN + writeLen + tagLen);
+        ASSERT_EQ(FRAME_TrasferMsgBetweenLink(sender, receiver), HITLS_SUCCESS);
+        ASSERT_EQ(HITLS_Read(receiver->ssl, readData, sizeof(readData), &readLen), HITLS_SUCCESS);
+        ASSERT_EQ(readLen, writeLen);
+        ASSERT_EQ(memcmp(writeData, readData, readLen), 0);
+    }
+
+EXIT:
+    FRAME_FreeLink(client);
+    FRAME_FreeLink(server);
+    HITLS_CFG_FreeConfig(clientConfig);
+    HITLS_CFG_FreeConfig(serverConfig);
+#endif
 }
 /* END_CASE */
